@@ -32,7 +32,7 @@ Facilitoo is a household finance planner for Brazilian families: bank and card a
 - Set everything else in IBM Plex Sans: `heading`, `body`, `body-strong`, `amount`, `caption`.
 - Every money value uses `amount` (or `display-balance`) with `font-variant-numeric: tabular-nums`, right-aligned in lists so the cents line up.
 - `caption` is uppercase with its letter-spacing: table headers, "VENCE 05 DEZ".
-- Web loads both faces from Google Fonts (Bricolage Grotesque opsz 12..96, weights 500 to 800; IBM Plex Sans 400, 500, 600). The Expo app loads the same faces from `@expo-google-fonts`.
+- Web self-hosts both faces through Fontsource, with no request to Google Fonts (Bricolage Grotesque variable with the opsz and wght axes; IBM Plex Sans 400, 500, 600). The Expo app loads the same faces from `@expo-google-fonts`.
 
 ### Spacing, radius, elevation
 
@@ -145,4 +145,4 @@ To be built in the web app first, then ported to the Expo app with the same stru
 
 ## Source of truth
 
-In Phase 1 these tokens move into `packages/tokens`, which generates the CSS variables and Tailwind theme for the web app and a theme object for the Expo app. After that, `packages/tokens` is the source of truth and this document follows it.
+Since Phase 1 the tokens live in `packages/tokens/tokens.json`, which generates the CSS variables (`--fc-*`), the Tailwind theme for the web app and theme objects for the Expo app. `packages/tokens` is the source of truth and this document follows it.

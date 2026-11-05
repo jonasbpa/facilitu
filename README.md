@@ -6,41 +6,99 @@ It starts as a personal tool for one household and is built as a multi-tenant Sa
 
 ## Status
 
-Planning. No application code yet.
+Phase 1 (foundation) is done: monorepo and tooling, shared packages, API, worker, web shell, local Docker services, CI and the deploy skeleton. Phase 2 (auth and workspace) is next. See the [plan](docs/PLAN.md).
 
 ## Documentation
 
 - [Product and technical plan](docs/PLAN.md)
 - [Architecture decision records](docs/adr/)
 - [Design system](docs/design-system.md)
+- [Deploy runbook](deploy/README.md)
 
-## Planned stack
+## Stack
 
 | Layer | Choice |
 | --- | --- |
 | Monorepo | pnpm workspaces + Turborepo |
-| API | NestJS (REST + socket.io) |
-| Background jobs | NestJS worker + BullMQ (Redis) |
-| Database | PostgreSQL + Prisma |
-| Web | React + Vite + TanStack Router/Query + Tailwind |
-| Mobile | Expo (React Native), iOS and Android |
-| Financial data | Pluggy (MeuPluggy for personal use, Pluggy Connect for SaaS) |
-| Localization | i18n from day one, pt-BR default |
-| Hosting | Oracle Cloud ARM VM (Vinhedo) behind Cloudflare |
+| API | NestJS 11 (REST under `/api`, socket.io at `/socket.io`) |
+| Background jobs | NestJS standalone worker + BullMQ (Redis) |
+| Database | PostgreSQL 18 + Prisma 7 (driver adapter `@prisma/adapter-pg`) |
+| Web | React 19 + Vite + TanStack Router/Query + Tailwind CSS v4 |
+| Mobile | Expo (React Native), Phase 8 |
+| Localization | i18next, pt-BR catalogs in `packages/i18n` |
+| Tests | Vitest everywhere (SWC transform for NestJS) |
+| Hosting | Oracle Cloud ARM VM (Vinhedo) behind Cloudflare, Caddy at the edge |
 
-## Planned layout
+## Layout
 
 ```
 apps/
-  api/        NestJS: REST, socket.io gateway, Pluggy webhooks
-  worker/     NestJS standalone: BullMQ consumers
-  web/        React web app
-  mobile/     Expo app
+  api/          NestJS: REST, socket.io gateway, Prisma
+  worker/       NestJS standalone: BullMQ consumers
+  web/          React web app
 packages/
-  contracts/  zod schemas, DTOs, REST and socket event types
-  domain/     pure TypeScript finance logic
-  api-client/ typed client and query hooks
-  tokens/     design tokens for web and mobile
-  i18n/       translation catalogs
-  config/     shared tsconfig, eslint, prettier
+  contracts/    zod schemas: REST payloads, error codes, socket events
+  domain/       pure TypeScript finance logic (money in integer cents)
+  api-client/   typed fetch client and TanStack Query factories
+  tokens/       design tokens → CSS variables, Tailwind theme, React Native themes
+  i18n/         i18next catalogs (pt-BR) and Intl formatting
+  config/       shared tsconfig, ESLint and Prettier presets
+deploy/         Dockerfile, production compose, Caddyfile, deploy script, runbook
+```
+
+Shared packages are platform-neutral (no DOM or Node APIs) so the Expo app can use them later.
+
+## Prerequisites
+
+- Node.js 24 (`.nvmrc`)
+- pnpm through Corepack: `corepack enable pnpm` (or prefix commands with `corepack pnpm`). The exact version comes from `packageManager` in `package.json`.
+- Docker with Compose v2 for PostgreSQL and Redis
+
+## Setup
+
+```sh
+corepack pnpm install
+cp apps/api/.env.example apps/api/.env
+cp apps/worker/.env.example apps/worker/.env
+docker compose up -d          # PostgreSQL 18 and Redis 7 on 127.0.0.1
+pnpm db:migrate               # prisma migrate dev
+pnpm dev                      # api :3000, worker, web :5173
+```
+
+Open <http://localhost:5173>. The Vite dev server proxies `/api` and `/socket.io` to the API, so the app is same-origin as in production.
+
+If ports 5432, 6379 or 3000 are taken on your machine, set `FACILITOO_POSTGRES_PORT` / `FACILITOO_REDIS_PORT` for `docker compose`, `PORT` in `apps/api/.env`, and `API_PROXY_TARGET` for the web dev server, and keep the URLs in the `.env` files in sync.
+
+## Scripts
+
+Run from the repository root; Turborepo runs each task in dependency order and caches the results.
+
+| Script | What it does |
+| --- | --- |
+| `pnpm dev` | API and worker in watch mode (tsc + `node --watch`), web on Vite |
+| `pnpm build` | Builds every package and app |
+| `pnpm lint` | Workspace guard, then ESLint and the locale key check |
+| `pnpm typecheck` | `tsc --noEmit` everywhere |
+| `pnpm test` | Vitest everywhere |
+| `pnpm generate` | Prisma client and design token outputs (also run automatically before other tasks) |
+| `pnpm format` / `pnpm format:check` | Prettier |
+| `pnpm db:migrate` / `db:deploy` / `db:studio` | Prisma migrate dev, migrate deploy, Studio for the API database |
+| `pnpm check:workspace` | Only the workspace guard (see below) |
+
+## Why only pnpm
+
+A previous Turborepo project hit an `npm install` that never finished and filled the disk with billions of files. This repository is set up so that cannot happen:
+
+- `packageManager` pins pnpm, and a dependency-free `preinstall` guard stops `npm install` and `yarn` before they write anything.
+- Internal dependencies use `workspace:*`, which npm and yarn reject instead of resolving recursively; there are no `file:` or `link:` dependencies.
+- Workspace globs are exactly `apps/*` and `packages/*`.
+- No package runs an install, a build or `turbo` from a lifecycle script; Prisma generate is a Turborepo task. Dependency install scripts are blocked by pnpm 10 except an explicit allowlist in `pnpm-workspace.yaml`.
+- `scripts/check-workspace.mjs` enforces all of the above in `pnpm lint` and CI.
+
+If something went wrong anyway (for example someone ran `npm install`): delete every `node_modules` folder and any `package-lock.json` / `yarn.lock`, then reinstall with pnpm.
+
+```sh
+find . -name node_modules -type d -prune -exec rm -rf {} +
+rm -f package-lock.json yarn.lock
+corepack pnpm install
 ```

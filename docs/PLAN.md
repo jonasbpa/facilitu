@@ -1,6 +1,6 @@
 # Facilitoo — product and technical plan
 
-Status: draft · last updated 2026-11-05
+Status: Phase 1 done · last updated 2026-11-05
 
 ## 1. Product
 
@@ -23,7 +23,9 @@ Facilitoo is a household finance planner for Brazilian families.
 | [0006](adr/0006-auth-in-nestjs.md) | Authentication built in NestJS | Accepted |
 | [0007](adr/0007-i18n-from-day-one.md) | i18n from day one, pt-BR default | Accepted |
 | [0008](adr/0008-web-first-then-expo.md) | Web first, then the Expo mobile app | Accepted |
-| [0009](adr/0009-self-hosting-oracle-cloudflare.md) | Self-hosting on an Oracle ARM VM behind Cloudflare | Accepted (tunnel and routing details proposed) |
+| [0009](adr/0009-self-hosting-oracle-cloudflare.md) | Self-hosting on an Oracle ARM VM behind Cloudflare: proxied DNS, Origin CA, Caddy | Accepted |
+| [0010](adr/0010-i18next.md) | i18next for translations on web, mobile and server | Accepted |
+| [0011](adr/0011-build-and-test-tooling.md) | Build and test tooling: tsc-built ESM packages, CommonJS NestJS, Vitest | Accepted |
 
 ## 3. Pluggy constraints that shape the design
 
@@ -47,8 +49,8 @@ References: [MeuPluggy personal use](https://docs.pluggy.ai/en/docs/guides/meu-p
 apps/
   api/        NestJS: REST, socket.io gateway, Pluggy webhooks
   worker/     NestJS standalone: BullMQ consumers (sync, enrichment, alerts, reports)
-  web/        React + Vite + TanStack Router/Query + Tailwind + shadcn/ui
-  mobile/     Expo (React Native) + Expo Router
+  web/        React + Vite + TanStack Router/Query + Tailwind (+ shadcn/ui from Phase 2)
+  mobile/     Expo (React Native) + Expo Router (Phase 8)
 packages/
   contracts/  zod schemas → DTOs, REST and socket event types (shared by everything)
   domain/     pure TS: money, bill cycles, installment grouping, transfer matching,
@@ -141,7 +143,7 @@ Each phase lands as one or more pull requests to `main`.
 | Phase | Name | Deliverable |
 | --- | --- | --- |
 | 0 | Bootstrap | Repository settings, README, this plan, ADRs, design system reference |
-| 1 | Foundation | Monorepo and tooling, docker-compose for local dev, CI (lint, type-check, test, build), `packages/tokens`, `packages/i18n`, deploy skeleton on the VM behind Cloudflare |
+| 1 | Foundation (done) | Monorepo and tooling, docker-compose for local dev, CI (lint, type-check, test, build), `packages/tokens`, `packages/i18n`, deploy skeleton on the VM behind Cloudflare |
 | 2 | Auth and workspace | Sign-up and login, sessions, household, invites, roles, RLS, private accounts |
 | 3 | Pluggy (MeuPluggy) | Data check per bank, connections, accounts, initial and incremental sync, webhooks, BullMQ, live sync status |
 | 4 | Transactions | List, filters, bulk edit, split; categorization, rules, merchant memory; transfer matching; OFX/CSV import; manual accounts; export |
@@ -151,17 +153,26 @@ Each phase lands as one or more pull requests to `main`.
 | 8 | Mobile | Expo app with the core screens, push alerts |
 | 9 | SaaS hardening | Pluggy Connect in production, billing, LGPD, admin, observability, backups, store release |
 
-How each phase is implemented (branching, worktrees, PR split) is still to be decided.
+How each phase is implemented (branching, worktrees, PR split) is decided per phase; Phase 1 landed as small commits directly on `main`.
+
+### Phase 1 summary
+
+- pnpm 10 workspaces + Turborepo 2 with `generate`, `lint`, `typecheck`, `test`, `build`, `dev` pipelines; install guards against non-pnpm installs (README, "Why only pnpm").
+- Shared packages: `config` (strict tsconfig, ESLint 10 flat config, Prettier), `domain` (integer-cents money), `contracts` (health, error codes, socket events), `tokens` (CSS variables, Tailwind v4 theme, React Native themes), `i18n` (i18next, pt-BR catalogs, Intl formatting, locale key check), `api-client` (typed fetch client, TanStack Query factories).
+- `apps/api`: NestJS 11, `/api` prefix, zod-validated env, Prisma 7 with the pg driver adapter (no models yet), liveness and readiness, contract error bodies, socket.io gateway with the Redis adapter, JSON logs, graceful shutdown.
+- `apps/worker`: NestJS standalone + BullMQ, `system` queue with a heartbeat job.
+- `apps/web`: Vite + React 19 + TanStack Router/Query + Tailwind v4 on the tokens + react-i18next; home page with the wordmark and the API status.
+- Local `compose.yaml` (PostgreSQL 18, Redis 7), GitHub Actions CI, and `deploy/` (Dockerfile, `compose.prod.yml`, Caddyfile, `deploy.sh`, runbook). Tooling choices: [ADR 0011](adr/0011-build-and-test-tooling.md).
 
 ## 9. Infrastructure
 
-- **Host:** Oracle Cloud Always Free ARM VM (Ampere A1), Vinhedo region, pay-as-you-go account. Everything runs there with Docker Compose: api, worker, web (static files), PostgreSQL, Redis, cloudflared.
+- **Host:** Oracle Cloud Always Free ARM VM (Ampere A1), Vinhedo region, pay-as-you-go account. Everything runs there with Docker Compose: Caddy (serving the web build), api, worker, PostgreSQL, Redis. Runbook: [deploy/README.md](../deploy/README.md).
 - **Domain:** `facilitoo.jonasbpa.dev`, DNS and TLS on Cloudflare.
-- **Routing (proposed):** one hostname, path-based: `/` web app, `/api` REST, `/socket.io` realtime, `/api/webhooks/pluggy` webhooks. Same origin means no CORS and simple cookies. Cloudflare Universal SSL covers only one subdomain level under `jonasbpa.dev`, so a host like `api.facilitoo.jonasbpa.dev` would need an extra certificate.
-- **Ingress (proposed):** Cloudflare Tunnel (`cloudflared` container). No inbound ports open on the VM, no OCI security list or iptables changes. The alternative is proxied DNS with an Origin CA certificate and port 443 restricted to Cloudflare IP ranges.
+- **Routing:** one hostname, path-based: `/` web app, `/api` REST, `/socket.io` realtime, `/api/webhooks/pluggy` webhooks. Same origin means no CORS and simple cookies. Cloudflare Universal SSL covers only one subdomain level under `jonasbpa.dev`, so a host like `api.facilitoo.jonasbpa.dev` would need an extra certificate.
+- **Ingress:** Cloudflare proxied DNS, SSL/TLS mode Full (strict), with a Cloudflare Origin CA certificate on Caddy at the origin. Port 443 is open only to Cloudflare's IP ranges (OCI security list and host firewall); Caddy trusts `CF-Connecting-IP` only from those ranges. Authenticated Origin Pulls (mTLS) is an optional extra. See [ADR 0009](adr/0009-self-hosting-oracle-cloudflare.md).
 - **WebSockets:** proxied by Cloudflare. socket.io's default 25 s ping keeps connections under Cloudflare's 100 s idle timeout.
 - **Webhook security behind Cloudflare:** secret header and `clientId` check in the API; Pluggy's source IP comes in `CF-Connecting-IP`, or is enforced by a Cloudflare WAF rule on the webhook path.
-- **Images:** built for `linux/arm64` (GitHub Actions with buildx, or built on the VM).
+- **Images:** built natively on the VM (`linux/arm64`, no QEMU) by `deploy/deploy.sh`. CI only checks that the Dockerfile targets build.
 - **Secrets:** `.env` files on the VM only, never committed; `.env.example` documents the keys.
 - **Mobile builds:** EAS Build and Submit, not on the VM.
 - **Backups: deferred by decision.** Risk accepted for the personal phase: losing the VM loses manual data (categories, rules, notes, goals, manual accounts) and anything older than the 12 months Pluggy can return again. Revisit before anyone outside the household uses the product.
@@ -172,11 +183,11 @@ How each phase is implemented (branching, worktrees, PR split) is still to be de
 - Shared catalogs in `packages/i18n`, pt-BR first, English later.
 - The API returns error codes and parameters, not sentences; clients translate them. Emails and push messages are rendered on the server from the same catalogs.
 - Numbers, money and dates are formatted with `Intl` for the active locale (`pt-BR`, BRL).
-- Library to confirm in Phase 1 (likely i18next with react-i18next on web and mobile).
+- Library: i18next, with react-i18next on web and mobile and plain i18next on the server ([ADR 0010](adr/0010-i18next.md)). Keys are typed; a check in `pnpm lint` fails when a locale folder differs from pt-BR.
 
 ## 11. Design system
 
-See [design-system.md](design-system.md). The tokens become `packages/tokens` in Phase 1. Icons: Lucide. No logo yet: the wordmark is "Facilitoo" set in Bricolage Grotesque.
+See [design-system.md](design-system.md). `packages/tokens` (`tokens.json`) is the source of truth for the tokens since Phase 1. Icons: Lucide. No logo yet: the wordmark is "Facilitoo" set in Bricolage Grotesque.
 
 ## 12. Security and privacy baseline
 
@@ -189,9 +200,10 @@ See [design-system.md](design-system.md). The tokens become `packages/tokens` in
 
 ## 13. Open questions
 
-- Implementation approach for Phase 1 onward: branching, worktrees, PR split.
+- Implementation approach for Phase 2 onward: branching, worktrees, PR split.
 - What MeuPluggy returns per bank (bills, investments, loans): answered by the Phase 3 data check.
 - Email provider for reports and alerts.
 - LLM provider and data-minimization rules for the AI assistant.
-- Ingress choice: Cloudflare Tunnel (proposed) or proxied DNS with an origin certificate.
+- When to enable Authenticated Origin Pulls (mTLS) at the origin.
+- Move to NestJS 12 and TypeScript 7 once typescript-eslint supports TypeScript 7 (ADR 0011).
 - Backup strategy (deferred).

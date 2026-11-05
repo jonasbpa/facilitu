@@ -12,4 +12,6 @@ One file per decision: context, decision, consequences. A decision that changes 
 | [0006](0006-auth-in-nestjs.md) | Authentication built in NestJS | Accepted |
 | [0007](0007-i18n-from-day-one.md) | i18n from day one | Accepted |
 | [0008](0008-web-first-then-expo.md) | Web first, then Expo | Accepted |
-| [0009](0009-self-hosting-oracle-cloudflare.md) | Self-hosting on Oracle behind Cloudflare | Accepted, details proposed |
+| [0009](0009-self-hosting-oracle-cloudflare.md) | Self-hosting on Oracle behind Cloudflare | Accepted |
+| [0010](0010-i18next.md) | i18next for translations | Accepted |
+| [0011](0011-build-and-test-tooling.md) | Build and test tooling | Accepted |
