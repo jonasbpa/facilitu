@@ -3,7 +3,7 @@ import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type ProxyOptions } from 'vite';
 
-/** The API in development; same-origin in production through Caddy. */
+/** The API in development; same-origin in production through the host nginx. */
 const apiTarget = process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3000';
 
 // The Origin header is kept as is (no changeOrigin): the API only accepts socket handshakes

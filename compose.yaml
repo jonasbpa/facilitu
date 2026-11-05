@@ -1,6 +1,6 @@
 # Local development services. Start with `docker compose up -d`, stop with `docker compose down`.
 # Ports bind to 127.0.0.1 only; credentials are local throwaway values that match the
-# .env.example files of apps/api and apps/worker. Production uses deploy/compose.prod.yml.
+# .env.example files of apps/api and apps/worker. Production uses deploy/compose.yml.
 # If 5432 or 6379 are taken, set FACILITOO_POSTGRES_PORT / FACILITOO_REDIS_PORT (for example in
 # a gitignored .env next to this file) and update DATABASE_URL / REDIS_URL to match.
 name: facilitoo-dev

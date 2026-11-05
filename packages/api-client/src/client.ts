@@ -118,7 +118,7 @@ export function createApiClient({
       if (error.data.issues) details.issues = error.data.issues;
       throw new ApiError(error.data.code, response.status, details);
     }
-    // A proxy or the platform answered (e.g. 502 from Caddy, 5xx from Cloudflare).
+    // A proxy or the platform answered (e.g. 502 from nginx, 5xx from Cloudflare).
     throw new ApiError(
       response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'INVALID_RESPONSE',
       response.status,
