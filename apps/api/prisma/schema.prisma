@@ -1,0 +1,14 @@
+// Prisma schema. Domain models arrive in Phase 2 (auth and workspace); see docs/PLAN.md section 5.
+// The connection URL lives in prisma.config.ts, and the client talks to PostgreSQL through the
+// node-postgres driver adapter (@prisma/adapter-pg).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
