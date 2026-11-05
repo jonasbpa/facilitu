@@ -18,11 +18,18 @@ export const envSchema = z.object({
   /** Public origin of the web app (scheme + host). Browser websocket handshakes must match it. */
   APP_ORIGIN: z.url().transform((value) => new URL(value).origin),
   /**
-   * Hops allowed to set X-Forwarded-For, in Express "trust proxy" syntax. The default trusts only
-   * a reverse proxy on the same host. In Docker the host nginx reaches the container through the
-   * bridge gateway, a private address, so production sets `loopback, uniquelocal`.
+   * Proxies allowed to set X-Forwarded-For, in Express "trust proxy" terms: a number of hops
+   * (`1`) or a list of addresses and names (`loopback`). The default fits an API behind a proxy
+   * on the same host. In production the host nginx reaches the container through the Docker
+   * bridge gateway, so compose sets `1`: nginx overwrites X-Forwarded-For with the single
+   * client address, and the port is published on loopback only.
    */
-  TRUST_PROXY: z.string().trim().min(1).default('loopback'),
+  TRUST_PROXY: z
+    .string()
+    .trim()
+    .min(1)
+    .default('loopback')
+    .transform((value) => (/^\d+$/.test(value) ? Number(value) : value)),
   LOG_LEVEL: z.enum(logLevels).default('log'),
   /** `json` for structured logs (default), `pretty` for local reading. */
   LOG_FORMAT: z.enum(['json', 'pretty']).default('json'),

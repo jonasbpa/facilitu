@@ -3,6 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 
 import type { Env } from './config/env';
 import { AllExceptionsFilter } from './errors/all-exceptions.filter';
+import { httpLogMiddleware } from './http-log.middleware';
 import { RedisIoAdapter } from './realtime/redis-io.adapter';
 
 export interface ConfigureAppOptions {
@@ -27,6 +28,7 @@ export function configureApp(
   // nginx (behind Cloudflare) proxies every request and sends the real client IP; only the
   // configured hops may set X-Forwarded-For, so req.ip cannot be spoofed by clients.
   app.set('trust proxy', env.TRUST_PROXY);
+  app.use(httpLogMiddleware());
   app.disable('x-powered-by');
   app.enableShutdownHooks();
 }

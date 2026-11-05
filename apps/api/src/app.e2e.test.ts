@@ -18,12 +18,13 @@ import { PrismaService } from './prisma/prisma.service';
 import { isAllowedOrigin } from './realtime/redis-io.adapter';
 import { RedisService } from './redis/redis.service';
 
-const env = parseEnv({
+const envSource = {
   NODE_ENV: 'test',
   DATABASE_URL: 'postgresql://test:test@127.0.0.1:1/test',
   REDIS_URL: 'redis://127.0.0.1:1',
   APP_ORIGIN: 'http://localhost:5173',
-});
+};
+const env = parseEnv(envSource);
 
 /** Stand-ins for PostgreSQL and Redis so the suite runs without either. */
 const dependencies = {
@@ -123,6 +124,13 @@ describe('errors', () => {
 });
 
 describe('trust proxy', () => {
+  it('parses a hop count as a number', () => {
+    expect(parseEnv({ ...envSource, TRUST_PROXY: '1' }).TRUST_PROXY).toBe(1);
+    expect(parseEnv({ ...envSource, TRUST_PROXY: 'loopback, uniquelocal' }).TRUST_PROXY).toBe(
+      'loopback, uniquelocal',
+    );
+  });
+
   it('lets only the local reverse proxy set the client IP by default', () => {
     const express = app.getHttpAdapter().getInstance() as { get(name: string): unknown };
     const trust = express.get('trust proxy fn') as (address: string, hop: number) => boolean;
