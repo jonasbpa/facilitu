@@ -14,6 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AppModule } from './app.module';
 import { parseEnv } from './config/env';
 import { configureApp } from './configure-app';
+import { CHECK_TIMEOUT_MS } from './health/health.service';
 import { PrismaService } from './prisma/prisma.service';
 import { isAllowedOrigin } from './realtime/redis-io.adapter';
 import { RedisService } from './redis/redis.service';
@@ -30,13 +31,17 @@ const env = parseEnv(envSource);
 const dependencies = {
   databaseUp: true,
   redisUp: true,
+  /** Dependencies that never answer, to exercise the timeout. */
+  hang: false,
 };
-const fakePrisma = {
-  ping: () => (dependencies.databaseUp ? Promise.resolve() : Promise.reject(new Error('down'))),
-};
-const fakeRedis = {
-  ping: () => (dependencies.redisUp ? Promise.resolve() : Promise.reject(new Error('down'))),
-};
+const answer = (up: boolean) =>
+  dependencies.hang
+    ? new Promise<void>(() => undefined)
+    : up
+      ? Promise.resolve()
+      : Promise.reject(new Error('down'));
+const fakePrisma = { ping: () => answer(dependencies.databaseUp) };
+const fakeRedis = { ping: () => answer(dependencies.redisUp) };
 
 let app: NestExpressApplication;
 let baseUrl: string;
@@ -62,6 +67,7 @@ afterAll(async () => {
 beforeEach(() => {
   dependencies.databaseUp = true;
   dependencies.redisUp = true;
+  dependencies.hang = false;
 });
 
 describe('GET /api/health', () => {
@@ -94,6 +100,21 @@ describe('GET /api/health/ready', () => {
     expect(body.status).toBe('unavailable');
     expect(body.checks.database.status).toBe('down');
     expect(body.checks.redis.status).toBe('up');
+  });
+});
+
+describe('GET /api/health/ready timeouts', () => {
+  it('checks dependencies in parallel with a short timeout', async () => {
+    dependencies.hang = true;
+    const startedAt = performance.now();
+    const response = await fetch(`${baseUrl}/api/health/ready`);
+    const elapsed = performance.now() - startedAt;
+    expect(response.status).toBe(503);
+    const body = readinessResponseSchema.parse(await response.json());
+    expect(body.checks.database.status).toBe('down');
+    expect(body.checks.redis.status).toBe('down');
+    // Two hanging checks in sequence would take twice CHECK_TIMEOUT_MS.
+    expect(elapsed).toBeLessThan(CHECK_TIMEOUT_MS * 2);
   });
 });
 

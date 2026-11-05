@@ -4,8 +4,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 
-/** A dependency that does not answer within this window counts as down. */
-export const CHECK_TIMEOUT_MS = 2_000;
+/**
+ * A dependency that does not answer within this window counts as down. Checks run in parallel,
+ * so readiness answers within about this time even when everything hangs.
+ */
+export const CHECK_TIMEOUT_MS = 500;
 
 async function check(
   run: () => Promise<void>,
