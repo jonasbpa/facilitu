@@ -1,0 +1,14 @@
+@import 'tailwindcss';
+@import '@facilitoo/tokens/tokens.css';
+@import '@facilitoo/tokens/theme.css';
+
+@theme inline {
+  /* Self-hosted Fontsource faces first; the token stacks stay as the fallback. */
+  --font-display: 'Bricolage Grotesque Variable', var(--fc-font-display);
+}
+
+@layer base {
+  body {
+    @apply bg-surface font-sans text-body text-ink antialiased;
+  }
+}

@@ -8,5 +8,14 @@
     "checking": "Verificando",
     "online": "Online",
     "unavailable": "Indisponível"
+  },
+  "notFound": {
+    "title": "Página não encontrada",
+    "description": "O endereço pode estar errado ou a página pode ter sido removida.",
+    "action": "Voltar para o início"
+  },
+  "routeError": {
+    "title": "Algo deu errado",
+    "description": "Atualize a página e tente de novo."
   }
 }
