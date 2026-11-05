@@ -51,7 +51,10 @@ export function createConfig({ tsconfigRootDir, react = false, ignores = [] }) {
           'error',
           { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
         ],
-        '@typescript-eslint/switch-exhaustiveness-check': 'error',
+        '@typescript-eslint/switch-exhaustiveness-check': [
+          'error',
+          { considerDefaultExhaustiveForUnions: true },
+        ],
         eqeqeq: ['error', 'always'],
         'no-console': 'error',
       },
