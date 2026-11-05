@@ -157,7 +157,7 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 
 ### Phase 1 summary
 
-- pnpm 10 workspaces + Turborepo 2 with `generate`, `lint`, `typecheck`, `test`, `build`, `dev` pipelines; install guards against non-pnpm installs (README, "Why only pnpm").
+- pnpm workspaces (pnpm 12 since the upgrade after Phase 1) + Turborepo 2 with `generate`, `lint`, `typecheck`, `test`, `build`, `dev` pipelines; install guards against non-pnpm installs (README, "Why only pnpm").
 - Shared packages: `config` (strict tsconfig, ESLint 10 flat config, Prettier), `domain` (integer-cents money), `contracts` (health, error codes, socket events), `tokens` (CSS variables, Tailwind v4 theme, React Native themes), `i18n` (i18next, pt-BR catalogs, Intl formatting, locale key check), `api-client` (typed fetch client, TanStack Query factories).
 - `apps/api`: NestJS 11, `/api` prefix, zod-validated env, Prisma 7 with the pg driver adapter (no models yet), liveness and readiness, contract error bodies, socket.io gateway with the Redis adapter, JSON logs, graceful shutdown.
 - `apps/worker`: NestJS standalone + BullMQ, `system` queue with a heartbeat job.

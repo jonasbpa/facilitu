@@ -4,15 +4,19 @@ packages:
 
 # Supply-chain guard: never resolve a version published less than a day ago,
 # which leaves time for compromised releases to be detected and unpublished.
+# (pnpm's default since v11; kept explicit so the policy is visible.)
 minimumReleaseAge: 1440
 
-# pnpm 10 blocks dependency install scripts by default; only these may run.
-onlyBuiltDependencies:
+# Dependency build scripts are blocked unless listed here (true runs them, false silences
+# the warning). An unlisted package with a build script fails the install (strictDepBuilds).
+allowBuilds:
   # Downloads the Prisma schema engine used by migrate.
-  - '@prisma/engines'
-  - prisma
+  '@prisma/engines': true
+  prisma: true
   # Verifies the native SWC binding used by the NestJS tests.
-  - '@swc/core'
+  '@swc/core': true
+  # Optional native speed-up for bullmq's msgpackr; the pure JS fallback is fine.
+  msgpackr-extract: false
 
 # Shared versions for dependencies used by more than one workspace package.
 catalog:

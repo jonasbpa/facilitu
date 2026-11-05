@@ -17,7 +17,7 @@ Phase 1 had to pick how shared TypeScript packages are built and consumed by thr
 - **NestJS apps** compile with `tsc` to CommonJS and load the ESM packages through Node 24's `require(esm)`. Development uses `facilitoo-nest-dev` (in `packages/config`): `tsc --watch` plus `node --watch`, no extra dependency.
 - **Generated code** (Prisma client, token outputs) is produced by a Turborepo `generate` task that every other task depends on, and is gitignored. The TanStack Router route tree is committed so a clean checkout type-checks.
 - **Tests run on Vitest** everywhere. NestJS tests use `unplugin-swc` so decorator metadata is emitted; the API suite boots the real application with stubbed PostgreSQL and Redis.
-- **Versions**: TypeScript 6.0 (the latest supported by typescript-eslint), ESLint 10 (flat config, as planned for 9), NestJS 11 as agreed for Phase 1, Prisma 7 with the `prisma-client` generator and the `pg` driver adapter, pnpm 10 with `minimumReleaseAge` of one day.
+- **Versions**: TypeScript 6.0 (the latest supported by typescript-eslint), ESLint 10 (flat config, as planned for 9), NestJS 11 as agreed for Phase 1, Prisma 7 with the `prisma-client` generator and the `pg` driver adapter, pnpm 12 (upgraded from 10 after Phase 1) with `minimumReleaseAge` of one day and `allowBuilds` for dependency build scripts.
 
 ## Consequences
 

@@ -92,7 +92,7 @@ A previous Turborepo project hit an `npm install` that never finished and filled
 - `packageManager` pins pnpm, and a dependency-free `preinstall` guard stops `npm install` and `yarn` before they write anything.
 - Internal dependencies use `workspace:*`, which npm and yarn reject instead of resolving recursively; there are no `file:` or `link:` dependencies.
 - Workspace globs are exactly `apps/*` and `packages/*`.
-- No package runs an install, a build or `turbo` from a lifecycle script; Prisma generate is a Turborepo task. Dependency install scripts are blocked by pnpm 10 except an explicit allowlist in `pnpm-workspace.yaml`.
+- No package runs an install, a build or `turbo` from a lifecycle script; Prisma generate is a Turborepo task. Dependency install scripts are blocked except the explicit `allowBuilds` list in `pnpm-workspace.yaml`, and an unlisted build script fails the install.
 - `scripts/check-workspace.mjs` enforces all of the above in `pnpm lint` and CI.
 
 If something went wrong anyway (for example someone ran `npm install`): delete every `node_modules` folder and any `package-lock.json` / `yarn.lock`, then reinstall with pnpm.
