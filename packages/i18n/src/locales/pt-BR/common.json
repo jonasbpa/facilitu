@@ -1,0 +1,12 @@
+{
+  "app": {
+    "name": "Facilitoo",
+    "tagline": "O planejamento financeiro da sua casa, em um só lugar."
+  },
+  "apiStatus": {
+    "label": "Status da API",
+    "checking": "Verificando",
+    "online": "Online",
+    "unavailable": "Indisponível"
+  }
+}

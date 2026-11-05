@@ -1,0 +1,24 @@
+{
+  "BAD_REQUEST": "Não conseguimos entender o pedido. Atualize a página e tente de novo.",
+  "VALIDATION_FAILED": "Alguns campos precisam de correção. Revise e tente de novo.",
+  "UNAUTHORIZED": "Sua sessão terminou. Entre de novo para continuar.",
+  "FORBIDDEN": "Você não tem permissão para fazer isso.",
+  "NOT_FOUND": "Não encontramos o que você procurou. Pode ter sido removido.",
+  "CONFLICT": "Esta informação mudou enquanto você editava. Atualize a página e tente de novo.",
+  "PAYLOAD_TOO_LARGE": "O arquivo é grande demais. Envie um arquivo menor.",
+  "RATE_LIMITED": "Muitas tentativas em pouco tempo. Aguarde um minuto e tente de novo.",
+  "INTERNAL_ERROR": "Algo deu errado do nosso lado. Tente de novo em alguns minutos.",
+  "SERVICE_UNAVAILABLE": "O Facilitoo está indisponível no momento. Tente de novo em alguns minutos.",
+  "NETWORK_ERROR": "Não conseguimos falar com o Facilitoo. Verifique sua conexão e tente de novo.",
+  "INVALID_RESPONSE": "Recebemos uma resposta inesperada. Atualize a página e tente de novo.",
+  "validation": {
+    "REQUIRED": "Preencha este campo.",
+    "INVALID_TYPE": "Valor inválido.",
+    "INVALID_FORMAT": "Formato inválido.",
+    "INVALID_VALUE": "Escolha uma das opções disponíveis.",
+    "TOO_SMALL": "O mínimo é {{minimum}}.",
+    "TOO_BIG": "O máximo é {{maximum}}.",
+    "UNRECOGNIZED_KEYS": "Campos não reconhecidos: {{keys}}.",
+    "INVALID": "Valor inválido."
+  }
+}
