@@ -16,10 +16,10 @@
 .idea
 .pnpm-store
 .playwright-mcp
-# Only the Caddyfile is needed from deploy/; editing the runbook or compose files must not
+# Only the web container's nginx config is needed from deploy/; editing the rest must not
 # invalidate the build cache.
 deploy
-!deploy/Caddyfile
+!deploy/web
 **/*.pem
 **/*.key
 **/*.log

@@ -1,42 +1,52 @@
 #!/usr/bin/env bash
-# Deploys the current main branch on the VM: pull, build natively, migrate, restart, prune.
-# Usage, from anywhere in the clone: deploy/deploy.sh [--no-pull]
+# Runs on the server, in /srv/facilitoo, after CI has loaded facilitoo-{api,worker,migrate,web}:<sha>
+# and copied compose.yml and this script next to .env.
+#
+# Usage:
+#   deploy.sh <sha>        promote <sha> to :current (the old :current becomes :previous) and roll out
+#   deploy.sh --rollback   swap :current and :previous and roll out again
 set -Eeuo pipefail
 
-cd "$(dirname "$0")/.."
-compose() { docker compose -f deploy/compose.prod.yml "$@"; }
+cd "$(dirname "$0")"
+images=(api worker migrate web)
 
-for required in deploy/env/api.env deploy/env/worker.env deploy/env/postgres.env \
-  deploy/certs/origin.pem deploy/certs/origin.key; do
-  if [[ ! -f "$required" ]]; then
-    echo "Missing $required (see deploy/README.md)." >&2
-    exit 1
-  fi
-done
+[[ -f .env ]] || { echo "Missing $(pwd)/.env (template: deploy/env.production.example)." >&2; exit 1; }
 
-if [[ "${1:-}" != "--no-pull" ]]; then
-  echo "==> Pulling"
-  git pull --ff-only
+tag() { docker image tag "facilitoo-$1:$2" "facilitoo-$1:$3"; }
+exists() { docker image inspect "facilitoo-$1:$2" >/dev/null 2>&1; }
+
+if [[ "${1:-}" == "--rollback" ]]; then
+  for image in "${images[@]}"; do
+    exists "$image" previous || { echo "No facilitoo-$image:previous to roll back to." >&2; exit 1; }
+  done
+  for image in "${images[@]}"; do
+    tag "$image" current swap
+    tag "$image" previous current
+    tag "$image" swap previous
+    docker image rm "facilitoo-$image:swap" >/dev/null
+  done
+else
+  sha="${1:?usage: deploy.sh <sha> | --rollback}"
+  # Check every image first so a partial upload never leaves mixed versions behind.
+  for image in "${images[@]}"; do
+    exists "$image" "$sha" || { echo "facilitoo-$image:$sha is not loaded." >&2; exit 1; }
+  done
+  for image in "${images[@]}"; do
+    if exists "$image" current; then tag "$image" current previous; fi
+    tag "$image" "$sha" current
+  done
 fi
 
-echo "==> Building images"
-compose build --pull
-compose --profile tools build migrate
+# Starting the api pulls in postgres, redis and migrate; a failed migration or an unhealthy
+# service fails the deploy.
+docker compose up -d --remove-orphans --wait --wait-timeout 180 api worker web
 
-echo "==> Updating PostgreSQL and Redis images"
-compose pull postgres redis
+# Keep only the current and previous tags.
+for image in "${images[@]}"; do
+  docker image ls "facilitoo-$image" --format '{{.Tag}}' |
+    grep -vE '^(current|previous)$' |
+    xargs -r -I{} docker image rm "facilitoo-$image:{}" >/dev/null 2>&1 || true
+done
+docker image prune -f >/dev/null
 
-echo "==> Starting PostgreSQL and Redis"
-compose up -d --wait postgres redis
-
-echo "==> Applying database migrations"
-# --profile is required: without it Compose ignores env_file for profiled services in `run`.
-compose --profile tools run --rm migrate
-
-echo "==> Starting the stack"
-compose up -d --wait --remove-orphans
-
-echo "==> Pruning dangling Facilitoo images"
-docker image prune -f --filter label=com.docker.compose.project=facilitoo
-
-compose ps
+docker compose ps

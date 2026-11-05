@@ -3,14 +3,14 @@
 # One multi-stage Dockerfile for every Facilitoo image. Build targets:
 #   api      NestJS API (node dist/main.js)
 #   worker   NestJS BullMQ worker
-#   migrate  one-off `prisma migrate deploy` (full toolchain, run with `compose run`)
-#   web      Caddy serving the web build and proxying /api and /socket.io
+#   migrate  `prisma migrate deploy`, run by compose before the api starts
+#   web      unprivileged nginx serving the static web build (behind the host nginx)
 #
-# Arch-agnostic: no platform pins, so it builds natively on the arm64 VM (and on amd64 CI).
+# Arch-agnostic: no platform pins. CI builds linux/arm64 natively on an arm64 runner.
 # Build from the repository root: docker build -f deploy/Dockerfile --target api .
 
 ARG NODE_IMAGE=node:24-alpine
-ARG CADDY_IMAGE=caddy:2-alpine
+ARG WEB_IMAGE=nginxinc/nginx-unprivileged:1.30-alpine
 
 # ---------------------------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS base
@@ -76,15 +76,9 @@ USER node
 CMD ["node", "dist/main.js"]
 
 # ---------------------------------------------------------------------------------------------
-FROM ${CADDY_IMAGE} AS web
-# Run Caddy unprivileged: it listens on 8443 (HTTPS) and 8081 (local health) inside the
-# container, and compose publishes 443 -> 8443.
-# Fixed uid/gid 10001 so the origin key on the host can be owned by it (see README).
-RUN addgroup -S -g 10001 caddy && adduser -S -D -H -u 10001 -G caddy caddy \
- && chown -R caddy:caddy /data /config
-COPY deploy/Caddyfile /etc/caddy/Caddyfile
-COPY --from=build /repo/apps/web/dist /srv
-USER caddy
-EXPOSE 8443
-HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-  CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
+# Runs as the image's unprivileged nginx user on port 8080.
+FROM ${WEB_IMAGE} AS web
+COPY deploy/web/default.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=5s --start-period=5s --retries=3   CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]

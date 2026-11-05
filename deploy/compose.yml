@@ -1,0 +1,130 @@
+# Production stack in /srv/facilitoo on the shared arm64 host, rolled out by
+# .github/workflows/deploy.yml through deploy.sh. Images arrive by `docker load` (no registry) as
+# facilitoo-<service>:<sha> and run as :current. Settings and secrets come from /srv/facilitoo/.env
+# (template: deploy/env.production.example), used here for interpolation only.
+#
+# The host nginx (deploy/host/nginx/facilitoo.conf) is the only way in: the api and web ports bind
+# to loopback, because Docker-published ports bypass the host firewall. PostgreSQL and Redis are
+# not published and sit on an internal network.
+name: facilitoo
+
+x-service: &service
+  init: true
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '5'
+
+x-database-url: &database-url postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:?}
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    volumes:
+      # PostgreSQL 18+ images keep data under /var/lib/postgresql/<major>/docker.
+      - postgres-data:/var/lib/postgresql
+    networks: [backend]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    <<: *service
+    image: redis:7-alpine
+    # Append-only persistence and noeviction: BullMQ must never lose queued jobs.
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    volumes:
+      - redis-data:/data
+    networks: [backend]
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Runs `prisma migrate deploy` before every rollout; a failed migration stops the deploy.
+  migrate:
+    <<: *service
+    image: facilitoo-migrate:current
+    restart: 'no'
+    environment:
+      DATABASE_URL: *database-url
+    networks: [backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *service
+    image: facilitoo-api:current
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      HOST: 0.0.0.0
+      DATABASE_URL: *database-url
+      REDIS_URL: redis://redis:6379
+      APP_ORIGIN: ${APP_ORIGIN:?}
+      # One hop: the host nginx, which overwrites X-Forwarded-For with the client address.
+      TRUST_PROXY: '1'
+      LOG_LEVEL: ${LOG_LEVEL:-log}
+      LOG_FORMAT: json
+    ports:
+      - '127.0.0.1:${API_PORT:-3100}:3000'
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [backend, egress]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *service
+    image: facilitoo-worker:current
+    environment:
+      NODE_ENV: production
+      REDIS_URL: redis://redis:6379
+      LOG_LEVEL: ${LOG_LEVEL:-log}
+      LOG_FORMAT: json
+      HEARTBEAT_INTERVAL_MS: ${HEARTBEAT_INTERVAL_MS:-60000}
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [backend, egress]
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  web:
+    <<: *service
+    image: facilitoo-web:current
+    ports:
+      - '127.0.0.1:${WEB_PORT:-8180}:8080'
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [web]
+
+networks:
+  # No internet access for PostgreSQL and Redis. The api and worker also join egress to call
+  # external APIs (Pluggy, email) and, for the api, to publish its loopback port.
+  backend:
+    internal: true
+  egress: {}
+  web: {}
+
+volumes:
+  postgres-data:
+  redis-data:
