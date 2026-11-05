@@ -16,6 +16,7 @@ describe('parseEnv', () => {
       NODE_ENV: 'development',
       PORT: 3000,
       HOST: '0.0.0.0',
+      TRUST_PROXY: 'loopback',
       LOG_LEVEL: 'log',
       LOG_FORMAT: 'json',
     });

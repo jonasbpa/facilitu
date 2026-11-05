@@ -13,7 +13,7 @@ export interface ConfigureAppOptions {
 /** Shared by main.ts and the tests so both run the same HTTP and socket setup. */
 export function configureApp(
   app: NestExpressApplication,
-  env: Pick<Env, 'APP_ORIGIN' | 'REDIS_URL'>,
+  env: Pick<Env, 'APP_ORIGIN' | 'REDIS_URL' | 'TRUST_PROXY'>,
   { inMemorySockets = false }: ConfigureAppOptions = {},
 ): void {
   app.setGlobalPrefix(API_PREFIX.replace(/^\//, ''));
@@ -24,8 +24,9 @@ export function configureApp(
       redisUrl: inMemorySockets ? null : env.REDIS_URL,
     }),
   );
-  // Caddy (and Cloudflare in front of it) proxy every request; trust only private hops.
-  app.set('trust proxy', 'loopback, linklocal, uniquelocal');
+  // nginx (behind Cloudflare) proxies every request and sends the real client IP; only the
+  // configured hops may set X-Forwarded-For, so req.ip cannot be spoofed by clients.
+  app.set('trust proxy', env.TRUST_PROXY);
   app.disable('x-powered-by');
   app.enableShutdownHooks();
 }

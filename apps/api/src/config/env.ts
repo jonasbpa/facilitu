@@ -17,6 +17,12 @@ export const envSchema = z.object({
   REDIS_URL: url(['redis', 'rediss']),
   /** Public origin of the web app (scheme + host). Browser websocket handshakes must match it. */
   APP_ORIGIN: z.url().transform((value) => new URL(value).origin),
+  /**
+   * Hops allowed to set X-Forwarded-For, in Express "trust proxy" syntax. The default trusts only
+   * a reverse proxy on the same host. In Docker the host nginx reaches the container through the
+   * bridge gateway, a private address, so production sets `loopback, uniquelocal`.
+   */
+  TRUST_PROXY: z.string().trim().min(1).default('loopback'),
   LOG_LEVEL: z.enum(logLevels).default('log'),
   /** `json` for structured logs (default), `pretty` for local reading. */
   LOG_FORMAT: z.enum(['json', 'pretty']).default('json'),

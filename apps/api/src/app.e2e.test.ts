@@ -122,6 +122,17 @@ describe('errors', () => {
   });
 });
 
+describe('trust proxy', () => {
+  it('lets only the local reverse proxy set the client IP by default', () => {
+    const express = app.getHttpAdapter().getInstance() as { get(name: string): unknown };
+    const trust = express.get('trust proxy fn') as (address: string, hop: number) => boolean;
+    expect(trust('127.0.0.1', 0)).toBe(true);
+    expect(trust('::1', 0)).toBe(true);
+    expect(trust('203.0.113.7', 0)).toBe(false);
+    expect(trust('172.18.0.1', 0)).toBe(false);
+  });
+});
+
 describe('socket.io gateway', () => {
   function connect(origin?: string): Socket {
     return io(baseUrl, {
