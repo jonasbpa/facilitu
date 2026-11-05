@@ -2,7 +2,7 @@ import { toValidationIssues } from '@facilitoo/contracts';
 import { Injectable, type PipeTransform } from '@nestjs/common';
 import type { z } from 'zod';
 
-import { ApiException } from './api.exception';
+import { ApiException } from './api.exception.js';
 
 /**
  * Validates a body, query or param against a contract schema:

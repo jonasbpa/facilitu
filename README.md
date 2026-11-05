@@ -20,7 +20,7 @@ Phase 1 (foundation) is done: monorepo and tooling, shared packages, API, worker
 | Layer | Choice |
 | --- | --- |
 | Monorepo | pnpm workspaces + Turborepo |
-| API | NestJS 11 (REST under `/api`, socket.io at `/socket.io`) |
+| API | NestJS 12, ESM (REST under `/api`, socket.io at `/socket.io`) |
 | Background jobs | NestJS standalone worker + BullMQ (Redis) |
 | Database | PostgreSQL 18 + Prisma 7 (driver adapter `@prisma/adapter-pg`) |
 | Web | React 19 + Vite + TanStack Router/Query + Tailwind CSS v4 |

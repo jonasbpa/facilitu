@@ -2,10 +2,10 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { Queue } from 'bullmq';
 
-import { WORKER_CONFIG } from '../config/config.module';
-import type { Env } from '../config/env';
-import { HEARTBEAT_SCHEDULER_ID, SYSTEM_QUEUE, systemJobs } from './system.queue';
-import { throttledErrorLog } from './throttled-error-log';
+import { WORKER_CONFIG } from '../config/config.module.js';
+import type { Env } from '../config/env.js';
+import { HEARTBEAT_SCHEDULER_ID, SYSTEM_QUEUE, systemJobs } from './system.queue.js';
+import { throttledErrorLog } from './throttled-error-log.js';
 
 /** Registers the repeating heartbeat job. Idempotent: every worker upserts the same scheduler. */
 @Injectable()

@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import type { Logger } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
-import { httpLogMiddleware } from './http-log.middleware';
+import { httpLogMiddleware } from './http-log.middleware.js';
 
 describe('httpLogMiddleware', () => {
   it('logs method, path without query, status and client at debug level', () => {

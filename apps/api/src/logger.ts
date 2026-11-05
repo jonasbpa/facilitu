@@ -1,6 +1,6 @@
 import { ConsoleLogger } from '@nestjs/common';
 
-import { enabledLogLevels, type Env } from './config/env';
+import { enabledLogLevels, type Env } from './config/env.js';
 
 /**
  * Nest's built-in logger with one JSON object per line (no extra logging dependency). Never log

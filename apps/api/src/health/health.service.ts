@@ -1,8 +1,8 @@
 import type { DependencyCheck, HealthResponse, ReadinessResponse } from '@facilitoo/contracts';
 import { Injectable, Logger } from '@nestjs/common';
 
-import { PrismaService } from '../prisma/prisma.service';
-import { RedisService } from '../redis/redis.service';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { RedisService } from '../redis/redis.service.js';
 
 /**
  * A dependency that does not answer within this window counts as down. Checks run in parallel,

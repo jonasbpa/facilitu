@@ -3,8 +3,8 @@ import 'reflect-metadata';
 import { ConsoleLogger, Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
-import { enabledLogLevels, parseEnv } from './config/env';
-import { WorkerModule } from './worker.module';
+import { enabledLogLevels, parseEnv } from './config/env.js';
+import { WorkerModule } from './worker.module.js';
 
 async function bootstrap(): Promise<void> {
   const env = parseEnv(process.env);

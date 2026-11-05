@@ -4,8 +4,8 @@
 // than one worker replica a heartbeat reaches only one of them; revisit this check then.
 import { statSync } from 'node:fs';
 
-import { parseEnv } from './config/env';
-import { isHeartbeatFresh } from './system/heartbeat-health';
+import { parseEnv } from './config/env.js';
+import { isHeartbeatFresh } from './system/heartbeat-health.js';
 
 function check(): boolean {
   const env = parseEnv(process.env);

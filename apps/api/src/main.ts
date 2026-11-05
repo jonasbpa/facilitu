@@ -4,10 +4,10 @@ import { ConsoleLogger, Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 
-import { AppModule } from './app.module';
-import { parseEnv } from './config/env';
-import { configureApp } from './configure-app';
-import { createLogger } from './logger';
+import { AppModule } from './app.module.js';
+import { parseEnv } from './config/env.js';
+import { configureApp } from './configure-app.js';
+import { createLogger } from './logger.js';
 
 async function bootstrap(): Promise<void> {
   const env = parseEnv(process.env);

@@ -11,13 +11,13 @@ import { Test } from '@nestjs/testing';
 import { io, type Socket } from 'socket.io-client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { AppModule } from './app.module';
-import { parseEnv } from './config/env';
-import { configureApp } from './configure-app';
-import { CHECK_TIMEOUT_MS } from './health/health.service';
-import { PrismaService } from './prisma/prisma.service';
-import { isAllowedOrigin } from './realtime/redis-io.adapter';
-import { RedisService } from './redis/redis.service';
+import { AppModule } from './app.module.js';
+import { parseEnv } from './config/env.js';
+import { configureApp } from './configure-app.js';
+import { CHECK_TIMEOUT_MS } from './health/health.service.js';
+import { PrismaService } from './prisma/prisma.service.js';
+import { isAllowedOrigin } from './realtime/redis-io.adapter.js';
+import { RedisService } from './redis/redis.service.js';
 
 const envSource = {
   NODE_ENV: 'test',

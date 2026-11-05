@@ -7,7 +7,7 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import type { Redis } from 'ioredis';
 import type { Server, ServerOptions } from 'socket.io';
 
-import { createRedisConnection } from '../redis/redis.service';
+import { createRedisConnection } from '../redis/redis.service.js';
 
 export interface SocketAdapterOptions {
   /** Public origin of the web app; browser handshakes from any other origin are refused. */
@@ -51,7 +51,7 @@ export class RedisIoAdapter extends IoAdapter {
         if (!allowed) this.socketLogger.warn('Refused socket handshake from a foreign origin');
         callback(null, allowed);
       },
-    } satisfies Partial<ServerOptions>) as Server;
+    } as ServerOptions);
 
     if (this.options.redisUrl) {
       // Pub/sub clients queue commands while Redis is down so subscriptions survive restarts.

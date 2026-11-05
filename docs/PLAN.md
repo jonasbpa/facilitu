@@ -25,7 +25,7 @@ Facilitoo is a household finance planner for Brazilian families.
 | [0008](adr/0008-web-first-then-expo.md) | Web first, then the Expo mobile app | Accepted |
 | [0009](adr/0009-self-hosting-oracle-cloudflare.md) | Self-hosting on an Oracle ARM VM behind Cloudflare: proxied DNS, Origin CA, Caddy | Accepted |
 | [0010](adr/0010-i18next.md) | i18next for translations on web, mobile and server | Accepted |
-| [0011](adr/0011-build-and-test-tooling.md) | Build and test tooling: tsc-built ESM packages, CommonJS NestJS, Vitest | Accepted |
+| [0011](adr/0011-build-and-test-tooling.md) | Build and test tooling: tsc-built ESM packages and apps, Vitest | Accepted |
 
 ## 3. Pluggy constraints that shape the design
 
@@ -159,7 +159,7 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 
 - pnpm workspaces (pnpm 12 since the upgrade after Phase 1) + Turborepo 2 with `generate`, `lint`, `typecheck`, `test`, `build`, `dev` pipelines; install guards against non-pnpm installs (README, "Why only pnpm").
 - Shared packages: `config` (strict tsconfig, ESLint 10 flat config, Prettier), `domain` (integer-cents money), `contracts` (health, error codes, socket events), `tokens` (CSS variables, Tailwind v4 theme, React Native themes), `i18n` (i18next, pt-BR catalogs, Intl formatting, locale key check), `api-client` (typed fetch client, TanStack Query factories).
-- `apps/api`: NestJS 11, `/api` prefix, zod-validated env, Prisma 7 with the pg driver adapter (no models yet), liveness and readiness, contract error bodies, socket.io gateway with the Redis adapter, JSON logs, graceful shutdown.
+- `apps/api`: NestJS (11, now 12), `/api` prefix, zod-validated env, Prisma 7 with the pg driver adapter (no models yet), liveness and readiness, contract error bodies, socket.io gateway with the Redis adapter, JSON logs, graceful shutdown.
 - `apps/worker`: NestJS standalone + BullMQ, `system` queue with a heartbeat job.
 - `apps/web`: Vite + React 19 + TanStack Router/Query + Tailwind v4 on the tokens + react-i18next; home page with the wordmark and the API status.
 - Local `compose.yaml` (PostgreSQL 18, Redis 7), GitHub Actions CI, and `deploy/` (Dockerfile, `compose.prod.yml`, Caddyfile, `deploy.sh`, runbook). Tooling choices: [ADR 0011](adr/0011-build-and-test-tooling.md).
@@ -205,5 +205,5 @@ See [design-system.md](design-system.md). `packages/tokens` (`tokens.json`) is t
 - Email provider for reports and alerts.
 - LLM provider and data-minimization rules for the AI assistant.
 - When to enable Authenticated Origin Pulls (mTLS) at the origin.
-- Move to NestJS 12 and TypeScript 7 once typescript-eslint supports TypeScript 7 (ADR 0011).
+- Move to TypeScript 7 once typescript-eslint supports it (ADR 0011).
 - Backup strategy (deferred).

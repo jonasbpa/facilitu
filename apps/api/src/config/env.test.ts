@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { enabledLogLevels, parseEnv } from './env';
+import { enabledLogLevels, parseEnv } from './env.js';
 
 const valid = {
   DATABASE_URL: 'postgresql://user:secret@localhost:5432/facilitoo',

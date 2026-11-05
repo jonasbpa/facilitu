@@ -7,9 +7,9 @@ import {
 } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 
-import { APP_CONFIG } from '../config/config.module';
-import type { Env } from '../config/env';
-import { PrismaClient } from '../generated/prisma/client';
+import { APP_CONFIG } from '../config/config.module.js';
+import type { Env } from '../config/env.js';
+import { PrismaClient } from '../generated/prisma/client.js';
 
 /**
  * Prisma client over the node-postgres driver adapter. Phase 2 adds the tenant-scoping client

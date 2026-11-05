@@ -8,7 +8,7 @@ import {
   Logger,
 } from '@nestjs/common';
 
-import { ApiException } from './api.exception';
+import { ApiException } from './api.exception.js';
 
 interface JsonResponse {
   status(code: number): JsonResponse;

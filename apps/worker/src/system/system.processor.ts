@@ -4,10 +4,10 @@ import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
 
-import { WORKER_CONFIG } from '../config/config.module';
-import type { Env } from '../config/env';
-import { type HeartbeatResult, scheduledTimeOf, SYSTEM_QUEUE, systemJobs } from './system.queue';
-import { throttledErrorLog } from './throttled-error-log';
+import { WORKER_CONFIG } from '../config/config.module.js';
+import type { Env } from '../config/env.js';
+import { type HeartbeatResult, scheduledTimeOf, SYSTEM_QUEUE, systemJobs } from './system.queue.js';
+import { throttledErrorLog } from './throttled-error-log.js';
 
 @Processor(SYSTEM_QUEUE)
 export class SystemProcessor extends WorkerHost {

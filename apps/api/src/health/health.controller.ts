@@ -1,7 +1,7 @@
 import type { HealthResponse, ReadinessResponse } from '@facilitoo/contracts';
 import { Controller, Get, Header, HttpStatus, Res } from '@nestjs/common';
 
-import { HealthService } from './health.service';
+import { HealthService } from './health.service.js';
 
 /** The part of the Express response used here, so the controller does not need Express types. */
 interface StatusResponse {

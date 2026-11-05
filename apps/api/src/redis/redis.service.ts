@@ -1,8 +1,8 @@
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { Redis } from 'ioredis';
 
-import { APP_CONFIG } from '../config/config.module';
-import type { Env } from '../config/env';
+import { APP_CONFIG } from '../config/config.module.js';
+import type { Env } from '../config/env.js';
 
 const ERROR_LOG_INTERVAL_MS = 30_000;
 

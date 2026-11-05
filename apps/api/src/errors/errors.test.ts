@@ -7,9 +7,9 @@ import {
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { toErrorBody } from './all-exceptions.filter';
-import { ApiException } from './api.exception';
-import { ZodValidationPipe } from './zod-validation.pipe';
+import { toErrorBody } from './all-exceptions.filter.js';
+import { ApiException } from './api.exception.js';
+import { ZodValidationPipe } from './zod-validation.pipe.js';
 
 describe('toErrorBody', () => {
   it('keeps code and params from ApiException', () => {

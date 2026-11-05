@@ -5,11 +5,11 @@ import { join } from 'node:path';
 import type { Job, Queue } from 'bullmq';
 import { describe, expect, it, vi } from 'vitest';
 
-import { parseEnv } from './config/env';
-import { isHeartbeatFresh } from './system/heartbeat-health';
-import { HeartbeatScheduler } from './system/heartbeat.scheduler';
-import { SystemProcessor } from './system/system.processor';
-import { HEARTBEAT_SCHEDULER_ID, scheduledTimeOf, systemJobs } from './system/system.queue';
+import { parseEnv } from './config/env.js';
+import { isHeartbeatFresh } from './system/heartbeat-health.js';
+import { HeartbeatScheduler } from './system/heartbeat.scheduler.js';
+import { SystemProcessor } from './system/system.processor.js';
+import { HEARTBEAT_SCHEDULER_ID, scheduledTimeOf, systemJobs } from './system/system.queue.js';
 
 const heartbeatFile = join(mkdtempSync(join(tmpdir(), 'facilitoo-worker-')), 'heartbeat');
 const env = parseEnv({

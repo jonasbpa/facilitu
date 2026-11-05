@@ -1,10 +1,10 @@
 import { API_PREFIX } from '@facilitoo/contracts';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 
-import type { Env } from './config/env';
-import { AllExceptionsFilter } from './errors/all-exceptions.filter';
-import { httpLogMiddleware } from './http-log.middleware';
-import { RedisIoAdapter } from './realtime/redis-io.adapter';
+import type { Env } from './config/env.js';
+import { AllExceptionsFilter } from './errors/all-exceptions.filter.js';
+import { httpLogMiddleware } from './http-log.middleware.js';
+import { RedisIoAdapter } from './realtime/redis-io.adapter.js';
 
 export interface ConfigureAppOptions {
   /** Skip the Redis adapter (tests); production always fans out through Redis. */

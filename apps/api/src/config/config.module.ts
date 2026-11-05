@@ -1,6 +1,6 @@
 import { type DynamicModule, Global, Module } from '@nestjs/common';
 
-import type { Env } from './env';
+import type { Env } from './env.js';
 
 /** Injection token for the validated environment. */
 export const APP_CONFIG = Symbol('APP_CONFIG');
