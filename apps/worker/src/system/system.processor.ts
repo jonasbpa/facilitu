@@ -15,7 +15,7 @@ export class SystemProcessor extends WorkerHost {
       case systemJobs.heartbeat: {
         const result = { enqueuedAt: job.timestamp, processedAt: Date.now() };
         this.logger.log(
-          `Heartbeat processed (job ${job.id ?? '?'}, ${String(result.processedAt - result.enqueuedAt)} ms after enqueue)`,
+          `Heartbeat processed (job ${job.id ?? '?'}, ${String(result.processedAt - result.enqueuedAt)} ms after it was created)`,
         );
         return Promise.resolve(result);
       }
