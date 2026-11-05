@@ -74,7 +74,8 @@ FROM node-runtime AS worker
 COPY --from=build /out/worker ./
 USER node
 # Healthy while the heartbeat job keeps being processed (see apps/worker/src/healthcheck.ts).
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \n  CMD ["node", "dist/healthcheck.js"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD ["node", "dist/healthcheck.js"]
 CMD ["node", "dist/main.js"]
 
 # ---------------------------------------------------------------------------------------------
@@ -83,4 +84,5 @@ FROM ${WEB_IMAGE} AS web
 COPY deploy/web/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
 EXPOSE 8080
-HEALTHCHECK --interval=15s --timeout=5s --start-period=5s --retries=3   CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=5s --retries=3 \
+  CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
