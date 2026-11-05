@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Monogram favicon until a logo exists: "F" drawn as a path (no font) on brand.
+       Colors are the brand and on-brand tokens (light, then dark). -->
+  <style>
+    .ground { fill: #0b6b4f; }
+    .letter { fill: #ffffff; }
+    @media (prefers-color-scheme: dark) {
+      .ground { fill: #3dbb8c; }
+      .letter { fill: #04140e; }
+    }
+  </style>
+  <rect class="ground" width="32" height="32" rx="7" />
+  <path class="letter" d="M10 7H23V11.5H14.5V14.5H21.5V18.5H14.5V25H10Z" />
+</svg>
