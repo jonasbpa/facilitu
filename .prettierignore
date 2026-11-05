@@ -1,0 +1,10 @@
+# Generated or vendored files
+pnpm-lock.yaml
+**/dist/
+**/coverage/
+**/generated/
+**/*.gen.ts
+.turbo/
+
+# Hand-formatted prose: keep the docs' compact table style.
+*.md

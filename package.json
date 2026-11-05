@@ -8,12 +8,17 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "generate": "turbo run generate",
     "lint": "turbo run lint",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck"
   },
   "devDependencies": {
+    "@facilitoo/config": "workspace:*",
+    "prettier": "catalog:",
     "turbo": "^2.11.10"
-  }
+  },
+  "type": "module"
 }
