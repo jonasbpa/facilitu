@@ -1,0 +1,13 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Supply-chain guard: never resolve a version published less than a day ago,
+# which leaves time for compromised releases to be detected and unpublished.
+minimumReleaseAge: 1440
+
+# pnpm 10 blocks dependency install scripts by default; only these may run.
+onlyBuiltDependencies: []
+
+# Shared versions for dependencies used by more than one workspace package.
+catalog: {}
