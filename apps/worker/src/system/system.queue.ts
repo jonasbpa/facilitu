@@ -8,8 +8,15 @@ export const systemJobs = {
 export const HEARTBEAT_SCHEDULER_ID = 'system-heartbeat';
 
 export interface HeartbeatResult {
-  /** When the job was enqueued, epoch milliseconds. */
-  enqueuedAt: number;
-  /** When this worker processed it, epoch milliseconds. */
-  processedAt: number;
+  /** When the scheduler meant the job to run (creation time plus delay), epoch milliseconds. */
+  scheduledFor: number;
+  /** When this worker started processing it, epoch milliseconds. */
+  startedAt: number;
+  /** startedAt - scheduledFor: how late the queue picked the job up. */
+  startDelayMs: number;
+}
+
+/** Scheduled run time of a (possibly delayed) job: creation time plus its delay. */
+export function scheduledTimeOf(job: { timestamp: number; opts?: { delay?: number } }): number {
+  return job.timestamp + (job.opts?.delay ?? 0);
 }

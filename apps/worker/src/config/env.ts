@@ -12,6 +12,8 @@ export const envSchema = z.object({
   LOG_FORMAT: z.enum(['json', 'pretty']).default('json'),
   /** How often the system heartbeat job runs; proves the queue pipeline end to end. */
   HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(1_000).default(60_000),
+  /** Stamped after each heartbeat; read by the container healthcheck. */
+  HEARTBEAT_FILE: z.string().min(1).default('/tmp/facilitoo-worker-heartbeat'),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -1,12 +1,22 @@
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { Job, Queue } from 'bullmq';
 import { describe, expect, it, vi } from 'vitest';
 
 import { parseEnv } from './config/env';
+import { isHeartbeatFresh } from './system/heartbeat-health';
 import { HeartbeatScheduler } from './system/heartbeat.scheduler';
 import { SystemProcessor } from './system/system.processor';
-import { HEARTBEAT_SCHEDULER_ID, systemJobs } from './system/system.queue';
+import { HEARTBEAT_SCHEDULER_ID, scheduledTimeOf, systemJobs } from './system/system.queue';
 
-const env = parseEnv({ REDIS_URL: 'redis://localhost:6379', HEARTBEAT_INTERVAL_MS: '5000' });
+const heartbeatFile = join(mkdtempSync(join(tmpdir(), 'facilitoo-worker-')), 'heartbeat');
+const env = parseEnv({
+  REDIS_URL: 'redis://localhost:6379',
+  HEARTBEAT_INTERVAL_MS: '5000',
+  HEARTBEAT_FILE: heartbeatFile,
+});
 
 describe('parseEnv', () => {
   it('applies defaults and coerces numbers', () => {
@@ -16,6 +26,7 @@ describe('parseEnv', () => {
       LOG_LEVEL: 'log',
       LOG_FORMAT: 'json',
       HEARTBEAT_INTERVAL_MS: 60_000,
+      HEARTBEAT_FILE: '/tmp/facilitoo-worker-heartbeat',
     });
     expect(env.HEARTBEAT_INTERVAL_MS).toBe(5000);
   });
@@ -28,17 +39,42 @@ describe('parseEnv', () => {
 });
 
 describe('SystemProcessor', () => {
-  const processor = new SystemProcessor();
+  const processor = new SystemProcessor(env);
 
-  it('processes heartbeats', async () => {
-    const job = { id: '1', name: systemJobs.heartbeat, timestamp: Date.now() - 10 } as Job;
+  it('measures the delay from the scheduled time to the processing start', async () => {
+    // Created at 1000 with a 5000 ms delay: due at 6000, picked up at 6040.
+    const job = {
+      id: '1',
+      name: systemJobs.heartbeat,
+      timestamp: 1000,
+      opts: { delay: 5000 },
+      processedOn: 6040,
+    } as Job;
     const result = await processor.process(job);
-    expect(result.enqueuedAt).toBe(job.timestamp);
-    expect(result.processedAt).toBeGreaterThanOrEqual(job.timestamp);
+    expect(result).toEqual({ scheduledFor: 6000, startedAt: 6040, startDelayMs: 40 });
+  });
+
+  it('stamps the heartbeat file read by the healthcheck', async () => {
+    const job = { id: '2', name: systemJobs.heartbeat, timestamp: 10, processedOn: 20 } as Job;
+    await processor.process(job);
+    expect(readFileSync(heartbeatFile, 'utf8')).toBe('20');
   });
 
   it('fails unknown jobs instead of acknowledging them', async () => {
     await expect(processor.process({ name: 'nope' } as Job)).rejects.toThrow(/Unknown system job/);
+  });
+});
+
+describe('heartbeat health', () => {
+  it('computes the scheduled time of delayed and immediate jobs', () => {
+    expect(scheduledTimeOf({ timestamp: 100, opts: { delay: 50 } })).toBe(150);
+    expect(scheduledTimeOf({ timestamp: 100 })).toBe(100);
+  });
+
+  it('is fresh within two intervals plus 30 s of grace', () => {
+    expect(isHeartbeatFresh(0, 60_000, 60_000)).toBe(true);
+    expect(isHeartbeatFresh(0, 150_000, 60_000)).toBe(true);
+    expect(isHeartbeatFresh(0, 150_001, 60_000)).toBe(false);
   });
 });
 

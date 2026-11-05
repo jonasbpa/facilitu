@@ -73,6 +73,8 @@ CMD ["node", "dist/main.js"]
 FROM node-runtime AS worker
 COPY --from=build /out/worker ./
 USER node
+# Healthy while the heartbeat job keeps being processed (see apps/worker/src/healthcheck.ts).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \n  CMD ["node", "dist/healthcheck.js"]
 CMD ["node", "dist/main.js"]
 
 # ---------------------------------------------------------------------------------------------
