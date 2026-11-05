@@ -9,6 +9,9 @@ out/
 .next/
 *.tsbuildinfo
 
+# Generated sources (Prisma client, design tokens): rebuilt by `pnpm generate`
+**/src/generated/
+
 # Tooling caches
 .turbo/
 .eslintcache
