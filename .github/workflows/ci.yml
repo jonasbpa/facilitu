@@ -1,14 +1,15 @@
 name: CI
 
+# Pull requests run it directly; pushes to main run it through deploy.yml (workflow_call), so a
+# push never runs the checks twice.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
 
-# A newer push to the same branch or PR cancels the run in progress (Actions minutes are limited).
+# A newer push to the same PR cancels the run in progress (Actions minutes are limited).
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
