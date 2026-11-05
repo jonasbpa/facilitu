@@ -4,6 +4,9 @@
   "private": true,
   "description": "Shared TypeScript, ESLint and Prettier presets.",
   "type": "module",
+  "bin": {
+    "facilitoo-nest-dev": "./bin/nest-dev.mjs"
+  },
   "exports": {
     "./eslint": "./eslint/index.js",
     "./prettier": "./prettier/index.js",

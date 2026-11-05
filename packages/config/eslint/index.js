@@ -60,9 +60,13 @@ export function createConfig({ tsconfigRootDir, react = false, ignores = [] }) {
       },
     },
     {
-      // Plain JS config files are not part of any tsconfig.
+      // Plain JS files (configs, repo scripts) run on Node and are not part of any tsconfig.
       files: ['**/*.{js,mjs,cjs}'],
       extends: [tseslint.configs.disableTypeChecked],
+      languageOptions: {
+        globals: { process: 'readonly', console: 'readonly', URL: 'readonly' },
+      },
+      rules: { 'no-console': 'off' },
     },
     react
       ? [
