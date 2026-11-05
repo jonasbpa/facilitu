@@ -1,0 +1,197 @@
+# Facilitoo — product and technical plan
+
+Status: draft · last updated 2026-11-05
+
+## 1. Product
+
+Facilitoo is a household finance planner for Brazilian families.
+
+- **Phase 1, personal:** one household (two adults), using MeuPluggy to read the real accounts of each person.
+- **Phase 2, SaaS:** the same product sold to other households, using Pluggy Connect under a commercial contract.
+- The code is multi-tenant from the first commit, so the SaaS phase does not need a rewrite.
+- Interface language: pt-BR, through i18n. Every user-facing string goes through translation catalogs.
+
+## 2. Decisions
+
+| # | Decision | Status |
+| --- | --- | --- |
+| [0001](adr/0001-monorepo-pnpm-turborepo.md) | Monorepo with pnpm workspaces and Turborepo | Accepted |
+| [0002](adr/0002-postgresql-prisma.md) | PostgreSQL with Prisma (not TypeORM, not Drizzle) | Accepted |
+| [0003](adr/0003-pluggy-behind-provider-abstraction.md) | Pluggy behind a provider abstraction; MeuPluggy first | Accepted |
+| [0004](adr/0004-household-workspace-tenancy.md) | Household workspace as tenant, Postgres RLS, private accounts | Accepted |
+| [0005](adr/0005-money-as-integer-cents.md) | Money stored as integer cents | Accepted |
+| [0006](adr/0006-auth-in-nestjs.md) | Authentication built in NestJS | Accepted |
+| [0007](adr/0007-i18n-from-day-one.md) | i18n from day one, pt-BR default | Accepted |
+| [0008](adr/0008-web-first-then-expo.md) | Web first, then the Expo mobile app | Accepted |
+| [0009](adr/0009-self-hosting-oracle-cloudflare.md) | Self-hosting on an Oracle ARM VM behind Cloudflare | Accepted (tunnel and routing details proposed) |
+
+## 3. Pluggy constraints that shape the design
+
+| Fact | Consequence |
+| --- | --- |
+| MeuPluggy is free for personal use only: up to 5 connections, no commercial use, refreshed every 24h, no manual refresh, authorization lasts one year (`consentExpiresAt`, then `LOGIN_ERROR` / `USER_AUTHORIZATION_EXPIRED`). | Phase 1 runs free. Each adult has their own MeuPluggy account. The app warns before consent expires. SaaS needs Pluggy Connect. |
+| Our banks: Mercado Pago, Banco do Brasil, Nubank, Inter, C6. | Exactly 5 connections per person, no slack. A sixth institution goes through OFX/CSV import. |
+| The Bills product is guaranteed only on regulated Open Finance connections (direct connectors: Inter PF and Itaú Cartões only). | Bills are also derived from transactions plus each card's closing and due day. Phase 3 starts by checking what MeuPluggy returns for each bank. |
+| Installments carry `installmentNumber` and `totalInstallments` but no group id; `totalAmount` only on direct connectors; they move from PENDING without `billId` to POSTED with `billId`. | Installment grouping and future-bill projection are our own logic, in `packages/domain`. |
+| Monthly limits per CPF and institution: recent transactions (7 days) 240 calls, historical (7 days to 12 months) 4 calls, bills 30, accounts 4. | Fetch history once, then sync incrementally. Never re-fetch history casually. |
+| Webhooks are not signed. Authentication is a custom secret header set on `POST /webhooks`, a `clientId` check and an optional IP allowlist. Answer 2xx within 10 s; up to 3 attempts. | Treat a webhook as a signal: store it, deduplicate by `eventId`, queue a job, read the data back from the API. |
+| API key from `POST /auth` lasts 2 h; connect token lasts 30 min with limited scope. | Cache the API key in Redis and refresh it. The key never leaves the backend. |
+
+Event names differ between pages of the docs (`transactions/created` vs `transaction/created`); confirm against the live API in Phase 3.
+
+References: [MeuPluggy personal use](https://docs.pluggy.ai/en/docs/guides/meu-pluggy-personal-use) · [Credit card bills](https://docs.pluggy.ai/docs/products/credit-card-bills) · [Credit card installments](https://docs.pluggy.ai/en/docs/products/credit-card-installments) · [Webhooks](https://docs.pluggy.ai/en/docs/developer-tools/webhooks-ref) · [Authentication](https://docs.pluggy.ai/en/docs/authentication)
+
+## 4. Architecture
+
+```
+apps/
+  api/        NestJS: REST, socket.io gateway, Pluggy webhooks
+  worker/     NestJS standalone: BullMQ consumers (sync, enrichment, alerts, reports)
+  web/        React + Vite + TanStack Router/Query + Tailwind + shadcn/ui
+  mobile/     Expo (React Native) + Expo Router
+packages/
+  contracts/  zod schemas → DTOs, REST and socket event types (shared by everything)
+  domain/     pure TS: money, bill cycles, installment grouping, transfer matching,
+              categorization rules, forecast — heavily unit tested
+  api-client/ typed client + TanStack Query hooks (web and mobile)
+  tokens/     design tokens → CSS variables / Tailwind theme and an RN theme
+  i18n/       translation catalogs (pt-BR first)
+  config/     tsconfig, eslint, prettier presets
+```
+
+- **Redis** backs BullMQ and the socket.io Redis adapter.
+- **socket.io** rooms per workspace (`workspace:{id}`). Events: `sync:progress`, `transactions:changed`, `bill:updated`, `budget:alert`, `notification:new`.
+- **Provider abstraction:** `FinancialDataProvider` with `PluggyProvider` (mode `meupluggy` or `connect`), `FileImportProvider` (OFX/CSV) and `ManualProvider`.
+- **Contracts first:** zod schemas in `packages/contracts` are the source of truth for API payloads. Prisma types never leak to clients.
+
+## 5. Core data model
+
+- `User`, `Workspace`, `Membership` (role: OWNER, ADMIN, MEMBER, VIEWER), `Invite`, `Session`
+- `Connection` — provider item: provider, external id, status, `consentExpiresAt`, `lastSyncAt`, owner user
+- `Account` — CHECKING, SAVINGS, CREDIT_CARD, INVESTMENT, LOAN, CASH; source (PROVIDER, IMPORT, MANUAL); balance, credit limit, `closingDay`, `dueDay`; `visibility` (SHARED, PRIVATE), owner
+- `CreditCardBill` — period, closing and due dates, total, minimum, finance charges, status (OPEN, CLOSED, PAID, OVERDUE), source (PROVIDER, DERIVED)
+- `Transaction` — external id, date, amount in cents, status (PENDING, POSTED), raw and clean description, merchant, category, `billId`, `installmentGroupId`, `transferPairId`, `spentByMemberId`, tags, notes, `ignored`, tax-deductible flag
+- `InstallmentGroup`, `Category` (system tree mapped from Pluggy categories + workspace custom), `CategoryRule`, `MerchantMemory`, `Tag`
+- `Budget`, `Goal` (incl. emergency fund), `RecurringEntry` (user-marked recurring income and expenses), `NetWorthSnapshot`
+- `ImportBatch` (OFX/CSV), `MonthlyReport`, `Notification`, `AlertRule`
+- `WebhookEvent` (idempotency), `SyncRun`, `AuditLog`
+
+Every finance row carries `workspaceId` (ADR 0004).
+
+## 6. Sync pipeline
+
+```
+Pluggy webhook ─► api: secret header + clientId ─► store WebhookEvent (dedupe eventId) ─► 200
+                                                        │
+                                                   BullMQ job
+                                                        ▼
+fetch from Pluggy ─► upsert by external id (bulk INSERT … ON CONFLICT) ─► normalize (cents, sign)
+─► enrich: 1. user rules  2. merchant memory  3. Pluggy category map  4. optional LLM fallback
+─► transfer matching (card bill payments, transfers between the household's own accounts)
+─► installment grouping + future bills ─► budget and anomaly checks
+─► socket.io emit to the workspace room
+
++ daily reconcile job for missed webhooks, within the rate limits
+```
+
+Transfer matching is critical: without it, a card bill is counted twice (the purchases on the card and the payment from checking).
+
+## 7. Scope
+
+### MVP (web)
+
+- Connect banks through MeuPluggy; accounts, balances, live sync status; consent-expiry warnings
+- Transactions: filters (period, account, card, category, person, tag, text), bulk recategorize, split, notes, ignore
+- Categorization: automatic + user rules + merchant memory; transfer detection
+- Credit cards: open, closed and future bills; bill breakdown by category; installments in progress; amount already committed for the next months; best purchase day per card
+- Imports and manual data: OFX/CSV import, manual accounts (cash), CSV/XLSX export
+- Dashboard: income vs expense, by category, person and card, 12-month trend
+- Budgets per category with alerts
+- Cash flow forecast: balance projection from installments, bills and recurring entries the user marks
+- Goals and emergency fund
+- Net worth: accounts, investments and loans (depends on what MeuPluggy returns)
+- Monthly report: report page + email summary
+- Household: shared and private accounts, who spent what
+- Brazil-specific: IRPF helper (tag deductible health and education expenses, yearly export), anomaly alerts (duplicate charges, subscription price increases, IOF, interest and late fees from `financeCharges`), AI assistant (opt-in natural-language questions over the household's data, LLM categorization fallback)
+- Alerts delivered in-app (socket.io) and by email
+
+### With the mobile app
+
+- Expo app with the core screens
+- Push alerts (bill due, budget at 80%, unusual spending)
+
+### Later (V2)
+
+- Automatic subscription and recurring-payment detection
+- Couple settlement ("acerto de contas"): split rules, who owes whom
+
+### SaaS phase
+
+- Pluggy commercial contract; Pluggy Connect widget on web and mobile with `clientUserId`
+- Billing (Stripe or a Brazilian gateway with Pix), plans built around number of connections
+- LGPD: consent terms, privacy policy, data export, account deletion that also deletes provider items (Apple requires in-app account deletion)
+- MFA, field-level encryption for sensitive data, audit log, Sentry and OpenTelemetry, no personal data in logs
+- Admin backoffice
+- Backups and a restore runbook (deferred until then, see §9)
+
+## 8. Roadmap
+
+Each phase lands as one or more pull requests to `main`.
+
+| Phase | Name | Deliverable |
+| --- | --- | --- |
+| 0 | Bootstrap | Repository settings, README, this plan, ADRs, design system reference |
+| 1 | Foundation | Monorepo and tooling, docker-compose for local dev, CI (lint, type-check, test, build), `packages/tokens`, `packages/i18n`, deploy skeleton on the VM behind Cloudflare |
+| 2 | Auth and workspace | Sign-up and login, sessions, household, invites, roles, RLS, private accounts |
+| 3 | Pluggy (MeuPluggy) | Data check per bank, connections, accounts, initial and incremental sync, webhooks, BullMQ, live sync status |
+| 4 | Transactions | List, filters, bulk edit, split; categorization, rules, merchant memory; transfer matching; OFX/CSV import; manual accounts; export |
+| 5 | Credit cards | Bills (provider and derived), installments, projections, best purchase day |
+| 6 | Planning | Budgets, goals and emergency fund, recurring entries, cash flow forecast, net worth |
+| 7 | Insights | Dashboard, monthly report (page and email), anomaly alerts, IRPF helper, AI assistant |
+| 8 | Mobile | Expo app with the core screens, push alerts |
+| 9 | SaaS hardening | Pluggy Connect in production, billing, LGPD, admin, observability, backups, store release |
+
+How each phase is implemented (branching, worktrees, PR split) is still to be decided.
+
+## 9. Infrastructure
+
+- **Host:** Oracle Cloud Always Free ARM VM (Ampere A1), Vinhedo region, pay-as-you-go account. Everything runs there with Docker Compose: api, worker, web (static files), PostgreSQL, Redis, cloudflared.
+- **Domain:** `facilitoo.jonasbpa.dev`, DNS and TLS on Cloudflare.
+- **Routing (proposed):** one hostname, path-based: `/` web app, `/api` REST, `/socket.io` realtime, `/api/webhooks/pluggy` webhooks. Same origin means no CORS and simple cookies. Cloudflare Universal SSL covers only one subdomain level under `jonasbpa.dev`, so a host like `api.facilitoo.jonasbpa.dev` would need an extra certificate.
+- **Ingress (proposed):** Cloudflare Tunnel (`cloudflared` container). No inbound ports open on the VM, no OCI security list or iptables changes. The alternative is proxied DNS with an Origin CA certificate and port 443 restricted to Cloudflare IP ranges.
+- **WebSockets:** proxied by Cloudflare. socket.io's default 25 s ping keeps connections under Cloudflare's 100 s idle timeout.
+- **Webhook security behind Cloudflare:** secret header and `clientId` check in the API; Pluggy's source IP comes in `CF-Connecting-IP`, or is enforced by a Cloudflare WAF rule on the webhook path.
+- **Images:** built for `linux/arm64` (GitHub Actions with buildx, or built on the VM).
+- **Secrets:** `.env` files on the VM only, never committed; `.env.example` documents the keys.
+- **Mobile builds:** EAS Build and Submit, not on the VM.
+- **Backups: deferred by decision.** Risk accepted for the personal phase: losing the VM loses manual data (categories, rules, notes, goals, manual accounts) and anything older than the 12 months Pluggy can return again. Revisit before anyone outside the household uses the product.
+
+## 10. Localization
+
+- No hardcoded user-facing strings in web, mobile, emails or notifications.
+- Shared catalogs in `packages/i18n`, pt-BR first, English later.
+- The API returns error codes and parameters, not sentences; clients translate them. Emails and push messages are rendered on the server from the same catalogs.
+- Numbers, money and dates are formatted with `Intl` for the active locale (`pt-BR`, BRL).
+- Library to confirm in Phase 1 (likely i18next with react-i18next on web and mobile).
+
+## 11. Design system
+
+See [design-system.md](design-system.md). The tokens become `packages/tokens` in Phase 1. Icons: Lucide. No logo yet: the wordmark is "Facilitoo" set in Bricolage Grotesque.
+
+## 12. Security and privacy baseline
+
+- Provider API keys only on the backend; Pluggy stores bank credentials, we store item ids.
+- RLS on every finance table; tenant id taken from the session, never from the request body.
+- Argon2 password hashing, short-lived access tokens, rotating refresh tokens, per-device sessions.
+- Private accounts invisible to other members, including in totals.
+- "Ocultar valores" (hide amounts) on every screen that shows money.
+- No personal or financial data in logs.
+
+## 13. Open questions
+
+- Implementation approach for Phase 1 onward: branching, worktrees, PR split.
+- What MeuPluggy returns per bank (bills, investments, loans): answered by the Phase 3 data check.
+- Email provider for reports and alerts.
+- LLM provider and data-minimization rules for the AI assistant.
+- Ingress choice: Cloudflare Tunnel (proposed) or proxied DNS with an origin certificate.
+- Backup strategy (deferred).
