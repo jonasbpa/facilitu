@@ -44,6 +44,11 @@ RUN pnpm turbo run build --filter=@facilitoo/api --filter=@facilitoo/worker --fi
 RUN --mount=type=cache,id=facilitoo-pnpm-store,target=/pnpm/store \
     pnpm --filter=@facilitoo/api deploy --prod --legacy /out/api \
  && pnpm --filter=@facilitoo/worker deploy --prod --legacy /out/worker
+# Only PostgreSQL is used: drop the other databases' query compilers and the source maps from the
+# Prisma runtime (about half of the api's node_modules).
+RUN find /out/api/node_modules/.pnpm -path '*/@prisma/client/runtime/*' -type f \
+      \( -name '*.sqlite.*' -o -name '*.mysql.*' -o -name '*.sqlserver.*' \
+         -o -name '*.cockroachdb.*' -o -name '*.map' \) -delete
 
 # ---------------------------------------------------------------------------------------------
 FROM build AS migrate
