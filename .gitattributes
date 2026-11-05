@@ -1,0 +1,16 @@
+# Normalize line endings: the code is edited on Windows and runs on Linux.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.jks binary
+*.keystore binary
