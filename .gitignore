@@ -55,3 +55,8 @@ desktop.ini
 !.vscode/extensions.json
 !.vscode/settings.json
 *.swp
+
+# Other package managers: this repository uses pnpm only (see README)
+package-lock.json
+npm-shrinkwrap.json
+yarn.lock

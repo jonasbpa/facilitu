@@ -6,12 +6,17 @@
     "node": ">=24"
   },
   "scripts": {
+    "preinstall": "node -e \"if(!(process.env.npm_config_user_agent||'').startsWith('pnpm/')){console.error('This repository uses pnpm. Run: corepack pnpm install');process.exit(1)}\"",
     "build": "turbo run build",
+    "check:workspace": "node scripts/check-workspace.mjs",
+    "db:migrate": "pnpm --filter @facilitoo/api run db:migrate",
+    "db:deploy": "pnpm --filter @facilitoo/api run db:deploy",
+    "db:studio": "pnpm --filter @facilitoo/api run db:studio",
     "dev": "turbo run dev",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "generate": "turbo run generate",
-    "lint": "turbo run lint",
+    "lint": "node scripts/check-workspace.mjs && turbo run lint",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck"
   },
