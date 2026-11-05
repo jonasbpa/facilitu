@@ -1,0 +1,7 @@
+{
+  "extends": "@facilitoo/config/tsconfig/library.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["src", "*.config.ts"]
+}
