@@ -1,0 +1,44 @@
+# Local development services. Start with `docker compose up -d`, stop with `docker compose down`.
+# Ports bind to 127.0.0.1 only; credentials are local throwaway values that match the
+# .env.example files of apps/api and apps/worker. Production uses deploy/compose.prod.yml.
+# If 5432 or 6379 are taken, set FACILITOO_POSTGRES_PORT / FACILITOO_REDIS_PORT (for example in
+# a gitignored .env next to this file) and update DATABASE_URL / REDIS_URL to match.
+name: facilitoo-dev
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: facilitoo
+      POSTGRES_PASSWORD: facilitoo
+      POSTGRES_DB: facilitoo
+    ports:
+      - '127.0.0.1:${FACILITOO_POSTGRES_PORT:-5432}:5432'
+    volumes:
+      # PostgreSQL 18+ images keep data under /var/lib/postgresql/<major>/docker.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U facilitoo -d facilitoo']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    # BullMQ needs noeviction so queued jobs are never dropped under memory pressure.
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '127.0.0.1:${FACILITOO_REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:
