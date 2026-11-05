@@ -1,6 +1,6 @@
 # 0009 — Self-hosting on an Oracle ARM VM behind Cloudflare
 
-- Status: Accepted
+- Status: Accepted. Edge server (Caddy) and deploy (images built on the VM) superseded by [0012](0012-shared-host-nginx-and-ci-deploy.md).
 - Date: 2026-11-05 (ingress and routing accepted in Phase 1, replacing the earlier Cloudflare Tunnel proposal)
 
 ## Context

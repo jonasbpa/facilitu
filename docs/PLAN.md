@@ -23,9 +23,10 @@ Facilitoo is a household finance planner for Brazilian families.
 | [0006](adr/0006-auth-in-nestjs.md) | Authentication built in NestJS | Accepted |
 | [0007](adr/0007-i18n-from-day-one.md) | i18n from day one, pt-BR default | Accepted |
 | [0008](adr/0008-web-first-then-expo.md) | Web first, then the Expo mobile app | Accepted |
-| [0009](adr/0009-self-hosting-oracle-cloudflare.md) | Self-hosting on an Oracle ARM VM behind Cloudflare: proxied DNS, Origin CA, Caddy | Accepted |
+| [0009](adr/0009-self-hosting-oracle-cloudflare.md) | Self-hosting on an Oracle ARM VM behind Cloudflare: proxied DNS, Origin CA, one hostname | Accepted; edge and deploy superseded by 0012 |
 | [0010](adr/0010-i18next.md) | i18next for translations on web, mobile and server | Accepted |
 | [0011](adr/0011-build-and-test-tooling.md) | Build and test tooling: tsc-built ESM packages and apps, Vitest | Accepted |
+| [0012](adr/0012-shared-host-nginx-and-ci-deploy.md) | Shared host nginx as the edge; images built in CI and loaded over SSH | Accepted |
 
 ## 3. Pluggy constraints that shape the design
 
@@ -162,18 +163,18 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 - `apps/api`: NestJS (11, now 12), `/api` prefix, zod-validated env, Prisma 7 with the pg driver adapter (no models yet), liveness and readiness, contract error bodies, socket.io gateway with the Redis adapter, JSON logs, graceful shutdown.
 - `apps/worker`: NestJS standalone + BullMQ, `system` queue with a heartbeat job.
 - `apps/web`: Vite + React 19 + TanStack Router/Query + Tailwind v4 on the tokens + react-i18next; home page with the wordmark and the API status.
-- Local `compose.yaml` (PostgreSQL 18, Redis 7), GitHub Actions CI, and `deploy/` (Dockerfile, `compose.prod.yml`, Caddyfile, `deploy.sh`, runbook). Tooling choices: [ADR 0011](adr/0011-build-and-test-tooling.md).
+- Local `compose.yaml` (PostgreSQL 18, Redis 7), GitHub Actions CI, and `deploy/` (Dockerfile, compose file, `deploy.sh`, runbook; the edge moved to the shared host nginx right after, ADR 0012). Tooling choices: [ADR 0011](adr/0011-build-and-test-tooling.md).
 
 ## 9. Infrastructure
 
-- **Host:** Oracle Cloud Always Free ARM VM (Ampere A1), Vinhedo region, pay-as-you-go account. Everything runs there with Docker Compose: Caddy (serving the web build), api, worker, PostgreSQL, Redis. Runbook: [deploy/README.md](../deploy/README.md).
+- **Host:** Oracle Cloud Always Free ARM VM (Ampere A1), Vinhedo region, pay-as-you-go account. The VM is shared with another of the owner's apps (Ubuntu 22.04, host nginx 1.18). Facilitoo runs with Docker Compose in `/srv/facilitoo`: web (static build on nginx), api, worker, PostgreSQL, Redis. Runbook: [deploy/README.md](../deploy/README.md).
 - **Domain:** `facilitoo.jonasbpa.dev`, DNS and TLS on Cloudflare.
 - **Routing:** one hostname, path-based: `/` web app, `/api` REST, `/socket.io` realtime, `/api/webhooks/pluggy` webhooks. Same origin means no CORS and simple cookies. Cloudflare Universal SSL covers only one subdomain level under `jonasbpa.dev`, so a host like `api.facilitoo.jonasbpa.dev` would need an extra certificate.
-- **Ingress:** Cloudflare proxied DNS, SSL/TLS mode Full (strict), with a Cloudflare Origin CA certificate on Caddy at the origin. Port 443 is open only to Cloudflare's IP ranges (OCI security list and host firewall); Caddy trusts `CF-Connecting-IP` only from those ranges. Authenticated Origin Pulls (mTLS) is an optional extra. See [ADR 0009](adr/0009-self-hosting-oracle-cloudflare.md).
+- **Ingress:** Cloudflare proxied DNS, SSL/TLS mode Full (strict), with a Cloudflare Origin CA certificate (`/etc/ssl/facilitoo/origin.{pem,key}`) on the host nginx, which proxies to the web container (`127.0.0.1:8180`) and the API (`127.0.0.1:3100`). The host already limits 443 to Cloudflare's IP ranges and restores the client IP from `CF-Connecting-IP`; Authenticated Origin Pulls stays off because the shared zone-level certificate adds nothing on top of that filter. The API trusts exactly one proxy hop. See [ADR 0012](adr/0012-shared-host-nginx-and-ci-deploy.md).
 - **WebSockets:** proxied by Cloudflare. socket.io's default 25 s ping keeps connections under Cloudflare's 100 s idle timeout.
 - **Webhook security behind Cloudflare:** secret header and `clientId` check in the API; Pluggy's source IP comes in `CF-Connecting-IP`, or is enforced by a Cloudflare WAF rule on the webhook path.
-- **Images:** built natively on the VM (`linux/arm64`, no QEMU) by `deploy/deploy.sh`. CI only checks that the Dockerfile targets build.
-- **Secrets:** `.env` files on the VM only, never committed; `.env.example` documents the keys.
+- **Images and deploys:** on push to `main`, GitHub Actions runs CI, builds the four images for `linux/arm64` on an arm64 runner, loads them on the VM over SSH (no registry) and runs `deploy.sh <sha>`; `:previous` is kept for rollback.
+- **Secrets:** one `/srv/facilitoo/.env` on the VM (mode 600), never committed; `deploy/env.production.example` documents the keys. Deploy credentials are GitHub Actions secrets.
 - **Mobile builds:** EAS Build and Submit, not on the VM.
 - **Backups: deferred by decision.** Risk accepted for the personal phase: losing the VM loses manual data (categories, rules, notes, goals, manual accounts) and anything older than the 12 months Pluggy can return again. Revisit before anyone outside the household uses the product.
 
@@ -204,6 +205,6 @@ See [design-system.md](design-system.md). `packages/tokens` (`tokens.json`) is t
 - What MeuPluggy returns per bank (bills, investments, loans): answered by the Phase 3 data check.
 - Email provider for reports and alerts.
 - LLM provider and data-minimization rules for the AI assistant.
-- When to enable Authenticated Origin Pulls (mTLS) at the origin.
+- A per-zone custom Authenticated Origin Pulls certificate, if 443 on the host ever opens beyond Cloudflare (ADR 0012).
 - Move to TypeScript 7 once typescript-eslint supports it (ADR 0011).
 - Backup strategy (deferred).

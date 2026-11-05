@@ -27,7 +27,7 @@ Phase 1 (foundation) is done: monorepo and tooling, shared packages, API, worker
 | Mobile | Expo (React Native), Phase 8 |
 | Localization | i18next, pt-BR catalogs in `packages/i18n` |
 | Tests | Vitest everywhere (SWC transform for NestJS) |
-| Hosting | Oracle Cloud ARM VM (Vinhedo) behind Cloudflare, Caddy at the edge |
+| Hosting | Shared Oracle Cloud ARM VM (Vinhedo) behind Cloudflare and the host nginx; images built by GitHub Actions |
 
 ## Layout
 
@@ -43,7 +43,7 @@ packages/
   tokens/       design tokens → CSS variables, Tailwind theme, React Native themes
   i18n/         i18next catalogs (pt-BR) and Intl formatting
   config/       shared tsconfig, ESLint and Prettier presets
-deploy/         Dockerfile, production compose, Caddyfile, deploy script, runbook
+deploy/         Dockerfile, production compose, deploy script, host nginx site, runbook
 ```
 
 Shared packages are platform-neutral (no DOM or Node APIs) so the Expo app can use them later.
