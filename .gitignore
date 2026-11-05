@@ -60,3 +60,9 @@ desktop.ini
 package-lock.json
 npm-shrinkwrap.json
 yarn.lock
+
+# Deploy secrets: env files and the Cloudflare Origin CA certificate stay on the VM only
+deploy/env/*
+!deploy/env/*.example
+deploy/certs/*
+!deploy/certs/README.md

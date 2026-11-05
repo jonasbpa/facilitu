@@ -1,0 +1,27 @@
+# Keep the build context small and free of host artifacts: installs from Windows or macOS would
+# bring native binaries for the wrong platform, and env files or certificates must never be
+# baked into an image.
+**/node_modules
+**/dist
+**/.turbo
+**/coverage
+**/src/generated
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.github
+.vscode
+.idea
+.pnpm-store
+.playwright-mcp
+# Only the Caddyfile is needed from deploy/; editing the runbook or compose files must not
+# invalidate the build cache.
+deploy
+!deploy/Caddyfile
+**/*.pem
+**/*.key
+**/*.log
+docs
+*.md
