@@ -1,5 +1,11 @@
+import { existsSync } from 'node:fs';
+
 import swc from 'unplugin-swc';
 import { defineConfig } from 'vitest/config';
+
+// TEST_DATABASE_URL turns on the sync tests against a real PostgreSQL (gitignored .env.test
+// locally, the workflow in CI).
+if (existsSync('.env.test')) process.loadEnvFile('.env.test');
 
 export default defineConfig({
   // NestJS dependency injection needs emitDecoratorMetadata, which Vite's default transform
@@ -9,5 +15,6 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    fileParallelism: false,
   },
 });

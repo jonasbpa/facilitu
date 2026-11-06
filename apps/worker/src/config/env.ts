@@ -3,17 +3,40 @@ import { z } from 'zod';
 const logLevels = ['fatal', 'error', 'warn', 'log', 'debug', 'verbose'] as const;
 export type LogLevel = (typeof logLevels)[number];
 
+/** Unset and empty (`KEY=` in an .env file) both mean "not configured". */
+const optionalSecret = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => value || undefined);
+
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   REDIS_URL: z
     .url()
     .refine((value) => /^rediss?:\/\//.test(value), { message: 'must start with redis://' }),
+  DATABASE_URL: z.url().refine((value) => /^postgres(ql)?:\/\//.test(value), {
+    message: 'must start with postgresql://',
+  }),
   LOG_LEVEL: z.enum(logLevels).default('log'),
   LOG_FORMAT: z.enum(['json', 'pretty']).default('json'),
   /** How often the system heartbeat job runs; proves the queue pipeline end to end. */
   HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(1_000).default(60_000),
   /** Stamped after each heartbeat; read by the container healthcheck. */
   HEARTBEAT_FILE: z.string().min(1).default('/tmp/facilitoo-worker-heartbeat'),
+  /**
+   * Pluggy application credentials (dashboard → Applications). Without them, syncs fail with
+   * PROVIDER_NOT_CONFIGURED and the rest of the app keeps working.
+   */
+  PLUGGY_CLIENT_ID: optionalSecret,
+  PLUGGY_CLIENT_SECRET: optionalSecret,
+  PLUGGY_API_URL: z.url().default('https://api.pluggy.ai'),
+  /** First sync of a connection reads this much history, once (PLAN section 3: 12 months). */
+  SYNC_HISTORY_DAYS: z.coerce.number().int().min(1).max(365).default(365),
+  /** Later syncs re-read this many days before the last sync, for late-posting transactions. */
+  SYNC_OVERLAP_DAYS: z.coerce.number().int().min(0).max(60).default(7),
+  /** Daily reconcile for missed webhooks, cron in America/Sao_Paulo. */
+  RECONCILE_CRON: z.string().min(9).default('0 6 * * *'),
 });
 
 export type Env = z.infer<typeof envSchema>;

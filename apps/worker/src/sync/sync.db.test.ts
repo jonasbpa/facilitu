@@ -1,0 +1,265 @@
+import { createDbClient, type PrismaClient, withTenant } from '@facilitoo/db';
+import { prepareTestDatabase, testDatabaseUrl, truncateAll } from '@facilitoo/db/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { parseEnv } from '../config/env.js';
+import {
+  type FinancialDataProvider,
+  ProviderError,
+  type ProviderItem,
+  type ProviderTransaction,
+} from '../provider/financial-data-provider.js';
+import type { RealtimePublisher } from '../realtime/realtime.publisher.js';
+import { SyncService } from './sync.service.js';
+
+const base = process.env.TEST_DATABASE_URL;
+const url = base ? testDatabaseUrl(base, 'worker') : undefined;
+
+const item: ProviderItem = {
+  externalId: 'item-1',
+  status: 'UPDATED',
+  statusDetail: 'SUCCESS',
+  institutionName: 'Nubank',
+  institutionImageUrl: null,
+  consentExpiresAt: new Date('2027-11-01T00:00:00Z'),
+};
+
+const tx = (
+  overrides: Partial<ProviderTransaction> & { externalId: string },
+): ProviderTransaction => ({
+  date: '2026-11-03',
+  amountCents: -8990,
+  status: 'POSTED',
+  descriptionRaw: 'SUPERMERCADO DIA',
+  merchantName: null,
+  providerCategory: 'Groceries',
+  installmentNumber: null,
+  totalInstallments: null,
+  providerBillId: null,
+  ...overrides,
+});
+
+/** A provider whose data the test changes between syncs. */
+class FakeProvider implements FinancialDataProvider {
+  readonly name = 'fake';
+  failure: ProviderError | null = null;
+  transactions: Record<string, ProviderTransaction[]> = {};
+  ranges: { from: string; to: string }[] = [];
+
+  getItem(): Promise<ProviderItem> {
+    return this.failure ? Promise.reject(this.failure) : Promise.resolve(item);
+  }
+
+  listAccounts() {
+    return Promise.resolve([
+      {
+        externalId: 'acc-checking',
+        type: 'CHECKING' as const,
+        name: 'Conta',
+        number: '1234',
+        balanceCents: 500_000,
+        creditLimitCents: null,
+        availableCreditCents: null,
+        closingDay: null,
+        dueDay: null,
+      },
+      {
+        externalId: 'acc-card',
+        type: 'CREDIT_CARD' as const,
+        name: 'Cartão',
+        number: '9876',
+        balanceCents: -150_000,
+        creditLimitCents: 1_000_000,
+        availableCreditCents: 850_000,
+        closingDay: 3,
+        dueDay: 10,
+      },
+    ]);
+  }
+
+  listTransactions(account: { externalId: string }, range: { from: string; to: string }) {
+    this.ranges.push(range);
+    return Promise.resolve(this.transactions[account.externalId] ?? []);
+  }
+}
+
+describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
+  let db: PrismaClient;
+  let provider: FakeProvider;
+  let sync: SyncService;
+  const events: { event: string; payload: unknown }[] = [];
+  let workspaceId: string;
+  let connectionId: string;
+
+  beforeAll(async () => {
+    await prepareTestDatabase(url ?? '');
+    db = createDbClient(url ?? '');
+  });
+  afterAll(async () => {
+    await db.$disconnect();
+  });
+
+  beforeEach(async () => {
+    await truncateAll(db);
+    events.length = 0;
+    provider = new FakeProvider();
+    const realtime = {
+      publish: (_: string, event: string, payload: unknown) => {
+        events.push({ event, payload });
+        return Promise.resolve();
+      },
+    } as unknown as RealtimePublisher;
+    const env = parseEnv({ REDIS_URL: 'redis://x:1', DATABASE_URL: url });
+    sync = new SyncService(db, provider, env, realtime);
+
+    const user = await db.user.create({
+      data: { email: 'a@x.com', name: 'Ana', passwordHash: 'x' },
+    });
+    workspaceId = (await db.workspace.create({ data: { name: 'Casa' } })).id;
+    connectionId = (
+      await db.connection.create({
+        data: { workspaceId, ownerId: user.id, externalId: 'item-1' },
+      })
+    ).id;
+  });
+
+  const transactions = () =>
+    withTenant(db, { workspaceId, userId: null }, (t) =>
+      t.transaction.findMany({ include: { category: true }, orderBy: { externalId: 'asc' } }),
+    );
+
+  it('imports accounts and a year of history the first time, then only recent days', async () => {
+    provider.transactions = {
+      'acc-checking': [
+        tx({ externalId: 't1' }),
+        tx({
+          externalId: 't2',
+          amountCents: 320000,
+          descriptionRaw: 'SALARIO',
+          providerCategory: 'Salary',
+        }),
+      ],
+    };
+    const first = await sync.syncConnection(connectionId, 'INITIAL');
+    expect(first).toMatchObject({
+      status: 'SUCCEEDED',
+      accountsUpserted: 2,
+      transactionsUpserted: 2,
+    });
+
+    const accounts = await withTenant(db, { workspaceId, userId: null }, (t) =>
+      t.account.findMany({ orderBy: { externalId: 'asc' } }),
+    );
+    expect(accounts.map((a) => [a.type, a.balanceCents, a.institutionName])).toEqual([
+      ['CREDIT_CARD', -150000n, 'Nubank'],
+      ['CHECKING', 500000n, 'Nubank'],
+    ]);
+    const rows = await transactions();
+    expect(rows.map((r) => [r.description, r.category?.key, r.categorySource])).toEqual([
+      ['Supermercado Dia', 'groceries', 'PROVIDER'],
+      ['Salario', 'salary', 'PROVIDER'],
+    ]);
+
+    const connection = await db.connection.findUniqueOrThrow({ where: { id: connectionId } });
+    expect(connection.status).toBe('UPDATED');
+    expect(connection.historySyncedAt).not.toBeNull();
+    const [initialRange] = provider.ranges;
+    const days =
+      (Date.parse(initialRange?.to ?? '') - Date.parse(initialRange?.from ?? '')) / 86_400_000;
+    expect(days).toBe(365);
+
+    provider.ranges = [];
+    await sync.syncConnection(connectionId, 'WEBHOOK');
+    const [incremental] = provider.ranges;
+    const overlap =
+      (Date.parse(incremental?.to ?? '') - Date.parse(incremental?.from ?? '')) / 86_400_000;
+    expect(overlap).toBeLessThanOrEqual(8);
+    expect(events.map((e) => e.event)).toContain('transactions:changed');
+  });
+
+  it('never duplicates, follows bank changes and keeps the household edits', async () => {
+    provider.transactions = { 'acc-checking': [tx({ externalId: 't1', status: 'PENDING' })] };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    const [row] = await transactions();
+    const custom = await withTenant(db, { workspaceId, userId: null }, (t) =>
+      t.category.create({ data: { workspaceId, name: 'Feira', kind: 'EXPENSE' } }),
+    );
+    await withTenant(db, { workspaceId, userId: null }, (t) =>
+      t.transaction.update({
+        where: { id: row?.id ?? '' },
+        data: { categoryId: custom.id, categorySource: 'USER', notes: 'semana' },
+      }),
+    );
+
+    provider.transactions = {
+      'acc-checking': [tx({ externalId: 't1', status: 'POSTED', amountCents: -9990 })],
+    };
+    await sync.syncConnection(connectionId, 'WEBHOOK');
+    const rows = await transactions();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      status: 'POSTED',
+      amountCents: -9990n,
+      categoryId: custom.id,
+      categorySource: 'USER',
+      notes: 'semana',
+    });
+  });
+
+  it('pairs the card bill payment with the payment received on the card', async () => {
+    provider.transactions = {
+      'acc-checking': [
+        tx({
+          externalId: 'pay',
+          date: '2026-10-10',
+          amountCents: -150000,
+          descriptionRaw: 'PAGAMENTO FATURA',
+          providerCategory: null,
+        }),
+      ],
+      'acc-card': [
+        tx({
+          externalId: 'recv',
+          date: '2026-10-11',
+          amountCents: 150000,
+          descriptionRaw: 'PAGAMENTO RECEBIDO',
+          providerCategory: null,
+        }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    const rows = await transactions();
+    expect(rows[0]?.transferPairId).toBeTruthy();
+    expect(rows[0]?.transferPairId).toBe(rows[1]?.transferPairId);
+    expect(rows.map((r) => r.category?.key)).toEqual(['card_payment', 'card_payment']);
+  });
+
+  it('deletes what the provider deleted', async () => {
+    provider.transactions = {
+      'acc-checking': [tx({ externalId: 't1' }), tx({ externalId: 't2' })],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    expect(await sync.deleteTransactions(connectionId, ['t1'])).toBe(1);
+    expect((await transactions()).map((r) => r.externalId)).toEqual(['t2']);
+  });
+
+  it('marks the connection when the provider cannot be used, without retrying', async () => {
+    provider.failure = new ProviderError('PROVIDER_NOT_CONFIGURED', false);
+    const outcome = await sync.syncConnection(connectionId, 'INITIAL');
+    expect(outcome).toMatchObject({ status: 'FAILED', errorCode: 'PROVIDER_NOT_CONFIGURED' });
+    const connection = await db.connection.findUniqueOrThrow({ where: { id: connectionId } });
+    expect(connection).toMatchObject({ status: 'ERROR', statusDetail: 'PROVIDER_NOT_CONFIGURED' });
+    expect(events.at(-1)).toMatchObject({ event: 'sync:progress', payload: { status: 'failed' } });
+  });
+
+  it('rethrows retryable failures for BullMQ to retry', async () => {
+    provider.failure = new ProviderError('PROVIDER_UNAVAILABLE', true);
+    await expect(sync.syncConnection(connectionId, 'WEBHOOK')).rejects.toThrow(ProviderError);
+  });
+
+  it('lists connections that missed their daily sync', async () => {
+    expect(await sync.staleConnectionIds()).toEqual([connectionId]);
+    await sync.syncConnection(connectionId, 'INITIAL');
+    expect(await sync.staleConnectionIds()).toEqual([]);
+  });
+});

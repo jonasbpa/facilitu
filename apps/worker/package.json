@@ -16,6 +16,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@facilitoo/contracts": "workspace:*",
+    "@facilitoo/db": "workspace:*",
+    "@facilitoo/domain": "workspace:*",
     "@nestjs/bullmq": "^12.0.0",
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",

@@ -1,8 +1,17 @@
+import { SYNC_QUEUE } from '@facilitoo/contracts';
 import { BullModule } from '@nestjs/bullmq';
 import { type DynamicModule, Module } from '@nestjs/common';
+import { Redis } from 'ioredis';
 
-import { WorkerConfigModule } from './config/config.module.js';
+import { WORKER_CONFIG, WorkerConfigModule } from './config/config.module.js';
 import type { Env } from './config/env.js';
+import { DbModule } from './db/db.module.js';
+import { FINANCIAL_DATA_PROVIDER } from './provider/financial-data-provider.js';
+import { PluggyProvider } from './provider/pluggy.provider.js';
+import { RealtimePublisher } from './realtime/realtime.publisher.js';
+import { ReconcileScheduler } from './sync/reconcile.scheduler.js';
+import { SyncProcessor } from './sync/sync.processor.js';
+import { SyncService } from './sync/sync.service.js';
 import { HeartbeatScheduler } from './system/heartbeat.scheduler.js';
 import { SystemProcessor } from './system/system.processor.js';
 import { SYSTEM_QUEUE } from './system/system.queue.js';
@@ -22,9 +31,31 @@ export class WorkerModule {
             maxRetriesPerRequest: null,
           },
         }),
-        BullModule.registerQueue({ name: SYSTEM_QUEUE }),
+        BullModule.registerQueue({ name: SYSTEM_QUEUE }, { name: SYNC_QUEUE }),
+        DbModule,
       ],
-      providers: [SystemProcessor, HeartbeatScheduler],
+      providers: [
+        SystemProcessor,
+        HeartbeatScheduler,
+        RealtimePublisher,
+        SyncService,
+        SyncProcessor,
+        ReconcileScheduler,
+        {
+          provide: FINANCIAL_DATA_PROVIDER,
+          inject: [WORKER_CONFIG],
+          useFactory: (config: Env) =>
+            new PluggyProvider({
+              clientId: config.PLUGGY_CLIENT_ID,
+              clientSecret: config.PLUGGY_CLIENT_SECRET,
+              baseUrl: config.PLUGGY_API_URL,
+              redis: new Redis(config.REDIS_URL, {
+                connectionName: 'facilitoo-worker-pluggy',
+                maxRetriesPerRequest: 1,
+              }),
+            }),
+        },
+      ],
     };
   }
 }

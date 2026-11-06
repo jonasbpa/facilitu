@@ -102,6 +102,10 @@ services:
     environment:
       NODE_ENV: production
       REDIS_URL: redis://redis:6379
+      DATABASE_URL: *database-url
+      # Optional until the MeuPluggy application exists; syncs fail with a code without them.
+      PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
+      PLUGGY_CLIENT_SECRET: ${PLUGGY_CLIENT_SECRET:-}
       LOG_LEVEL: ${LOG_LEVEL:-log}
       LOG_FORMAT: json
       HEARTBEAT_INTERVAL_MS: ${HEARTBEAT_INTERVAL_MS:-60000}
@@ -111,6 +115,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   web:
     <<: *service
