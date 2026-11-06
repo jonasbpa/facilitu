@@ -2,7 +2,8 @@ import { meQueryOptions, queryKeys } from '@facilitu/api-client';
 import { space } from '@facilitu/tokens';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { FileUp, Landmark, LogOut, Settings, Tags } from 'lucide-react-native';
+import { FileUp, Landmark, LogOut, Plus, Settings, Tags } from 'lucide-react-native';
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import {
@@ -12,14 +13,17 @@ import {
   Col,
   Divider,
   NavRow,
+  Notice,
   Row,
   Screen,
   SectionLabel,
   SelectField,
+  Sheet,
   Text,
+  TextField,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
-import { useT } from '@/lib/i18n';
+import { errorMessage, useT } from '@/lib/i18n';
 
 type Item = { href: string; label: string; icon: typeof Landmark };
 
@@ -36,6 +40,40 @@ function Group({ label, items }: { label: string; items: readonly Item[] }) {
         ))}
       </Card>
     </Col>
+  );
+}
+
+/** Creates another household, then opens it. */
+function NewHouseholdSheet({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  onCreated: (workspaceId: string) => void;
+}) {
+  const t = useT();
+  const [name, setName] = useState('');
+  const create = useMutation({
+    mutationFn: () => apiClient.createWorkspace(name),
+    onSuccess: (workspace) => {
+      onCreated(workspace.id);
+      onClose();
+    },
+  });
+  return (
+    <Sheet open title={t('settings.newHousehold')} onClose={onClose}>
+      <Text color="inkMuted">{t('settings.newHouseholdBody')}</Text>
+      <TextField
+        label={t('auth.fields.workspaceName')}
+        value={name}
+        autoFocus
+        onChangeText={setName}
+      />
+      {create.isError ? <Notice tone="danger">{errorMessage(t, create.error)}</Notice> : null}
+      <Button loading={create.isPending} disabled={!name.trim()} onPress={() => create.mutate()}>
+        {t('settings.createHousehold')}
+      </Button>
+    </Sheet>
   );
 }
 
@@ -56,6 +94,7 @@ export default function More() {
       await queryClient.invalidateQueries({ queryKey: queryKeys.workspace() });
     },
   });
+  const [creatingHousehold, setCreatingHousehold] = useState(false);
   const workspaces = me.data?.workspaces ?? [];
   const user = me.data?.user;
   return (
@@ -91,7 +130,18 @@ export default function More() {
             </Text>
           </Row>
         )}
+        <Row>
+          <Button variant="ghost" size="sm" icon={Plus} onPress={() => setCreatingHousehold(true)}>
+            {t('nav.createHousehold')}
+          </Button>
+        </Row>
       </Card>
+      {creatingHousehold ? (
+        <NewHouseholdSheet
+          onClose={() => setCreatingHousehold(false)}
+          onCreated={(workspaceId) => switchWorkspace.mutate(workspaceId)}
+        />
+      ) : null}
       <Group
         label={t('nav.groups.money')}
         items={[{ href: '/accounts', label: t('nav.accounts'), icon: Landmark }]}

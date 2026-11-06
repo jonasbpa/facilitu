@@ -57,7 +57,6 @@ export default function SettingsPage() {
       {section === 'household' ? (
         <>
           <HouseholdNameSection />
-          <NewHousehold />
         </>
       ) : null}
       {section === 'members' ? <MembersSection /> : null}
@@ -125,37 +124,6 @@ function HouseholdNameSection() {
         </Button>
       ) : null}
       {rename.isError ? <Notice tone="danger">{errorMessage(t, rename.error)}</Notice> : null}
-    </SettingsSection>
-  );
-}
-
-function NewHousehold() {
-  const t = useT();
-  const queryClient = useQueryClient();
-  const [name, setName] = useState('');
-  const create = useMutation({
-    mutationFn: () => apiClient.createWorkspace(name),
-    onSuccess: async () => {
-      setName('');
-      await queryClient.invalidateQueries({ queryKey: queryKeys.me() });
-    },
-  });
-  return (
-    <SettingsSection
-      title={t('settings.newHousehold')}
-      description={t('settings.newHouseholdBody')}
-    >
-      <TextField label={t('auth.fields.workspaceName')} value={name} onChangeText={setName} />
-      <Button
-        variant="secondary"
-        loading={create.isPending}
-        disabled={!name.trim()}
-        onPress={() => create.mutate()}
-      >
-        {t('settings.createHousehold')}
-      </Button>
-      {create.isSuccess ? <Notice tone="positive">{t('settings.householdCreated')}</Notice> : null}
-      {create.isError ? <Notice tone="danger">{errorMessage(t, create.error)}</Notice> : null}
     </SettingsSection>
   );
 }
