@@ -9,6 +9,7 @@ import {
   aiSettingsSchema,
   type AiStreamEvent,
   aiStreamEventSchema,
+  imagePath,
   type SaveAiCredentialRequest,
   type SendAiMessageRequest,
   type UpdateAiSettingsRequest,
@@ -93,6 +94,7 @@ import {
   type ValidationIssue,
   type WorkspaceDetail,
   workspaceDetailSchema,
+  type WorkspacePhotoSlot,
   type WorkspaceSummary,
   workspaceSummarySchema,
 } from '@facilitu/contracts';
@@ -175,6 +177,13 @@ const NO_REFRESH =
   /^\/auth\/(login|signup|refresh|logout|password\/(forgot|reset)|verify-email$|email\/confirm$)/;
 
 const empty = z.unknown().transform(() => undefined);
+
+function photoForm(file: Blob, fileName: string): FormData {
+  const form = new FormData();
+  // append, not set: React Native's FormData has no set.
+  form.append('file', file, fileName);
+  return form;
+}
 
 /** Query string from defined values only. */
 export function toQueryString(
@@ -406,10 +415,41 @@ export function createApiClient({
     confirmEmailChange(token: string): Promise<void> {
       return post('/auth/email/confirm', { token }, empty);
     },
+    uploadAvatar(file: Blob, fileName: string): Promise<MeResponse> {
+      return request('/auth/avatar', {
+        method: 'POST',
+        body: photoForm(file, fileName),
+        schema: meResponseSchema,
+      });
+    },
+    removeAvatar(): Promise<MeResponse> {
+      return request('/auth/avatar', { method: 'DELETE', schema: meResponseSchema });
+    },
+    /** Absolute URL of a stored photo; null passes through for "no photo". */
+    imageUrl(id: string | null): string | null {
+      return id ? `${root}${imagePath(id)}` : null;
+    },
 
     // --- Workspace ---------------------------------------------------------------------------
     getWorkspace(signal?: AbortSignal): Promise<WorkspaceDetail> {
       return get('/workspace', workspaceDetailSchema, signal);
+    },
+    uploadWorkspacePhoto(
+      slot: WorkspacePhotoSlot,
+      file: Blob,
+      fileName: string,
+    ): Promise<WorkspaceDetail> {
+      return request(`/workspace/photos/${slot}`, {
+        method: 'POST',
+        body: photoForm(file, fileName),
+        schema: workspaceDetailSchema,
+      });
+    },
+    removeWorkspacePhoto(slot: WorkspacePhotoSlot): Promise<WorkspaceDetail> {
+      return request(`/workspace/photos/${slot}`, {
+        method: 'DELETE',
+        schema: workspaceDetailSchema,
+      });
     },
     renameWorkspace(name: string): Promise<WorkspaceDetail> {
       return patch('/workspace', { name }, workspaceDetailSchema);

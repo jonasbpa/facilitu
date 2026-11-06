@@ -8,6 +8,7 @@ import { FinanceModule } from './finance/finance.module.js';
 import { InsightsModule } from './insights/insights.module.js';
 import { PlanningModule } from './planning/planning.module.js';
 import { HealthModule } from './health/health.module.js';
+import { ImagesModule } from './images/images.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
 import { RedisModule } from './redis/redis.module.js';
@@ -23,6 +24,7 @@ export class AppModule {
         PrismaModule,
         RedisModule,
         AuthModule,
+        ImagesModule,
         FinanceModule,
         PlanningModule,
         InsightsModule,

@@ -33,6 +33,7 @@
     "ioredis": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:",
+    "sharp": "^0.35.5",
     "socket.io": "4.8.4",
     "zod": "catalog:"
   },

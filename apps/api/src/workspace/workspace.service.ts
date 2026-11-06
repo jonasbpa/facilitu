@@ -5,6 +5,7 @@ import type {
   MeResponse,
   Role,
   WorkspaceDetail,
+  WorkspacePhotoSlot,
   WorkspaceSummary,
 } from '@facilitu/contracts';
 import { hasRole } from '@facilitu/contracts';
@@ -14,10 +15,12 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AuthContext, WorkspaceAuth } from '../auth/auth.context.js';
 import { AuthService } from '../auth/auth.service.js';
 import { randomToken, sha256 } from '../auth/crypto.js';
+import { RateLimiterService } from '../auth/rate-limiter.service.js';
 import type { AccessToken } from '../auth/token.service.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { ApiException } from '../errors/api.exception.js';
+import { ImagesService, type UploadedImage } from '../images/images.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -49,6 +52,8 @@ export class WorkspaceService {
     private readonly auth: AuthService,
     private readonly mail: MailService,
     @Inject(APP_CONFIG) private readonly config: Env,
+    private readonly images: ImagesService,
+    private readonly limiter: RateLimiterService,
   ) {}
 
   async detail(auth: WorkspaceAuth): Promise<WorkspaceDetail> {
@@ -62,10 +67,13 @@ export class WorkspaceService {
     return {
       id: workspace.id,
       name: workspace.name,
+      avatarId: workspace.avatarImageId,
+      coverId: workspace.coverImageId,
       members: workspace.memberships.map((membership) => ({
         userId: membership.userId,
         name: membership.user.name,
         email: membership.user.email,
+        avatarId: membership.user.avatarImageId,
         role: membership.role,
         joinedAt: membership.createdAt.toISOString(),
       })),
@@ -78,12 +86,30 @@ export class WorkspaceService {
     return this.detail(auth);
   }
 
+  /** Replaces the household's photo or banner, or removes it with null. */
+  async setPhoto(
+    auth: WorkspaceAuth,
+    slot: WorkspacePhotoSlot,
+    file: UploadedImage | null,
+  ): Promise<WorkspaceDetail> {
+    await this.limiter.consume(`image:workspace:${auth.workspaceId}`, 30, 3600);
+    await this.images.replace(
+      {
+        owner: 'workspace',
+        id: auth.workspaceId,
+        kind: slot === 'avatar' ? 'WORKSPACE_AVATAR' : 'WORKSPACE_COVER',
+      },
+      file,
+    );
+    return this.detail(auth);
+  }
+
   /** A new household owned by the caller. The session keeps its current workspace. */
   async create(auth: AuthContext, name: string): Promise<WorkspaceSummary> {
     const workspace = await this.prisma.workspace.create({
       data: { name, memberships: { create: { userId: auth.userId, role: 'OWNER' } } },
     });
-    return { id: workspace.id, name: workspace.name, role: 'OWNER' };
+    return { id: workspace.id, name: workspace.name, role: 'OWNER', avatarId: null, coverId: null };
   }
 
   /**
@@ -191,6 +217,8 @@ export class WorkspaceService {
           : 'PENDING';
     return {
       workspaceName: invite.workspace.name,
+      workspaceAvatarId: invite.workspace.avatarImageId,
+      workspaceCoverId: invite.workspace.coverImageId,
       invitedByName: invite.invitedBy.name,
       email: invite.email,
       role: invite.role,

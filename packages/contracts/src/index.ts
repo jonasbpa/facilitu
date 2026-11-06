@@ -5,6 +5,7 @@ export * from './errors.js';
 export * from './finance.js';
 export * from './health.js';
 export * from './http.js';
+export * from './images.js';
 export * from './insights.js';
 export * from './jobs.js';
 export * from './planning.js';

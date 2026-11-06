@@ -20,6 +20,7 @@
   "INVITE_EMAIL_MISMATCH": "Este convite é para outro e-mail. Entre com a conta convidada.",
   "ALREADY_MEMBER": "Esta pessoa já faz parte da casa.",
   "EMAIL_UNCHANGED": "Este já é o e-mail da sua conta.",
+  "IMAGE_UNREADABLE": "Não conseguimos abrir esta imagem. Envie uma foto JPG, PNG, WebP ou HEIC.",
   "CONNECTION_EXISTS": "Esta conexão já foi adicionada.",
   "NOT_EDITABLE": "Este lançamento veio do banco e não pode ser alterado assim.",
   "INVALID_SPLIT": "As partes precisam somar o valor do lançamento, com o mesmo sinal.",

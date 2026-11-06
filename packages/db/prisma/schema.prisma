@@ -34,6 +34,29 @@ enum EmailTokenPurpose {
   CHANGE_EMAIL
 }
 
+enum ImageKind {
+  USER_AVATAR
+  WORKSPACE_AVATAR
+  WORKSPACE_COVER
+}
+
+/// A photo after processing: resized, re-encoded as WebP, metadata (EXIF, GPS) dropped. Served
+/// without a session by its random id, so the id is v4 (not time-ordered) and never reused: a
+/// new photo gets a new row, which lets clients cache each one forever.
+model Image {
+  id          String    @id @default(uuid()) @db.Uuid
+  kind        ImageKind
+  contentType String
+  width       Int
+  height      Int
+  bytes       Bytes
+  createdAt   DateTime  @default(now())
+
+  userAvatarOf      User?      @relation("UserAvatar")
+  workspaceAvatarOf Workspace? @relation("WorkspaceAvatar")
+  workspaceCoverOf  Workspace? @relation("WorkspaceCover")
+}
+
 model User {
   id                 String    @id @default(uuid(7)) @db.Uuid
   /// Always stored trimmed and lowercased.
@@ -48,9 +71,11 @@ model User {
   monthlyReportEmail Boolean   @default(true)
   /// Alerts as push messages on this person's phones.
   notifyByPush       Boolean   @default(true)
+  avatarImageId      String?   @unique @db.Uuid
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
+  avatarImage       Image?           @relation("UserAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
   memberships       Membership[]
   sessions          Session[]
   emailTokens       EmailToken[]
@@ -66,11 +91,15 @@ model User {
 }
 
 model Workspace {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  name      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String   @id @default(uuid(7)) @db.Uuid
+  name          String
+  avatarImageId String?  @unique @db.Uuid
+  coverImageId  String?  @unique @db.Uuid
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
+  avatarImage      Image?            @relation("WorkspaceAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
+  coverImage       Image?            @relation("WorkspaceCover", fields: [coverImageId], references: [id], onDelete: SetNull)
   memberships      Membership[]
   invites          Invite[]
   connections      Connection[]

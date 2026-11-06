@@ -5,6 +5,7 @@ import {
   confirmEmailChangeRequestSchema,
   forgotPasswordRequestSchema,
   loginRequestSchema,
+  MAX_IMAGE_BYTES,
   type MeResponse,
   pushDeviceRequestSchema,
   refreshRequestSchema,
@@ -30,11 +31,16 @@ import {
   Post,
   Req,
   Res,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { z } from 'zod';
 
 import { ApiException } from '../errors/api.exception.js';
 import { ZodValidationPipe } from '../errors/zod-validation.pipe.js';
+import { requireImage } from '../images/upload.js';
+import type { UploadedImage } from '../images/images.service.js';
 import {
   type ApiRequest,
   type AuthContext,
@@ -137,6 +143,24 @@ export class AuthController {
     body: z.infer<typeof updateProfileRequestSchema>,
   ): Promise<MeResponse> {
     return this.auth.updateProfile(auth, body);
+  }
+
+  /** multipart/form-data: `file`, a photo up to MAX_IMAGE_BYTES. */
+  @Post('avatar')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_IMAGE_BYTES, files: 1, fields: 0 } }),
+  )
+  uploadAvatar(
+    @CurrentAuth() auth: AuthContext,
+    @UploadedFile() file: UploadedImage | undefined,
+  ): Promise<MeResponse> {
+    return this.auth.setAvatar(auth, requireImage(file));
+  }
+
+  @Delete('avatar')
+  removeAvatar(@CurrentAuth() auth: AuthContext): Promise<MeResponse> {
+    return this.auth.setAvatar(auth, null);
   }
 
   @Post('email/change')

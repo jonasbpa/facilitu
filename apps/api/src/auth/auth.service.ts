@@ -15,6 +15,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { ApiException } from '../errors/api.exception.js';
+import { ImagesService, type UploadedImage } from '../images/images.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthContext, ClientMeta } from './auth.context.js';
@@ -63,6 +64,7 @@ export class AuthService {
     private readonly tokens: TokenService,
     private readonly mail: MailService,
     private readonly limiter: RateLimiterService,
+    private readonly images: ImagesService,
   ) {}
 
   // --- Sign-up and sign-in ---------------------------------------------------------------------
@@ -289,6 +291,13 @@ export class AuthService {
     return this.buildMe(auth.userId, auth.workspaceId);
   }
 
+  /** Replaces the profile photo, or removes it with null. */
+  async setAvatar(auth: AuthContext, file: UploadedImage | null): Promise<MeResponse> {
+    await this.limiter.consume(`image:user:${auth.userId}`, 30, 3600);
+    await this.images.replace({ owner: 'user', id: auth.userId }, file);
+    return this.buildMe(auth.userId, auth.workspaceId);
+  }
+
   /**
    * Emails a confirmation link to the new address. The account keeps its current email until
    * the link is opened, so a typo never locks anyone out.
@@ -485,6 +494,8 @@ export class AuthService {
       id: membership.workspaceId,
       name: membership.workspace.name,
       role: membership.role,
+      avatarId: membership.workspace.avatarImageId,
+      coverId: membership.workspace.coverImageId,
     }));
     const workspace =
       workspaces.find((candidate) => candidate.id === preferredWorkspaceId) ??
@@ -502,6 +513,7 @@ export class AuthService {
         email: user.email,
         emailVerified: user.emailVerifiedAt !== null,
         pendingEmail: pendingChange?.newEmail ?? null,
+        avatarId: user.avatarImageId,
         notifyByEmail: user.notifyByEmail,
         monthlyReportEmail: user.monthlyReportEmail,
         notifyByPush: user.notifyByPush,

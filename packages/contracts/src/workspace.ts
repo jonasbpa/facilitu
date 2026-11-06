@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
-import { emailSchema, roleSchema, workspaceNameSchema } from './auth.js';
+import { emailSchema, imageIdSchema, roleSchema, workspaceNameSchema } from './auth.js';
 
 export const memberSchema = z.object({
   userId: z.uuid(),
   name: z.string(),
   email: z.string(),
+  avatarId: imageIdSchema,
   role: roleSchema,
   joinedAt: z.iso.datetime(),
 });
@@ -24,6 +25,8 @@ export type Invite = z.infer<typeof inviteSchema>;
 export const workspaceDetailSchema = z.object({
   id: z.uuid(),
   name: z.string(),
+  avatarId: imageIdSchema,
+  coverId: imageIdSchema,
   members: z.array(memberSchema),
   /** Pending invites; only admins and owners see them, others get an empty list. */
   invites: z.array(inviteSchema),
@@ -50,6 +53,8 @@ export type CreateInviteResponse = z.infer<typeof createInviteResponseSchema>;
 /** Public preview of an invite, shown before signing up or accepting. */
 export const invitePreviewSchema = z.object({
   workspaceName: z.string(),
+  workspaceAvatarId: imageIdSchema,
+  workspaceCoverId: imageIdSchema,
   invitedByName: z.string(),
   email: z.string(),
   role: roleSchema,

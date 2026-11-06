@@ -70,10 +70,15 @@ export type ChangeEmailRequest = z.infer<typeof changeEmailRequestSchema>;
 
 export const confirmEmailChangeRequestSchema = z.object({ token: linkTokenSchema });
 
+/** Photos are referenced by id; clients build the URL with `imagePath`. */
+export const imageIdSchema = z.uuid().nullable();
+
 export const workspaceSummarySchema = z.object({
   id: z.uuid(),
   name: z.string(),
   role: roleSchema,
+  avatarId: imageIdSchema,
+  coverId: imageIdSchema,
 });
 export type WorkspaceSummary = z.infer<typeof workspaceSummarySchema>;
 
@@ -85,6 +90,7 @@ export const meResponseSchema = z.object({
     emailVerified: z.boolean(),
     /** Address waiting for its confirmation link to be opened, if any. */
     pendingEmail: z.string().nullable(),
+    avatarId: imageIdSchema,
     /** Alerts by email too (in-app always). */
     notifyByEmail: z.boolean(),
     /** The monthly summary by email on the first day of the month. */

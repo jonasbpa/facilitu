@@ -4,11 +4,14 @@ import {
   createWorkspaceRequestSchema,
   type InvitePreview,
   linkTokenSchema,
+  MAX_IMAGE_BYTES,
   type MeResponse,
   updateMemberRequestSchema,
   updateWorkspaceRequestSchema,
   type WorkspaceDetail,
   type WorkspaceSummary,
+  type WorkspacePhotoSlot,
+  workspacePhotoSlots,
 } from '@facilitu/contracts';
 import {
   Body,
@@ -23,13 +26,18 @@ import {
   Patch,
   Post,
   Res,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import type { z } from 'zod';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { z } from 'zod';
 
 import { type AuthContext, CurrentAuth, MinRole, Public } from '../auth/auth.context.js';
 import type { CookieResponse } from '../auth/cookies.js';
 import { SessionCookies } from '../auth/session-cookies.service.js';
 import { ZodValidationPipe } from '../errors/zod-validation.pipe.js';
+import type { UploadedImage } from '../images/images.service.js';
+import { requireImage } from '../images/upload.js';
 import { requireWorkspace, WorkspaceService } from './workspace.service.js';
 
 /** The session's active workspace: details, members and invites. */
@@ -52,6 +60,30 @@ export class WorkspaceController {
     body: z.infer<typeof updateWorkspaceRequestSchema>,
   ): Promise<WorkspaceDetail> {
     return this.workspaces.rename(requireWorkspace(auth), body.name);
+  }
+
+  /** multipart/form-data: `file`, a photo up to MAX_IMAGE_BYTES. */
+  @Post('photos/:slot')
+  @MinRole('ADMIN')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_IMAGE_BYTES, files: 1, fields: 0 } }),
+  )
+  uploadPhoto(
+    @CurrentAuth() auth: AuthContext,
+    @Param('slot', new ZodValidationPipe(z.enum(workspacePhotoSlots))) slot: WorkspacePhotoSlot,
+    @UploadedFile() file: UploadedImage | undefined,
+  ): Promise<WorkspaceDetail> {
+    return this.workspaces.setPhoto(requireWorkspace(auth), slot, requireImage(file));
+  }
+
+  @Delete('photos/:slot')
+  @MinRole('ADMIN')
+  removePhoto(
+    @CurrentAuth() auth: AuthContext,
+    @Param('slot', new ZodValidationPipe(z.enum(workspacePhotoSlots))) slot: WorkspacePhotoSlot,
+  ): Promise<WorkspaceDetail> {
+    return this.workspaces.setPhoto(requireWorkspace(auth), slot, null);
   }
 
   @Patch('members/:userId')
