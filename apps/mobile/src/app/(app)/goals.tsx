@@ -1,6 +1,5 @@
 import { accountsQueryOptions, goalsQueryOptions, queryKeys } from '@facilitu/api-client';
 import type { Account, Goal, GoalKind } from '@facilitu/contracts';
-import { centsToInput, parseMoneyInput } from '@facilitu/domain';
 import { formatDate, formatMoney, formatPercent } from '@facilitu/i18n';
 import { space } from '@facilitu/tokens';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,6 +24,7 @@ import {
   Sheet,
   StatusPill,
   Text,
+  MoneyField,
   TextField,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
@@ -231,20 +231,12 @@ function GoalSheet({
   const queryClient = useQueryClient();
   const [name, setName] = useState(goal?.name ?? draft?.name ?? '');
   const [kind, setKind] = useState<GoalKind>(goal?.kind ?? draft?.kind ?? 'SAVINGS');
-  const [target, setTarget] = useState(
-    goal
-      ? centsToInput(goal.targetCents)
-      : draft?.targetCents
-        ? centsToInput(draft.targetCents)
-        : '',
-  );
+  const [targetCents, setTargetCents] = useState(goal?.targetCents ?? draft?.targetCents ?? 0);
   const [targetDateText, setTargetDateText] = useState(
     goal?.targetDate ? dateToInput(goal.targetDate) : '',
   );
   const [accountId, setAccountId] = useState(goal?.accountId ?? '');
-  const [saved, setSaved] = useState(goal ? centsToInput(goal.savedCents) : '0,00');
-  const targetCents = parseMoneyInput(target);
-  const savedCents = parseMoneyInput(saved);
+  const [savedCents, setSavedCents] = useState(goal?.savedCents ?? 0);
   const targetDate = parseDateInput(targetDateText);
   const dateInvalid = targetDateText !== '' && !targetDate;
   const savable = accounts.filter(
@@ -260,19 +252,19 @@ function GoalSheet({
       if (goal) {
         return apiClient.updateGoal(goal.id, {
           name,
-          targetCents: targetCents ?? 0,
+          targetCents,
           targetDate,
           accountId: accountId || null,
-          ...(savedCents !== null ? { savedCents } : {}),
+          savedCents,
         });
       }
       return apiClient.createGoal({
         name,
         kind,
-        targetCents: targetCents ?? 0,
+        targetCents,
         ...(targetDate ? { targetDate } : {}),
         ...(accountId ? { accountId } : {}),
-        savedCents: savedCents ?? 0,
+        savedCents,
       });
     },
     onSuccess: done,
@@ -306,11 +298,10 @@ function GoalSheet({
           onChange={(value) => setKind(value as GoalKind)}
         />
       )}
-      <TextField
+      <MoneyField
         label={t('goals.fields.target')}
-        keyboardType="decimal-pad"
-        value={target}
-        onChangeText={setTarget}
+        value={targetCents}
+        onValueChange={setTargetCents}
         error={fields.targetCents}
       />
       <TextField
@@ -335,11 +326,10 @@ function GoalSheet({
         onChange={setAccountId}
       />
       {accountId ? null : (
-        <TextField
+        <MoneyField
           label={t('goals.fields.saved')}
-          keyboardType="decimal-pad"
-          value={saved}
-          onChangeText={setSaved}
+          value={savedCents}
+          onValueChange={setSavedCents}
           error={fields.savedCents}
         />
       )}
@@ -348,7 +338,7 @@ function GoalSheet({
       ) : null}
       <Button
         loading={save.isPending}
-        disabled={!name.trim() || targetCents === null || targetCents <= 0 || dateInvalid}
+        disabled={!name.trim() || targetCents <= 0 || dateInvalid}
         onPress={() => save.mutate()}
       >
         {t('common.save')}

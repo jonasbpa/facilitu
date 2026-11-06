@@ -5,7 +5,6 @@ import {
   recurringQueryOptions,
 } from '@facilitu/api-client';
 import type { Category, RecurringEntry } from '@facilitu/contracts';
-import { centsToInput, parseMoneyInput } from '@facilitu/domain';
 import { formatDate } from '@facilitu/i18n';
 import { space } from '@facilitu/tokens';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -32,6 +31,7 @@ import {
   Sheet,
   StatRow,
   Text,
+  MoneyField,
   TextField,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
@@ -215,7 +215,7 @@ function RecurringSheet({
   const [direction, setDirection] = useState<'in' | 'out'>(
     entry && entry.amountCents > 0 ? 'in' : 'out',
   );
-  const [amount, setAmount] = useState(entry ? centsToInput(Math.abs(entry.amountCents)) : '');
+  const [magnitude, setMagnitude] = useState(entry ? Math.abs(entry.amountCents) : 0);
   const [day, setDay] = useState(entry ? String(entry.dayOfMonth) : '');
   const [categoryId, setCategoryId] = useState(entry?.categoryId ?? '');
   const [startText, setStartText] = useState(
@@ -223,9 +223,7 @@ function RecurringSheet({
   );
   const [endText, setEndText] = useState(entry?.endMonth ? monthToInput(entry.endMonth) : '');
   const options = useCategoryOptions(categories, direction === 'in' ? 'INCOME' : 'EXPENSE');
-  const magnitude = parseMoneyInput(amount);
-  const amountCents =
-    magnitude === null ? null : Math.abs(magnitude) * (direction === 'in' ? 1 : -1);
+  const amountCents = magnitude * (direction === 'in' ? 1 : -1);
   const startMonth = parseMonthInput(startText);
   const endMonth = parseMonthInput(endText);
   const monthsInvalid = (startText !== '' && !startMonth) || (endText !== '' && !endMonth);
@@ -237,7 +235,7 @@ function RecurringSheet({
   };
   const save = useMutation({
     mutationFn: () => {
-      const body = { name, amountCents: amountCents ?? 0, dayOfMonth: Number(day) };
+      const body = { name, amountCents, dayOfMonth: Number(day) };
       if (entry) {
         return apiClient.updateRecurring(entry.id, {
           ...body,
@@ -278,11 +276,10 @@ function RecurringSheet({
         ]}
         onChange={(value) => setDirection(value as 'in' | 'out')}
       />
-      <TextField
+      <MoneyField
         label={t('forecast.fields.amount')}
-        keyboardType="decimal-pad"
-        value={amount}
-        onChangeText={setAmount}
+        value={magnitude}
+        onValueChange={setMagnitude}
         error={fields.amountCents}
       />
       <TextField

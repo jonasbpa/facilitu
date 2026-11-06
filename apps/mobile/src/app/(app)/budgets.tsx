@@ -1,6 +1,6 @@
 import { budgetsQueryOptions, categoriesQueryOptions, queryKeys } from '@facilitu/api-client';
 import type { Budget, Category } from '@facilitu/contracts';
-import { centsToInput, parseMoneyInput, thisMonth } from '@facilitu/domain';
+import { thisMonth } from '@facilitu/domain';
 import { formatMoney, formatPercent } from '@facilitu/i18n';
 import { space } from '@facilitu/tokens';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -28,7 +28,7 @@ import {
   StatRow,
   StatusPill,
   Text,
-  TextField,
+  MoneyField,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
 import { useCategoryName, useCategoryOptions } from '@/lib/category';
@@ -187,14 +187,13 @@ function BudgetSheet({
   const options = useCategoryOptions(categories, 'EXPENSE');
   const categoryName = useCategoryName();
   const [categoryId, setCategoryId] = useState(budget?.categoryId ?? '');
-  const [amount, setAmount] = useState(budget ? centsToInput(budget.amountCents) : '');
-  const cents = parseMoneyInput(amount);
+  const [cents, setCents] = useState(budget?.amountCents ?? 0);
   const done = async () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.budgets() });
     onClose();
   };
   const save = useMutation({
-    mutationFn: () => apiClient.setBudget(categoryId, cents ?? 0),
+    mutationFn: () => apiClient.setBudget(categoryId, cents),
     onSuccess: done,
   });
   const remove = useMutation({
@@ -217,21 +216,17 @@ function BudgetSheet({
           onChange={setCategoryId}
         />
       )}
-      <TextField
+      <MoneyField
         label={t('budgets.amount')}
         hint={t('budgets.amountHint')}
-        keyboardType="decimal-pad"
-        value={amount}
-        onChangeText={setAmount}
-        error={
-          amount && (cents === null || cents <= 0) ? t('errors:validation.INVALID') : undefined
-        }
+        value={cents}
+        onValueChange={setCents}
       />
       {save.isError ? <Notice tone="danger">{errorMessage(t, save.error)}</Notice> : null}
       {remove.isError ? <Notice tone="danger">{errorMessage(t, remove.error)}</Notice> : null}
       <Button
         loading={save.isPending}
-        disabled={!categoryId || cents === null || cents <= 0}
+        disabled={!categoryId || cents <= 0}
         onPress={() => save.mutate()}
       >
         {t('common.save')}

@@ -12,12 +12,7 @@ import {
   type UpdateAccountRequest,
   type Visibility,
 } from '@facilitu/contracts';
-import {
-  centsToInput,
-  connectionAttention,
-  connectionTone,
-  parseMoneyInput,
-} from '@facilitu/domain';
+import { connectionAttention, connectionTone } from '@facilitu/domain';
 import { formatDate } from '@facilitu/i18n';
 import { radius, space } from '@facilitu/tokens';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -42,6 +37,7 @@ import {
   Sheet,
   StatusPill,
   Text,
+  MoneyField,
   TextField,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
@@ -324,12 +320,11 @@ function AccountSheet({ account, onClose }: { account?: Account; onClose: () => 
   const [name, setName] = useState(account?.name ?? '');
   const [type, setType] = useState<AccountType>(account?.type ?? 'CHECKING');
   const [visibility, setVisibility] = useState<Visibility>(account?.visibility ?? 'SHARED');
-  const [balance, setBalance] = useState(account ? centsToInput(account.balanceCents) : '0,00');
+  const [balanceCents, setBalanceCents] = useState(account?.balanceCents ?? 0);
   const [closingDay, setClosingDay] = useState(account?.closingDay?.toString() ?? '');
   const [dueDay, setDueDay] = useState(account?.dueDay?.toString() ?? '');
   const isOwner = !account || account.ownerId === me.data?.user.id;
   const manual = !account || account.source !== 'PROVIDER';
-  const balanceCents = parseMoneyInput(balance);
   const day = (value: string) => (value ? Number(value) : null);
 
   const done = async () => {
@@ -343,14 +338,14 @@ function AccountSheet({ account, onClose }: { account?: Account; onClose: () => 
           name,
           type,
           visibility,
-          balanceCents: balanceCents ?? 0,
+          balanceCents,
           ...(type === 'CREDIT_CARD' && day(closingDay) ? { closingDay: Number(closingDay) } : {}),
           ...(type === 'CREDIT_CARD' && day(dueDay) ? { dueDay: Number(dueDay) } : {}),
         });
       }
       const patch: UpdateAccountRequest = { name };
       if (isOwner) patch.visibility = visibility;
-      if (manual && balanceCents !== null) patch.balanceCents = balanceCents;
+      if (manual) patch.balanceCents = balanceCents;
       if (account.type === 'CREDIT_CARD') {
         patch.closingDay = day(closingDay);
         patch.dueDay = day(dueDay);
@@ -390,11 +385,12 @@ function AccountSheet({ account, onClose }: { account?: Account; onClose: () => 
         />
       )}
       {manual ? (
-        <TextField
+        <MoneyField
           label={t('accounts.fields.balance')}
-          value={balance}
-          onChangeText={setBalance}
-          error={balanceCents === null ? t('errors:validation.INVALID') : fields.balanceCents}
+          allowNegative
+          value={balanceCents}
+          onValueChange={setBalanceCents}
+          error={fields.balanceCents}
         />
       ) : null}
       {(account?.type ?? type) === 'CREDIT_CARD' ? (
@@ -437,11 +433,7 @@ function AccountSheet({ account, onClose }: { account?: Account; onClose: () => 
       ) : null}
       {save.isError ? <Notice tone="danger">{errorMessage(t, save.error)}</Notice> : null}
       {archive.isError ? <Notice tone="danger">{errorMessage(t, archive.error)}</Notice> : null}
-      <Button
-        loading={save.isPending}
-        disabled={manual && balanceCents === null}
-        onPress={() => save.mutate()}
-      >
+      <Button loading={save.isPending} onPress={() => save.mutate()}>
         {t('common.save')}
       </Button>
       {account ? (

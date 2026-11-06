@@ -1,3 +1,4 @@
+import { formatMoneyInput, maskMoneyInput } from '@facilitu/domain';
 import { radius, space } from '@facilitu/tokens';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react-native';
@@ -426,6 +427,55 @@ export function TextField({
   );
 }
 
+/**
+ * Money typed like a cash register: starts at "0,00" and each digit pushes in from the right,
+ * so "2324" reads 23,24. The caret stays at the end, where the digits land.
+ */
+export function MoneyField({
+  label,
+  hint,
+  error,
+  value,
+  onValueChange,
+  allowNegative = false,
+  editable,
+}: {
+  label: string;
+  hint?: string | undefined;
+  error?: string | undefined;
+  /** Integer cents. */
+  value: number;
+  onValueChange: (cents: number) => void;
+  /** Typing "-" flips the sign (balances). */
+  allowNegative?: boolean;
+  editable?: boolean | undefined;
+}) {
+  const [pendingMinus, setPendingMinus] = useState(false);
+  const text = formatMoneyInput(value, value < 0 || (value === 0 && pendingMinus));
+  return (
+    <TextField
+      label={label}
+      hint={hint}
+      error={error}
+      value={text}
+      editable={editable}
+      keyboardType={allowNegative ? 'numbers-and-punctuation' : 'number-pad'}
+      selection={{ start: text.length, end: text.length }}
+      contextMenuHidden
+      style={{
+        textAlign: 'right',
+        fontVariant: ['tabular-nums'],
+        opacity: editable === false ? 0.6 : 1,
+      }}
+      onChangeText={(next) => {
+        const masked = maskMoneyInput(next, allowNegative);
+        setPendingMinus(masked.negative);
+        onValueChange(masked.cents);
+      }}
+    />
+  );
+}
+
 export interface SelectOption {
   value: string;
   label: string;
@@ -441,6 +491,7 @@ export function SelectField({
   placeholder,
   error,
   compact = false,
+  disabled = false,
 }: {
   label: string;
   value: string;
@@ -450,6 +501,7 @@ export function SelectField({
   error?: string | undefined;
   /** Hides the label above the field, for filter bars. */
   compact?: boolean;
+  disabled?: boolean;
 }) {
   const { colors } = useTheme();
   const [open, setOpen] = useState(false);
@@ -460,8 +512,11 @@ export function SelectField({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${selected?.label ?? placeholder ?? ''}`}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
         onPress={() => setOpen(true)}
         style={{
+          opacity: disabled ? 0.6 : 1,
           minHeight: compact ? 36 : 44,
           paddingHorizontal: space[3],
           borderRadius: radius.sm,
