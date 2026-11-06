@@ -1,12 +1,12 @@
-import type { Category } from '@facilitoo/contracts';
-import { formatMoney } from '@facilitoo/i18n';
+import type { Category } from '@facilitu/contracts';
+import { formatMoney } from '@facilitu/i18n';
 
 import { useCategoryName } from '../lib/category-name';
 import { useHideValues } from '../lib/hide-values-context';
 import { cx } from '../lib/cx';
 
 /**
- * A BRL value from integer cents with Facilitoo's sign and color rules: incoming money is
+ * A BRL value from integer cents with Facilitu's sign and color rules: incoming money is
  * positive and signed "+", expenses stay ink with a real minus sign, never red.
  */
 export function Amount({

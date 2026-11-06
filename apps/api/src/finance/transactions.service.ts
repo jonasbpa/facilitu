@@ -6,7 +6,7 @@ import type {
   TransactionPage,
   transactionQuerySchema,
   UpdateTransactionRequest,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import {
   centsFromDb,
   centsToDb,
@@ -14,8 +14,8 @@ import {
   loadCategorizationContext,
   type Prisma,
   type Tx,
-} from '@facilitoo/db';
-import { fromDateOnly, toDateOnly, validateSplit } from '@facilitoo/domain';
+} from '@facilitu/db';
+import { fromDateOnly, toDateOnly, validateSplit } from '@facilitu/domain';
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 

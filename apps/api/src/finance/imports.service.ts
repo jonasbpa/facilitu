@@ -1,11 +1,11 @@
-import type { ImportResult } from '@facilitoo/contracts';
+import type { ImportResult } from '@facilitu/contracts';
 import {
   applyTransferMatching,
   centsToDb,
   enrichTransaction,
   loadCategorizationContext,
-} from '@facilitoo/db';
-import { fromDateOnly, ImportFormatError, parseStatement } from '@facilitoo/domain';
+} from '@facilitu/db';
+import { fromDateOnly, ImportFormatError, parseStatement } from '@facilitu/domain';
 import { Injectable } from '@nestjs/common';
 
 import type { AuthContext } from '../auth/auth.context.js';

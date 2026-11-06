@@ -3,9 +3,9 @@ import type {
   Connection,
   CreateAccountRequest,
   UpdateAccountRequest,
-} from '@facilitoo/contracts';
-import { hasRole } from '@facilitoo/contracts';
-import { centsToDb } from '@facilitoo/db';
+} from '@facilitu/contracts';
+import { hasRole } from '@facilitu/contracts';
+import { centsToDb } from '@facilitu/db';
 import { Injectable } from '@nestjs/common';
 
 import type { AuthContext } from '../auth/auth.context.js';

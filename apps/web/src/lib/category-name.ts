@@ -1,4 +1,4 @@
-import type { Category } from '@facilitoo/contracts';
+import type { Category } from '@facilitu/contracts';
 import { useTranslation } from 'react-i18next';
 
 /** The household's name for a category: its rename, or the translated system name. */

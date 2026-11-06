@@ -1,4 +1,4 @@
-import { invitePreviewQueryOptions, meQueryOptions, queryKeys } from '@facilitoo/api-client';
+import { invitePreviewQueryOptions, meQueryOptions, queryKeys } from '@facilitu/api-client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';

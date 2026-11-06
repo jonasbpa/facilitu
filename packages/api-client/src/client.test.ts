@@ -43,14 +43,14 @@ describe('createApiClient', () => {
     const fetch = vi.fn<typeof globalThis.fetch>(() =>
       Promise.resolve(jsonResponse(200, { status: 'ok', timestamp })),
     );
-    const client = createApiClient({ baseUrl: 'https://facilitoo.example/api/', fetch });
+    const client = createApiClient({ baseUrl: 'https://facilitu.example/api/', fetch });
     await client.getHealth();
-    expect(fetch.mock.calls[0]?.[0]).toBe('https://facilitoo.example/api/health');
+    expect(fetch.mock.calls[0]?.[0]).toBe('https://facilitu.example/api/health');
   });
 
   it('sends JSON bodies', async () => {
     const { client, fetch } = clientReturning(jsonResponse(200, { status: 'ok', timestamp }));
-    const { healthResponseSchema } = await import('@facilitoo/contracts');
+    const { healthResponseSchema } = await import('@facilitu/contracts');
     await client.request('/echo', { method: 'POST', body: { a: 1 }, schema: healthResponseSchema });
     const init = fetch.mock.calls[0]?.[1];
     expect(init?.body).toBe('{"a":1}');

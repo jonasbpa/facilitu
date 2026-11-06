@@ -23,7 +23,7 @@ export const envSchema = z.object({
   /** How often the system heartbeat job runs; proves the queue pipeline end to end. */
   HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(1_000).default(60_000),
   /** Stamped after each heartbeat; read by the container healthcheck. */
-  HEARTBEAT_FILE: z.string().min(1).default('/tmp/facilitoo-worker-heartbeat'),
+  HEARTBEAT_FILE: z.string().min(1).default('/tmp/facilitu-worker-heartbeat'),
   /**
    * Pluggy application credentials (dashboard → Applications). Without them, syncs fail with
    * PROVIDER_NOT_CONFIGURED and the rest of the app keeps working.

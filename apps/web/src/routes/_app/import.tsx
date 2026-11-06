@@ -1,6 +1,6 @@
-import { accountsQueryOptions, importsQueryOptions, queryKeys } from '@facilitoo/api-client';
-import { type ImportResult, MAX_IMPORT_BYTES } from '@facilitoo/contracts';
-import { formatDate } from '@facilitoo/i18n';
+import { accountsQueryOptions, importsQueryOptions, queryKeys } from '@facilitu/api-client';
+import { type ImportResult, MAX_IMPORT_BYTES } from '@facilitu/contracts';
+import { formatDate } from '@facilitu/i18n';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { FileUp } from 'lucide-react';

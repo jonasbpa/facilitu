@@ -6,10 +6,10 @@ import {
   type TransactionPage,
   transactionQuerySchema,
   updateTransactionRequestSchema,
-} from '@facilitoo/contracts';
-import { centsFromDb } from '@facilitoo/db';
-import { toDateOnly } from '@facilitoo/domain';
-import { createI18n } from '@facilitoo/i18n';
+} from '@facilitu/contracts';
+import { centsFromDb } from '@facilitu/db';
+import { toDateOnly } from '@facilitu/domain';
+import { createI18n } from '@facilitu/i18n';
 import {
   Body,
   Controller,
@@ -110,7 +110,7 @@ export class TransactionsController {
     });
     response.setHeader(
       'Content-Disposition',
-      `attachment; filename="facilitoo-lancamentos-${toDateOnly(new Date())}.csv"`,
+      `attachment; filename="facilitu-lancamentos-${toDateOnly(new Date())}.csv"`,
     );
     return `\uFEFF${[header.map(csvCell).join(';'), ...lines].join('\r\n')}\r\n`;
   }

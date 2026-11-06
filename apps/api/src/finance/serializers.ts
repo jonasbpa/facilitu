@@ -5,9 +5,9 @@ import type {
   Connection,
   ImportBatch,
   Transaction,
-} from '@facilitoo/contracts';
-import { centsFromDb, nullableCentsFromDb, type Prisma, type TenantScope } from '@facilitoo/db';
-import { toDateOnly } from '@facilitoo/domain';
+} from '@facilitu/contracts';
+import { centsFromDb, nullableCentsFromDb, type Prisma, type TenantScope } from '@facilitu/db';
+import { toDateOnly } from '@facilitu/domain';
 
 import type { AuthContext } from '../auth/auth.context.js';
 import { ApiException } from '../errors/api.exception.js';

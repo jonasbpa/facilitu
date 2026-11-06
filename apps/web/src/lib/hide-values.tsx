@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useMemo, useState } from 'react';
 
 import { HideValuesContext } from './hide-values-context';
 
-const STORAGE_KEY = 'facilitoo:hide-values';
+const STORAGE_KEY = 'facilitu:hide-values';
 
 function readStored(): boolean {
   try {

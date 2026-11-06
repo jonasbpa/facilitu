@@ -9,7 +9,7 @@ import {
   updateWorkspaceRequestSchema,
   type WorkspaceDetail,
   type WorkspaceSummary,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import {
   Body,
   Controller,

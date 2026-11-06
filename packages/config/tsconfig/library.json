@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
-  "display": "Facilitoo shared library (ESM, platform-neutral)",
+  "display": "Facilitu shared library (ESM, platform-neutral)",
   "extends": "./base.json",
   "compilerOptions": {
     "lib": ["ES2023"],

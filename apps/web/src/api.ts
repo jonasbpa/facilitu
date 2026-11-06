@@ -1,4 +1,4 @@
-import { createApiClient } from '@facilitoo/api-client';
+import { createApiClient } from '@facilitu/api-client';
 
 type Listener = () => void;
 const expiredListeners = new Set<Listener>();

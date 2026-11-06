@@ -1,4 +1,4 @@
-import { type ApiClient, useHealthQuery } from '@facilitoo/api-client';
+import { type ApiClient, useHealthQuery } from '@facilitu/api-client';
 import { useTranslation } from 'react-i18next';
 
 import { apiClient } from '../api';

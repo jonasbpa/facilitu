@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "Facilitoo",
+    "name": "Facilitu",
     "tagline": "O planejamento financeiro da sua casa, em um só lugar."
   },
   "apiStatus": {
@@ -139,7 +139,7 @@
     "syncNow": "Buscar dados agora",
     "removeConnection": "Remover conexão",
     "removeTitle": "Remover a conexão com {{bank}}",
-    "removeBody": "As contas e os lançamentos desta conexão saem do Facilitoo. A autorização no Meu Pluggy continua até você revogá-la lá.",
+    "removeBody": "As contas e os lançamentos desta conexão saem do Facilitu. A autorização no Meu Pluggy continua até você revogá-la lá.",
     "removeConfirm": "Remover conexão",
     "connectTitle": "Conectar banco pelo Meu Pluggy",
     "connectSteps": {

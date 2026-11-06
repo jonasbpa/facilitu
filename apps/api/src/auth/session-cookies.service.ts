@@ -1,4 +1,4 @@
-import type { AuthResponse } from '@facilitoo/contracts';
+import type { AuthResponse } from '@facilitu/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 
 import { APP_CONFIG } from '../config/config.module.js';

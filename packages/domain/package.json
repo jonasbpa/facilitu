@@ -1,5 +1,5 @@
 {
-  "name": "@facilitoo/domain",
+  "name": "@facilitu/domain",
   "version": "0.0.0",
   "private": true,
   "description": "Pure TypeScript finance logic shared by every app.",
@@ -22,7 +22,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@facilitoo/config": "workspace:*",
+    "@facilitu/config": "workspace:*",
     "eslint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

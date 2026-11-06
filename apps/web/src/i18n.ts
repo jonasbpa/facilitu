@@ -1,4 +1,4 @@
-import { createI18n } from '@facilitoo/i18n';
+import { createI18n } from '@facilitu/i18n';
 import { initReactI18next } from 'react-i18next';
 
 /** React escapes rendered text itself, so i18next's HTML escaping is turned off here. */

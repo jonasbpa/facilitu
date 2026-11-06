@@ -19,7 +19,7 @@ export function createRedisConnection(
   maxRetriesPerRequest: number | null = 1,
 ): Redis {
   const client = new Redis(url, {
-    connectionName: `facilitoo-api-${name}`,
+    connectionName: `facilitu-api-${name}`,
     maxRetriesPerRequest,
     // Without a queue, health checks fail at once while Redis is down instead of waiting.
     enableOfflineQueue: maxRetriesPerRequest === null,

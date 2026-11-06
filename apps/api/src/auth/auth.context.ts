@@ -1,4 +1,4 @@
-import type { Role } from '@facilitoo/contracts';
+import type { Role } from '@facilitu/contracts';
 import { createParamDecorator, type ExecutionContext, SetMetadata } from '@nestjs/common';
 
 import { ApiException } from '../errors/api.exception.js';
@@ -26,8 +26,8 @@ export interface ApiRequest {
   auth?: AuthContext;
 }
 
-export const IS_PUBLIC = 'facilitoo:isPublic';
-export const MIN_ROLE = 'facilitoo:minRole';
+export const IS_PUBLIC = 'facilitu:isPublic';
+export const MIN_ROLE = 'facilitu:minRole';
 
 /** The route answers without a session (login, health, webhooks, invite previews). */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
@@ -59,6 +59,6 @@ export const Client = createParamDecorator((_: unknown, context: ExecutionContex
   return {
     ip: request.ip ?? 'unknown',
     userAgent: typeof userAgent === 'string' ? userAgent.slice(0, 200) : null,
-    native: request.headers['x-facilitoo-client'] === 'native',
+    native: request.headers['x-facilitu-client'] === 'native',
   };
 });

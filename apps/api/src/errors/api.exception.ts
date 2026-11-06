@@ -4,7 +4,7 @@ import {
   errorStatus,
   type ServerErrorCode,
   type ValidationIssue,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import { HttpException } from '@nestjs/common';
 
 /**

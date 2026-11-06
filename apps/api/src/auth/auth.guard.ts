@@ -1,4 +1,4 @@
-import { hasRole, type Role } from '@facilitoo/contracts';
+import { hasRole, type Role } from '@facilitu/contracts';
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 

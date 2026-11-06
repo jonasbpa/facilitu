@@ -5,7 +5,7 @@
 
 ## Context
 
-An Oracle Cloud Always Free ARM VM (Ampere A1) in the Vinhedo region, on a pay-as-you-go account, is already available. The domain is `facilitoo.jonasbpa.dev`, managed on Cloudflare. Pluggy webhooks need a public HTTPS endpoint, and the app uses WebSockets.
+An Oracle Cloud Always Free ARM VM (Ampere A1) in the Vinhedo region, on a pay-as-you-go account, is already available. The domain is `facilitu.jonasbpa.dev`, managed on Cloudflare. Pluggy webhooks need a public HTTPS endpoint, and the app uses WebSockets.
 
 Two ingress options were considered:
 
@@ -20,7 +20,7 @@ Two ingress options were considered:
 - **Ingress: Cloudflare proxied DNS** (orange cloud) with SSL/TLS mode **Full (strict)**. Caddy terminates TLS with a **Cloudflare Origin CA certificate** mounted from a gitignored path; no ACME.
 - **Port 443 is open only to Cloudflare's IP ranges**, in the OCI security list and in the host firewall (Docker's `DOCKER-USER` chain). Port 80 is not published. Caddy trusts `CF-Connecting-IP` only from Cloudflare's ranges.
 - Optional hardening: Cloudflare Authenticated Origin Pulls (mTLS), prepared in the Caddyfile.
-- **One hostname with path routing** (`/`, `/api`, `/socket.io`, `/api/webhooks/pluggy`): everything is same-origin (no CORS, simple cookies), and Cloudflare Universal SSL does not cover a second subdomain level such as `api.facilitoo.jonasbpa.dev`.
+- **One hostname with path routing** (`/`, `/api`, `/socket.io`, `/api/webhooks/pluggy`): everything is same-origin (no CORS, simple cookies), and Cloudflare Universal SSL does not cover a second subdomain level such as `api.facilitu.jonasbpa.dev`.
 - Backups are deferred by decision.
 
 ## Consequences

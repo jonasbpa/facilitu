@@ -1,4 +1,4 @@
-import { type SyncTriggerName } from '@facilitoo/contracts';
+import { type SyncTriggerName } from '@facilitu/contracts';
 import {
   applyTransferMatching,
   centsToDb,
@@ -7,8 +7,8 @@ import {
   type PrismaClient,
   type Tx,
   withTenant,
-} from '@facilitoo/db';
-import { addDays, type DateOnly, fromDateOnly, todayIn, toDateOnly } from '@facilitoo/domain';
+} from '@facilitu/db';
+import { addDays, type DateOnly, fromDateOnly, todayIn, toDateOnly } from '@facilitu/domain';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { WORKER_CONFIG } from '../config/config.module.js';

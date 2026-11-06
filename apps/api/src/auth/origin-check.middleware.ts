@@ -1,4 +1,4 @@
-import { errorStatus } from '@facilitoo/contracts';
+import { errorStatus } from '@facilitu/contracts';
 
 interface OriginRequest {
   method: string;

@@ -1,25 +1,25 @@
 # Local development services. Start with `docker compose up -d`, stop with `docker compose down`.
 # Ports bind to 127.0.0.1 only; credentials are local throwaway values that match the
 # .env.example files of apps/api and apps/worker. Production uses deploy/compose.yml.
-# If 5432 or 6379 are taken, set FACILITOO_POSTGRES_PORT / FACILITOO_REDIS_PORT (for example in
+# If 5432 or 6379 are taken, set FACILITU_POSTGRES_PORT / FACILITU_REDIS_PORT (for example in
 # a gitignored .env next to this file) and update DATABASE_URL / REDIS_URL to match.
 # Mailpit catches every email the api sends in development: inbox at http://localhost:8025.
-name: facilitoo-dev
+name: facilitu-dev
 
 services:
   postgres:
     image: postgres:18-alpine
     environment:
-      POSTGRES_USER: facilitoo
-      POSTGRES_PASSWORD: facilitoo
-      POSTGRES_DB: facilitoo
+      POSTGRES_USER: facilitu
+      POSTGRES_PASSWORD: facilitu
+      POSTGRES_DB: facilitu
     ports:
-      - '127.0.0.1:${FACILITOO_POSTGRES_PORT:-5432}:5432'
+      - '127.0.0.1:${FACILITU_POSTGRES_PORT:-5432}:5432'
     volumes:
       # PostgreSQL 18+ images keep data under /var/lib/postgresql/<major>/docker.
       - postgres-data:/var/lib/postgresql
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U facilitoo -d facilitoo']
+      test: ['CMD-SHELL', 'pg_isready -U facilitu -d facilitu']
       interval: 5s
       timeout: 3s
       retries: 10
@@ -30,7 +30,7 @@ services:
     # BullMQ needs noeviction so queued jobs are never dropped under memory pressure.
     command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
     ports:
-      - '127.0.0.1:${FACILITOO_REDIS_PORT:-6379}:6379'
+      - '127.0.0.1:${FACILITU_REDIS_PORT:-6379}:6379'
     volumes:
       - redis-data:/data
     healthcheck:
@@ -45,7 +45,7 @@ services:
     environment:
       MP_MAX_MESSAGES: 500
     ports:
-      - '127.0.0.1:${FACILITOO_MAILPIT_PORT:-8025}:8025'
+      - '127.0.0.1:${FACILITU_MAILPIT_PORT:-8025}:8025'
     restart: unless-stopped
 
 volumes:

@@ -1,6 +1,6 @@
 @import 'tailwindcss';
-@import '@facilitoo/tokens/tokens.css';
-@import '@facilitoo/tokens/theme.css';
+@import '@facilitu/tokens/tokens.css';
+@import '@facilitu/tokens/theme.css';
 
 @theme inline {
   /* Self-hosted Fontsource faces first; the token stacks stay as the fallback. */

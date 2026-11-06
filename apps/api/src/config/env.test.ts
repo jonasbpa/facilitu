@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { enabledLogLevels, parseEnv } from './env.js';
 
 const valid = {
-  DATABASE_URL: 'postgresql://user:secret@localhost:5432/facilitoo',
+  DATABASE_URL: 'postgresql://user:secret@localhost:5432/facilitu',
   REDIS_URL: 'redis://localhost:6379',
   APP_ORIGIN: 'http://localhost:5173/',
   AUTH_SECRET: 'a'.repeat(32),
@@ -25,7 +25,7 @@ describe('parseEnv', () => {
       SIGNUP_MODE: 'invite',
       MAIL_TRANSPORT: 'log',
       MAILPIT_URL: 'http://127.0.0.1:8025',
-      MAIL_FROM: 'nao-responda@facilitoo.jonasbpa.dev',
+      MAIL_FROM: 'nao-responda@facilitu.jonasbpa.dev',
     });
   });
 

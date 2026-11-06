@@ -1,4 +1,4 @@
-import { SYNC_QUEUE } from '@facilitoo/contracts';
+import { SYNC_QUEUE } from '@facilitu/contracts';
 import { BullModule } from '@nestjs/bullmq';
 import { type DynamicModule, Module } from '@nestjs/common';
 import { Redis } from 'ioredis';
@@ -26,7 +26,7 @@ export class WorkerModule {
         BullModule.forRoot({
           connection: {
             url: env.REDIS_URL,
-            connectionName: 'facilitoo-worker',
+            connectionName: 'facilitu-worker',
             // BullMQ requires blocking connections to retry forever.
             maxRetriesPerRequest: null,
           },
@@ -50,7 +50,7 @@ export class WorkerModule {
               clientSecret: config.PLUGGY_CLIENT_SECRET,
               baseUrl: config.PLUGGY_API_URL,
               redis: new Redis(config.REDIS_URL, {
-                connectionName: 'facilitoo-worker-pluggy',
+                connectionName: 'facilitu-worker-pluggy',
                 maxRetriesPerRequest: 1,
               }),
             }),

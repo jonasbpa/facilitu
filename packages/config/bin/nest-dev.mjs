@@ -3,7 +3,7 @@
 // Nest needs, unlike esbuild-style transpilers), then run dist/main.js under `node --watch`,
 // which restarts whenever tsc rewrites the output. Loads .env when present.
 //
-// Usage, from an app folder: facilitoo-nest-dev
+// Usage, from an app folder: facilitu-nest-dev
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';

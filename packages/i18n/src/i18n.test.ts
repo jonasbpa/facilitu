@@ -1,5 +1,5 @@
-import { errorCodes, validationIssueCodes } from '@facilitoo/contracts';
-import { systemCategoryKeys } from '@facilitoo/domain';
+import { errorCodes, validationIssueCodes } from '@facilitu/contracts';
+import { systemCategoryKeys } from '@facilitu/domain';
 import { describe, expect, it } from 'vitest';
 
 import { createI18n, errorKey, resources, validationKey } from './index.js';
@@ -10,7 +10,7 @@ describe('createI18n', () => {
     expect(i18n.isInitialized).toBe(true);
     expect(i18n.language).toBe('pt-BR');
     expect(i18n.t('apiStatus.unavailable')).toBe('Indisponível');
-    expect(i18n.t('app.name')).toBe('Facilitoo');
+    expect(i18n.t('app.name')).toBe('Facilitu');
   });
 
   it('creates independent instances', () => {
@@ -42,7 +42,7 @@ describe('errors catalog', () => {
   const errors: Record<string, unknown> = resources['pt-BR'].errors;
   const validation = resources['pt-BR'].errors.validation as Record<string, unknown>;
 
-  it('has a message for every error code in @facilitoo/contracts', () => {
+  it('has a message for every error code in @facilitu/contracts', () => {
     for (const code of errorCodes) {
       expect(errors[code], code).toEqual(expect.any(String));
     }
@@ -54,7 +54,7 @@ describe('errors catalog', () => {
     }
   });
 
-  it('names every system category of @facilitoo/domain', () => {
+  it('names every system category of @facilitu/domain', () => {
     const categories: Record<string, unknown> = resources['pt-BR'].categories;
     for (const key of systemCategoryKeys) {
       expect(categories[key], key).toEqual(expect.any(String));

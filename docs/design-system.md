@@ -1,6 +1,6 @@
 # Design system
 
-Facilitoo is a household finance planner for Brazilian families: bank and card aggregation, credit card bills, budgets, goals and forecasts, shared inside a household. The interface is in Brazilian Portuguese. The brand is calm, precise and on your side: it shows where the money went without judging it.
+Facilitu is a household finance planner for Brazilian families: bank and card aggregation, credit card bills, budgets, goals and forecasts, shared inside a household. The interface is in Brazilian Portuguese. The brand is calm, precise and on your side: it shows where the money went without judging it.
 
 ## Content fundamentals
 
@@ -19,7 +19,7 @@ Facilitoo is a household finance planner for Brazilian families: bank and card a
 ### Color
 
 - Put pages on `surface`, cards on `surface-raised` with a 1px `line` border, table headers and bar tracks on `surface-sunken`.
-- `brand` is Facilitoo green. Spend it on the primary action (one per view), the selected navigation item, links and a budget bar under 80%. Text on a brand fill is `on-brand`.
+- `brand` is Facilitu green. Spend it on the primary action (one per view), the selected navigation item, links and a budget bar under 80%. Text on a brand fill is `on-brand`.
 - Money colors carry meaning. Incoming amounts are `positive` with "+". Expenses stay `ink` with "−": spending is normal, so it is never red.
 - `warning` means attention soon: budget at 80% or more, a bill that closes in 3 days, Open Finance consent about to expire. `danger` means act now: over budget, overdue bill, sync error, destructive action. Always pair them with words; color never carries a state alone.
 - `mint` is decoration only: chart highlights, illustration, the cover. Never use it for text or for a state.
@@ -54,7 +54,7 @@ Facilitoo is a household finance planner for Brazilian families: bank and card a
 
 ## Logo
 
-There is no logo yet. Until one is designed, set "Facilitoo" in Bricolage Grotesque 700 in `brand` as the wordmark.
+There is no logo yet. Until one is designed, set "Facilitu" in Bricolage Grotesque 700 in `brand` as the wordmark.
 
 ## Color tokens
 
@@ -67,7 +67,7 @@ There is no logo yet. Until one is designed, set "Facilitoo" in Bricolage Grotes
 | `line-strong` | `#7a8c81` | `#5d7467` | Borders of inputs, selects and secondary buttons: 3:1 or more on surface and surface-raised. |
 | `ink` | `#13221b` | `#e6eee8` | Primary text and expense amounts, on surface, surface-raised and surface-sunken. |
 | `ink-muted` | `#536359` | `#9db0a5` | Secondary text: dates, account names, captions. On surface, surface-raised and surface-sunken. |
-| `brand` | `#0b6b4f` | `#3dbb8c` | Facilitoo green. Primary button fill, selected navigation, links, the budget bar while under 80%. As text on surface, surface-raised and brand-soft. |
+| `brand` | `#0b6b4f` | `#3dbb8c` | Facilitu green. Primary button fill, selected navigation, links, the budget bar while under 80%. As text on surface, surface-raised and brand-soft. |
 | `brand-hover` | `#085a42` | `#62cca2` | Hover and pressed state of brand fills. |
 | `brand-soft` | `#dcefe5` | `#12342a` | Tinted ground behind brand text: selected rows, the open-bill pill, onboarding highlights. |
 | `on-brand` | `#ffffff` | `#04140e` | Text and icons on a brand or brand-hover fill (the primary button label). |
@@ -136,7 +136,7 @@ Fallback stacks: display `"Bricolage Grotesque", "IBM Plex Sans", system-ui, san
 To be built in the web app first, then ported to the Expo app with the same structure, tokens and copy rules. Amounts are always passed as integer cents.
 
 - **Button**: A button triggers one action and is labelled with a pt-BR verb that says what happens.
-- **Amount**: Amount renders a BRL value from integer cents with the sign, color and figures Facilitoo uses everywhere.
+- **Amount**: Amount renders a BRL value from integer cents with the sign, color and figures Facilitu uses everywhere.
 - **StatusPill**: StatusPill names a state in one or two words on a tinted ground.
 - **CategoryChip**: CategoryChip shows a transaction's category as a colored dot followed by its name.
 - **BudgetBar**: BudgetBar shows how much of a monthly category budget is spent and what is left.

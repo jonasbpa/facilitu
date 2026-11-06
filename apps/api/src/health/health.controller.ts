@@ -1,4 +1,4 @@
-import type { HealthResponse, ReadinessResponse } from '@facilitoo/contracts';
+import type { HealthResponse, ReadinessResponse } from '@facilitu/contracts';
 import { Controller, Get, Header, HttpStatus, Res } from '@nestjs/common';
 
 import { Public } from '../auth/auth.context.js';

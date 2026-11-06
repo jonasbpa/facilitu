@@ -1,5 +1,5 @@
 {
-  "extends": "@facilitoo/config/tsconfig/node.json",
+  "extends": "@facilitu/config/tsconfig/node.json",
   "compilerOptions": {
     "noEmit": true
   },

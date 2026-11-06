@@ -1,10 +1,10 @@
-# Facilitoo — product and technical plan
+# Facilitu — product and technical plan
 
 Status: Phases 1–4 done · last updated 2026-11-05
 
 ## 1. Product
 
-Facilitoo is a household finance planner for Brazilian families.
+Facilitu is a household finance planner for Brazilian families.
 
 - **Phase 1, personal:** one household (two adults), using MeuPluggy to read the real accounts of each person.
 - **Phase 2, SaaS:** the same product sold to other households, using Pluggy Connect under a commercial contract.
@@ -170,7 +170,7 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 
 - **Prisma moved to `packages/db`**, shared by the api and the worker; the migrate image runs from there.
 - **Auth (ADR 0006):** Argon2id and HS256 access tokens from `node:crypto` (no new dependencies); access token in an httpOnly cookie (or `Authorization: Bearer` for native apps), refresh token rotated on every use with reuse detection and a 30 s grace for racing tabs; Redis rate limits on login, sign-up and email endpoints; mutations with a foreign `Origin` refused. Sign-up is invite-only except for the first user (`SIGNUP_MODE`). Emails render from the `emails` catalog and go to Mailpit locally, log-only in production.
-- **Tenancy (ADR 0004):** every finance table has a `tenant_isolation` policy. Tenant transactions `SET LOCAL ROLE facilitoo_app` (not a superuser, so the policies bind even though the app logs in as the owner) and set `app.workspace_id` / `app.user_id`. Private accounts, and through them their transactions, are filtered by the database itself, totals included. System jobs run without a user.
+- **Tenancy (ADR 0004):** every finance table has a `tenant_isolation` policy. Tenant transactions `SET LOCAL ROLE facilitu_app` (not a superuser, so the policies bind even though the app logs in as the owner) and set `app.workspace_id` / `app.user_id`. Private accounts, and through them their transactions, are filtered by the database itself, totals included. System jobs run without a user.
 - **Sync (Phase 3):** `FinancialDataProvider` and a fetch-based `PluggyProvider` (API key cached in Redis, `/v2/transactions` cursor paging). The first sync reads 365 days once; later syncs read the days since the last one plus a 7-day overlap. Webhooks are authenticated, stored once per `eventId` and only queue a BullMQ job; a daily reconcile catches missed ones. The worker pushes `sync:progress` and `transactions:changed` through Redis pub/sub to the api's socket rooms. Connections are registered by MeuPluggy item id (GET /v2/items is not available for MeuPluggy).
 - **Transactions (Phase 4):** system category tree seeded per workspace with a Pluggy category map; enrichment order rules, then merchant memory, then provider category; transfer matching between the household's own accounts (card bill payments included); filters, cursor pages and totals that skip transfers and ignored rows; bulk edits, splits, manual entries, OFX/CSV import (UTF-8 or Windows-1252, idempotent) and a pt-BR CSV export.
 - **Web:** auth pages, app shell with household switcher and "Ocultar valores", live sync status, accounts, transactions, categories and rules, imports and settings.
@@ -178,14 +178,14 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 
 ## 9. Infrastructure
 
-- **Host:** Oracle Cloud Always Free ARM VM (Ampere A1), Vinhedo region, pay-as-you-go account. The VM is shared with another of the owner's apps (Ubuntu 22.04, host nginx 1.18). Facilitoo runs with Docker Compose in `/srv/facilitoo`: web (static build on nginx), api, worker, PostgreSQL, Redis. Runbook: [deploy/README.md](../deploy/README.md).
-- **Domain:** `facilitoo.jonasbpa.dev`, DNS and TLS on Cloudflare.
-- **Routing:** one hostname, path-based: `/` web app, `/api` REST, `/socket.io` realtime, `/api/webhooks/pluggy` webhooks. Same origin means no CORS and simple cookies. Cloudflare Universal SSL covers only one subdomain level under `jonasbpa.dev`, so a host like `api.facilitoo.jonasbpa.dev` would need an extra certificate.
-- **Ingress:** Cloudflare proxied DNS, SSL/TLS mode Full (strict), with a Cloudflare Origin CA certificate (`/etc/ssl/facilitoo/origin.{pem,key}`) on the host nginx, which proxies to the web container (`127.0.0.1:8180`) and the API (`127.0.0.1:3100`). The host already limits 443 to Cloudflare's IP ranges and restores the client IP from `CF-Connecting-IP`; Authenticated Origin Pulls stays off because the shared zone-level certificate adds nothing on top of that filter. The API trusts exactly one proxy hop. See [ADR 0012](adr/0012-shared-host-nginx-and-ci-deploy.md).
+- **Host:** Oracle Cloud Always Free ARM VM (Ampere A1), Vinhedo region, pay-as-you-go account. The VM is shared with another of the owner's apps (Ubuntu 22.04, host nginx 1.18). Facilitu runs with Docker Compose in `/srv/facilitu`: web (static build on nginx), api, worker, PostgreSQL, Redis. Runbook: [deploy/README.md](../deploy/README.md).
+- **Domain:** `facilitu.jonasbpa.dev`, DNS and TLS on Cloudflare.
+- **Routing:** one hostname, path-based: `/` web app, `/api` REST, `/socket.io` realtime, `/api/webhooks/pluggy` webhooks. Same origin means no CORS and simple cookies. Cloudflare Universal SSL covers only one subdomain level under `jonasbpa.dev`, so a host like `api.facilitu.jonasbpa.dev` would need an extra certificate.
+- **Ingress:** Cloudflare proxied DNS, SSL/TLS mode Full (strict), with a Cloudflare Origin CA certificate (`/etc/ssl/facilitu/origin.{pem,key}`) on the host nginx, which proxies to the web container (`127.0.0.1:8180`) and the API (`127.0.0.1:3100`). The host already limits 443 to Cloudflare's IP ranges and restores the client IP from `CF-Connecting-IP`; Authenticated Origin Pulls stays off because the shared zone-level certificate adds nothing on top of that filter. The API trusts exactly one proxy hop. See [ADR 0012](adr/0012-shared-host-nginx-and-ci-deploy.md).
 - **WebSockets:** proxied by Cloudflare. socket.io's default 25 s ping keeps connections under Cloudflare's 100 s idle timeout.
 - **Webhook security behind Cloudflare:** secret header and `clientId` check in the API; Pluggy's source IP comes in `CF-Connecting-IP`, or is enforced by a Cloudflare WAF rule on the webhook path.
 - **Images and deploys:** on push to `main`, GitHub Actions runs CI, builds the four images for `linux/arm64` on an arm64 runner, loads them on the VM over SSH (no registry) and runs `deploy.sh <sha>`; `:previous` is kept for rollback.
-- **Secrets:** one `/srv/facilitoo/.env` on the VM (mode 600), never committed; `deploy/env.production.example` documents the keys. Deploy credentials are GitHub Actions secrets.
+- **Secrets:** one `/srv/facilitu/.env` on the VM (mode 600), never committed; `deploy/env.production.example` documents the keys. Deploy credentials are GitHub Actions secrets.
 - **Mobile builds:** EAS Build and Submit, not on the VM.
 - **Backups: deferred by decision.** Risk accepted for the personal phase: losing the VM loses manual data (categories, rules, notes, goals, manual accounts) and anything older than the 12 months Pluggy can return again. Revisit before anyone outside the household uses the product.
 
@@ -199,7 +199,7 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 
 ## 11. Design system
 
-See [design-system.md](design-system.md). `packages/tokens` (`tokens.json`) is the source of truth for the tokens since Phase 1. Icons: Lucide. No logo yet: the wordmark is "Facilitoo" set in Bricolage Grotesque.
+See [design-system.md](design-system.md). `packages/tokens` (`tokens.json`) is the source of truth for the tokens since Phase 1. Icons: Lucide. No logo yet: the wordmark is "Facilitu" set in Bricolage Grotesque.
 
 ## 12. Security and privacy baseline
 

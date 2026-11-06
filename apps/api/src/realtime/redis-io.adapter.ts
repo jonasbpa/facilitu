@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 
-import { SOCKET_PATH } from '@facilitoo/contracts';
+import { SOCKET_PATH } from '@facilitu/contracts';
 import { type INestApplicationContext, Logger } from '@nestjs/common';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';

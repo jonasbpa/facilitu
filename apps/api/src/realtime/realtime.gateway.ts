@@ -7,7 +7,7 @@ import {
   type SocketData,
   socketEvents,
   workspaceRoom,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import { Logger } from '@nestjs/common';
 import {
   MessageBody,

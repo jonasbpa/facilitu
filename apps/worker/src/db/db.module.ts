@@ -1,4 +1,4 @@
-import { createDbClient, type PrismaClient } from '@facilitoo/db';
+import { createDbClient, type PrismaClient } from '@facilitu/db';
 import { Global, Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
 
 import { WORKER_CONFIG } from '../config/config.module.js';

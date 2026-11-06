@@ -54,7 +54,7 @@ export const envSchema = z.object({
   /** `mailpit` delivers to the local Mailpit inbox; `log` only logs that an email was due. */
   MAIL_TRANSPORT: z.enum(['log', 'mailpit']).default('log'),
   MAILPIT_URL: z.url().default('http://127.0.0.1:8025'),
-  MAIL_FROM: z.email().default('nao-responda@facilitoo.jonasbpa.dev'),
+  MAIL_FROM: z.email().default('nao-responda@facilitu.jonasbpa.dev'),
   /**
    * Value of the custom header Pluggy sends on webhooks (set when registering POST /webhooks).
    * Without it the webhook endpoint answers 404 and connections sync only daily.

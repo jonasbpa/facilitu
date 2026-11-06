@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 #
-# One multi-stage Dockerfile for every Facilitoo image. Build targets:
+# One multi-stage Dockerfile for every Facilitu image. Build targets:
 #   api      NestJS API (node dist/main.js)
 #   worker   NestJS BullMQ worker
 #   migrate  `prisma migrate deploy`, run by compose before the api starts
@@ -30,20 +30,20 @@ RUN corepack enable pnpm && pnpm --version
 FROM base AS deps
 # Download every package from the lockfile into the store once; source changes keep this layer.
 COPY pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN --mount=type=cache,id=facilitoo-pnpm-store,target=/pnpm/store \
+RUN --mount=type=cache,id=facilitu-pnpm-store,target=/pnpm/store \
     pnpm fetch --frozen-lockfile
 
 # ---------------------------------------------------------------------------------------------
 FROM deps AS build
 COPY . .
-RUN --mount=type=cache,id=facilitoo-pnpm-store,target=/pnpm/store \
+RUN --mount=type=cache,id=facilitu-pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile --offline
 # Generates the Prisma client and design tokens, then builds the three apps and their packages.
-RUN pnpm turbo run build --filter=@facilitoo/api --filter=@facilitoo/worker --filter=@facilitoo/web
+RUN pnpm turbo run build --filter=@facilitu/api --filter=@facilitu/worker --filter=@facilitu/web
 # Self-contained folders with production dependencies only (workspace packages copied in).
-RUN --mount=type=cache,id=facilitoo-pnpm-store,target=/pnpm/store \
-    pnpm --filter=@facilitoo/api deploy --prod --legacy /out/api \
- && pnpm --filter=@facilitoo/worker deploy --prod --legacy /out/worker
+RUN --mount=type=cache,id=facilitu-pnpm-store,target=/pnpm/store \
+    pnpm --filter=@facilitu/api deploy --prod --legacy /out/api \
+ && pnpm --filter=@facilitu/worker deploy --prod --legacy /out/worker
 # Only PostgreSQL is used: drop the other databases' query compilers and the source maps from the
 # Prisma runtime (about half of the api's and the worker's node_modules).
 RUN find /out/api/node_modules/.pnpm /out/worker/node_modules/.pnpm -path '*/@prisma/client/runtime/*' -type f \

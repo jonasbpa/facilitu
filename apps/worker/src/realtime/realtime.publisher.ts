@@ -2,7 +2,7 @@ import {
   REALTIME_CHANNEL,
   type RealtimeEnvelope,
   type ServerToClientEvents,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { Redis } from 'ioredis';
 
@@ -20,7 +20,7 @@ export class RealtimePublisher implements OnApplicationShutdown {
 
   constructor(@Inject(WORKER_CONFIG) config: Env) {
     this.redis = new Redis(config.REDIS_URL, {
-      connectionName: 'facilitoo-worker-realtime',
+      connectionName: 'facilitu-worker-realtime',
       maxRetriesPerRequest: 1,
       lazyConnect: true,
     });

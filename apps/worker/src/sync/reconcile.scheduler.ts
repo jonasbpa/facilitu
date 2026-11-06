@@ -1,4 +1,4 @@
-import { SYNC_QUEUE, syncJobs } from '@facilitoo/contracts';
+import { SYNC_QUEUE, syncJobs } from '@facilitu/contracts';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { Queue } from 'bullmq';

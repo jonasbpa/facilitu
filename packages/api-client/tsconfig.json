@@ -1,5 +1,5 @@
 {
-  "extends": "@facilitoo/config/tsconfig/library.json",
+  "extends": "@facilitu/config/tsconfig/library.json",
   "compilerOptions": {
     // fetch, Request and Response types only: the client must also run on React Native.
     "lib": ["ES2023", "DOM"],

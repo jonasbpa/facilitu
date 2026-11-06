@@ -1,5 +1,5 @@
 {
-  "name": "@facilitoo/contracts",
+  "name": "@facilitu/contracts",
   "version": "0.0.0",
   "private": true,
   "description": "zod schemas and types for REST payloads, errors and socket events.",
@@ -25,7 +25,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@facilitoo/config": "workspace:*",
+    "@facilitu/config": "workspace:*",
     "eslint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

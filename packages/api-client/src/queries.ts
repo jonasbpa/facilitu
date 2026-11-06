@@ -1,4 +1,4 @@
-import type { TransactionQuery } from '@facilitoo/contracts';
+import type { TransactionQuery } from '@facilitu/contracts';
 import { infiniteQueryOptions, queryOptions, useQuery } from '@tanstack/react-query';
 
 import type { ApiClient } from './client.js';

@@ -1,4 +1,4 @@
-import { API_PREFIX } from '@facilitoo/contracts';
+import { API_PREFIX } from '@facilitu/contracts';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 
 import type { Env } from './config/env.js';

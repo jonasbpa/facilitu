@@ -10,7 +10,7 @@ async function bootstrap(): Promise<void> {
   const env = parseEnv(process.env);
   const app = await NestFactory.createApplicationContext(WorkerModule.forRoot(env), {
     logger: new ConsoleLogger({
-      prefix: 'facilitoo-worker',
+      prefix: 'facilitu-worker',
       json: env.LOG_FORMAT === 'json',
       colors: env.LOG_FORMAT === 'pretty',
       logLevels: enabledLogLevels(env.LOG_LEVEL),
@@ -22,7 +22,7 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((error: unknown) => {
-  new ConsoleLogger({ json: true, prefix: 'facilitoo-worker' }).fatal(
+  new ConsoleLogger({ json: true, prefix: 'facilitu-worker' }).fatal(
     error instanceof Error ? error.message : String(error),
     'Bootstrap',
   );

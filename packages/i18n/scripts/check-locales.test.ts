@@ -11,13 +11,13 @@ describe('flattenKeys', () => {
 });
 
 describe('compareCatalogs', () => {
-  const reference = { common: { app: { name: 'Facilitoo', tagline: 'x' } }, errors: { A: 'a' } };
+  const reference = { common: { app: { name: 'Facilitu', tagline: 'x' } }, errors: { A: 'a' } };
 
   it('passes when every locale has the same keys', () => {
     expect(
       compareCatalogs({
         'pt-BR': reference,
-        en: { common: { app: { name: 'Facilitoo', tagline: 'y' } }, errors: { A: 'b' } },
+        en: { common: { app: { name: 'Facilitu', tagline: 'y' } }, errors: { A: 'b' } },
       }),
     ).toEqual([]);
   });
@@ -26,7 +26,7 @@ describe('compareCatalogs', () => {
     expect(
       compareCatalogs({
         'pt-BR': reference,
-        en: { common: { app: { name: 'Facilitoo', extra: 'y' } }, other: {} },
+        en: { common: { app: { name: 'Facilitu', extra: 'y' } }, other: {} },
       }),
     ).toEqual([
       'en/common.json is missing "app.tagline"',

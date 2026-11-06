@@ -22,7 +22,7 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((error: unknown) => {
-  new ConsoleLogger({ json: true, prefix: 'facilitoo-api' }).fatal(
+  new ConsoleLogger({ json: true, prefix: 'facilitu-api' }).fatal(
     error instanceof Error ? error.message : String(error),
     'Bootstrap',
   );

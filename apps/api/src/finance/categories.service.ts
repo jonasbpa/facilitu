@@ -3,9 +3,9 @@ import type {
   CategoryKind,
   CategoryRule,
   CreateCategoryRuleRequest,
-} from '@facilitoo/contracts';
-import { ensureSystemCategories, type Tx } from '@facilitoo/db';
-import { foldText, ruleMatches } from '@facilitoo/domain';
+} from '@facilitu/contracts';
+import { ensureSystemCategories, type Tx } from '@facilitu/db';
+import { foldText, ruleMatches } from '@facilitu/domain';
 import { Injectable } from '@nestjs/common';
 
 import type { AuthContext } from '../auth/auth.context.js';

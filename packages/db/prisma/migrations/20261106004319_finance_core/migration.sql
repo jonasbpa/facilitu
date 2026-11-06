@@ -313,7 +313,7 @@ ALTER TABLE "SyncRun" ADD CONSTRAINT "SyncRun_workspaceId_fkey" FOREIGN KEY ("wo
 ALTER TABLE "SyncRun" ADD CONSTRAINT "SyncRun_connectionId_fkey" FOREIGN KEY ("connectionId") REFERENCES "Connection"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- Row-level security (ADR 0004) ----------------------------------------------------------------
--- Tenant transactions run as facilitoo_app with app.workspace_id and app.user_id set
+-- Tenant transactions run as facilitu_app with app.workspace_id and app.user_id set
 -- (packages/db/src/tenant.ts). Rows outside the workspace are invisible and cannot be written.
 -- app_user_id() is NULL for system jobs (sync, reconcile), which see every account.
 
@@ -369,5 +369,5 @@ CREATE POLICY tenant_isolation ON "SyncRun"
   USING ("workspaceId" = app_workspace_id())
   WITH CHECK ("workspaceId" = app_workspace_id());
 
--- WebhookEvent is a system table: only the login role (never facilitoo_app) touches it.
-REVOKE ALL ON "WebhookEvent" FROM facilitoo_app;
+-- WebhookEvent is a system table: only the login role (never facilitu_app) touches it.
+REVOKE ALL ON "WebhookEvent" FROM facilitu_app;

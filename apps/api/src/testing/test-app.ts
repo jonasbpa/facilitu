@@ -1,6 +1,6 @@
 import type { AddressInfo } from 'node:net';
 
-import { truncateAll } from '@facilitoo/db/testing';
+import { truncateAll } from '@facilitu/db/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 

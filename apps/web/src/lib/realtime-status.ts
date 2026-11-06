@@ -1,4 +1,4 @@
-import type { SyncProgress } from '@facilitoo/contracts';
+import type { SyncProgress } from '@facilitu/contracts';
 import { createContext, use } from 'react';
 
 /** Live sync state per connection id, as the socket reported it. */

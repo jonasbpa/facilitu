@@ -7,8 +7,8 @@ import type {
   SessionInfo,
   SignupRequest,
   WorkspaceSummary,
-} from '@facilitoo/contracts';
-import { type EmailTokenPurpose, Prisma } from '@facilitoo/db';
+} from '@facilitu/contracts';
+import { type EmailTokenPurpose, Prisma } from '@facilitu/db';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { APP_CONFIG } from '../config/config.module.js';

@@ -50,12 +50,12 @@ import {
   workspaceDetailSchema,
   type WorkspaceSummary,
   workspaceSummarySchema,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import { z } from 'zod';
 
 /**
  * Error thrown for every failed call. It carries a code and params from the contracts; the UI
- * translates them through `@facilitoo/i18n` and never shows raw server text.
+ * translates them through `@facilitu/i18n` and never shows raw server text.
  */
 export class ApiError extends Error {
   readonly code: ErrorCode;

@@ -1,12 +1,12 @@
-# Production stack in /srv/facilitoo on the shared arm64 host, rolled out by
+# Production stack in /srv/facilitu on the shared arm64 host, rolled out by
 # .github/workflows/deploy.yml through deploy.sh. Images arrive by `docker load` (no registry) as
-# facilitoo-<service>:<sha> and run as :current. Settings and secrets come from /srv/facilitoo/.env
+# facilitu-<service>:<sha> and run as :current. Settings and secrets come from /srv/facilitu/.env
 # (template: deploy/env.production.example), used here for interpolation only.
 #
-# The host nginx (deploy/host/nginx/facilitoo.conf) is the only way in: the api and web ports bind
+# The host nginx (deploy/host/nginx/facilitu.conf) is the only way in: the api and web ports bind
 # to loopback, because Docker-published ports bypass the host firewall. PostgreSQL and Redis are
 # not published and sit on an internal network.
-name: facilitoo
+name: facilitu
 
 x-service: &service
   init: true
@@ -56,7 +56,7 @@ services:
   # Runs `prisma migrate deploy` before every rollout; a failed migration stops the deploy.
   migrate:
     <<: *service
-    image: facilitoo-migrate:current
+    image: facilitu-migrate:current
     restart: 'no'
     environment:
       DATABASE_URL: *database-url
@@ -67,7 +67,7 @@ services:
 
   api:
     <<: *service
-    image: facilitoo-api:current
+    image: facilitu-api:current
     environment:
       NODE_ENV: production
       PORT: '3000'
@@ -100,7 +100,7 @@ services:
 
   worker:
     <<: *service
-    image: facilitoo-worker:current
+    image: facilitu-worker:current
     environment:
       NODE_ENV: production
       REDIS_URL: redis://redis:6379
@@ -122,7 +122,7 @@ services:
 
   web:
     <<: *service
-    image: facilitoo-web:current
+    image: facilitu-web:current
     ports:
       - '127.0.0.1:${WEB_PORT:-8180}:8080'
     read_only: true

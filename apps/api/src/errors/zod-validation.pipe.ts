@@ -1,4 +1,4 @@
-import { toValidationIssues } from '@facilitoo/contracts';
+import { toValidationIssues } from '@facilitu/contracts';
 import { Injectable, type PipeTransform } from '@nestjs/common';
 import type { z } from 'zod';
 

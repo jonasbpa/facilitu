@@ -1,8 +1,8 @@
 {
-  "name": "@facilitoo/api-client",
+  "name": "@facilitu/api-client",
   "version": "0.0.0",
   "private": true,
-  "description": "Typed fetch client and TanStack Query factories for the Facilitoo API.",
+  "description": "Typed fetch client and TanStack Query factories for the Facilitu API.",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -22,11 +22,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@facilitoo/contracts": "workspace:*",
+    "@facilitu/contracts": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@facilitoo/config": "workspace:*",
+    "@facilitu/config": "workspace:*",
     "@tanstack/react-query": "catalog:",
     "eslint": "catalog:",
     "react": "catalog:",

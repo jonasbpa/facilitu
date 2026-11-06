@@ -5,7 +5,7 @@ import type { Prisma, PrismaClient } from './generated/prisma/client.js';
  * applies even when the connection itself logs in as the database owner (superusers and table
  * owners bypass RLS). Created by the first migration.
  */
-export const APP_ROLE = 'facilitoo_app';
+export const APP_ROLE = 'facilitu_app';
 
 export type Tx = Prisma.TransactionClient;
 
@@ -27,7 +27,7 @@ export interface TenantTransactionOptions {
 
 /**
  * Runs `run` in a transaction scoped to one workspace (ADR 0004): it switches to the
- * `facilitoo_app` role and sets `app.workspace_id` / `app.user_id` with transaction-local
+ * `facilitu_app` role and sets `app.workspace_id` / `app.user_id` with transaction-local
  * `set_config`, which is safe with connection pooling. RLS then rejects every row outside the
  * workspace and hides other members' private accounts and their transactions.
  *

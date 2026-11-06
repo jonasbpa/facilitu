@@ -1,4 +1,4 @@
-import type { Connection } from '@facilitoo/contracts';
+import type { Connection } from '@facilitu/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { connectionAttention, connectionTone } from './connections';

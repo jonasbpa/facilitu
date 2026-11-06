@@ -1,20 +1,20 @@
 {
   "greeting": "Olá, {{name}}.",
-  "signature": "Equipe Facilitoo",
+  "signature": "Equipe Facilitu",
   "verifyEmail": {
-    "subject": "Confirme seu e-mail no Facilitoo",
+    "subject": "Confirme seu e-mail no Facilitu",
     "body": "Para confirmar que este e-mail é seu, abra o link abaixo. Ele vale por 24 horas.",
-    "ignore": "Se você não criou uma conta no Facilitoo, ignore esta mensagem."
+    "ignore": "Se você não criou uma conta no Facilitu, ignore esta mensagem."
   },
   "resetPassword": {
-    "subject": "Redefinição de senha do Facilitoo",
+    "subject": "Redefinição de senha do Facilitu",
     "body": "Recebemos um pedido para redefinir sua senha. Abra o link abaixo para escolher uma nova. Ele vale por 1 hora.",
     "ignore": "Se não foi você, ignore esta mensagem. Sua senha continua a mesma."
   },
   "invite": {
-    "subject": "{{inviter}} convidou você para a casa {{workspace}} no Facilitoo",
+    "subject": "{{inviter}} convidou você para a casa {{workspace}} no Facilitu",
     "greeting": "Olá.",
-    "body": "{{inviter}} convidou você para organizar as finanças da casa {{workspace}} no Facilitoo. Abra o link abaixo para aceitar. Ele vale por 7 dias.",
+    "body": "{{inviter}} convidou você para organizar as finanças da casa {{workspace}} no Facilitu. Abra o link abaixo para aceitar. Ele vale por 7 dias.",
     "ignore": "Se você não esperava este convite, ignore esta mensagem."
   }
 }

@@ -34,7 +34,7 @@ export function syncJobId(connectionId: string): string {
 }
 
 /** Redis pub/sub channel: the worker publishes, every api instance emits to its sockets. */
-export const REALTIME_CHANNEL = 'facilitoo:realtime';
+export const REALTIME_CHANNEL = 'facilitu:realtime';
 
 export interface RealtimeEnvelope<
   Event extends keyof ServerToClientEvents = keyof ServerToClientEvents,

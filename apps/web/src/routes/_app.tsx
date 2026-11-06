@@ -1,4 +1,4 @@
-import { isApiError, meQueryOptions, queryKeys } from '@facilitoo/api-client';
+import { isApiError, meQueryOptions, queryKeys } from '@facilitu/api-client';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, Outlet, redirect, useNavigate } from '@tanstack/react-router';
 import {

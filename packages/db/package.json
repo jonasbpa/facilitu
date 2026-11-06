@@ -1,5 +1,5 @@
 {
-  "name": "@facilitoo/db",
+  "name": "@facilitu/db",
   "version": "0.0.0",
   "private": true,
   "description": "Prisma schema, migrations and the tenant-scoped database client shared by the api and the worker.",
@@ -30,12 +30,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@facilitoo/domain": "workspace:*",
+    "@facilitu/domain": "workspace:*",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1"
   },
   "devDependencies": {
-    "@facilitoo/config": "workspace:*",
+    "@facilitu/config": "workspace:*",
     "@types/node": "catalog:",
     "eslint": "catalog:",
     "prisma": "^7.10.1",

@@ -1,6 +1,6 @@
 /**
  * The system category tree every household starts with. Clients translate `key` through the
- * `categories` catalog of @facilitoo/i18n; households can rename, hide or add categories.
+ * `categories` catalog of @facilitu/i18n; households can rename, hide or add categories.
  */
 export type CategoryKind = 'EXPENSE' | 'INCOME' | 'TRANSFER';
 

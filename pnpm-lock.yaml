@@ -241,7 +241,7 @@ importers:
 
   .:
     devDependencies:
-      '@facilitoo/config':
+      '@facilitu/config':
         specifier: workspace:*
         version: link:packages/config
       prettier:
@@ -253,16 +253,16 @@ importers:
 
   apps/api:
     dependencies:
-      '@facilitoo/contracts':
+      '@facilitu/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@facilitoo/db':
+      '@facilitu/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@facilitoo/domain':
+      '@facilitu/domain':
         specifier: workspace:*
         version: link:../../packages/domain
-      '@facilitoo/i18n':
+      '@facilitu/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
       '@nestjs/common':
@@ -302,7 +302,7 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@facilitoo/config':
+      '@facilitu/config':
         specifier: workspace:*
         version: link:../../packages/config
       '@nestjs/testing':
@@ -332,19 +332,19 @@ importers:
 
   apps/web:
     dependencies:
-      '@facilitoo/api-client':
+      '@facilitu/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
-      '@facilitoo/contracts':
+      '@facilitu/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@facilitoo/domain':
+      '@facilitu/domain':
         specifier: workspace:*
         version: link:../../packages/domain
-      '@facilitoo/i18n':
+      '@facilitu/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
-      '@facilitoo/tokens':
+      '@facilitu/tokens':
         specifier: workspace:*
         version: link:../../packages/tokens
       '@fontsource-variable/bricolage-grotesque':
@@ -381,7 +381,7 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@facilitoo/config':
+      '@facilitu/config':
         specifier: workspace:*
         version: link:../../packages/config
       '@tailwindcss/vite':
@@ -429,13 +429,13 @@ importers:
 
   apps/worker:
     dependencies:
-      '@facilitoo/contracts':
+      '@facilitu/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@facilitoo/db':
+      '@facilitu/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@facilitoo/domain':
+      '@facilitu/domain':
         specifier: workspace:*
         version: link:../../packages/domain
       '@nestjs/bullmq':
@@ -463,7 +463,7 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@facilitoo/config':
+      '@facilitu/config':
         specifier: workspace:*
         version: link:../../packages/config
       '@nestjs/testing':
@@ -490,14 +490,14 @@ importers:
 
   packages/api-client:
     dependencies:
-      '@facilitoo/contracts':
+      '@facilitu/contracts':
         specifier: workspace:*
         version: link:../contracts
       zod:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@facilitoo/config':
+      '@facilitu/config':
         specifier: workspace:*
         version: link:../config
       '@tanstack/react-query':
@@ -547,7 +547,7 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@facilitoo/config':
+      '@facilitu/config':
         specifier: workspace:*
         version: link:../config
       eslint:
@@ -562,7 +562,7 @@ importers:
 
   packages/db:
     dependencies:
-      '@facilitoo/domain':
+      '@facilitu/domain':
         specifier: workspace:*
         version: link:../domain
       '@prisma/adapter-pg':
@@ -572,7 +572,7 @@ importers:
         specifier: ^7.10.1
         version: 7.10.1(prisma@7.10.1(@types/node@24.19.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3))(typescript@6.0.3)
     devDependencies:
-      '@facilitoo/config':
+      '@facilitu/config':
         specifier: workspace:*
         version: link:../config
       '@types/node':
@@ -593,7 +593,7 @@ importers:
 
   packages/domain:
     devDependencies:
-      '@facilitoo/config':
+      '@facilitu/config':
         specifier: workspace:*
         version: link:../config
       eslint:
@@ -612,13 +612,13 @@ importers:
         specifier: 'catalog:'
         version: 26.7.1(typescript@6.0.3)
     devDependencies:
-      '@facilitoo/config':
+      '@facilitu/config':
         specifier: workspace:*
         version: link:../config
-      '@facilitoo/contracts':
+      '@facilitu/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@facilitoo/domain':
+      '@facilitu/domain':
         specifier: workspace:*
         version: link:../domain
       '@types/node':
@@ -636,7 +636,7 @@ importers:
 
   packages/tokens:
     devDependencies:
-      '@facilitoo/config':
+      '@facilitu/config':
         specifier: workspace:*
         version: link:../config
       '@types/node':

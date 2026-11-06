@@ -1,4 +1,4 @@
-import { Prisma } from '@facilitoo/db';
+import { Prisma } from '@facilitu/db';
 import { Body, Controller, HttpCode, HttpStatus, Inject, Logger, Post, Req } from '@nestjs/common';
 import { z } from 'zod';
 
@@ -12,7 +12,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SyncQueue } from './sync-queue.service.js';
 
 /** Header that carries the secret configured on Pluggy's POST /webhooks. */
-export const WEBHOOK_SECRET_HEADER = 'x-facilitoo-webhook-secret';
+export const WEBHOOK_SECRET_HEADER = 'x-facilitu-webhook-secret';
 
 const pluggyWebhookSchema = z.looseObject({
   event: z.string().min(1).max(100),

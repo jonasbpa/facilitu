@@ -6,7 +6,7 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import tseslint from 'typescript-eslint';
 
 /**
- * @typedef {object} FacilitooEslintOptions
+ * @typedef {object} FacilituEslintOptions
  * @property {string} tsconfigRootDir Directory of the package being linted (pass `import.meta.dirname`).
  * @property {boolean} [react] Enable React hooks and fast-refresh rules.
  * @property {string[]} [ignores] Extra glob patterns to ignore.
@@ -16,7 +16,7 @@ import tseslint from 'typescript-eslint';
  * Shared flat config: type-aware typescript-eslint rules for every package,
  * plus React rules for packages that render UI.
  *
- * @param {FacilitooEslintOptions} options
+ * @param {FacilituEslintOptions} options
  */
 export function createConfig({ tsconfigRootDir, react = false, ignores = [] }) {
   return defineConfig(

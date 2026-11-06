@@ -1,4 +1,4 @@
-import { todayIn } from '@facilitoo/domain';
+import { todayIn } from '@facilitu/domain';
 
 /** The current month in the household's time zone, as `YYYY-MM`. */
 export function thisMonth(now = new Date()): string {

@@ -27,12 +27,12 @@ jobs:
       postgres:
         image: postgres:18-alpine
         env:
-          POSTGRES_USER: facilitoo
-          POSTGRES_PASSWORD: facilitoo
-          POSTGRES_DB: facilitoo
+          POSTGRES_USER: facilitu
+          POSTGRES_PASSWORD: facilitu
+          POSTGRES_DB: facilitu
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U facilitoo -d facilitoo"
+          --health-cmd "pg_isready -U facilitu -d facilitu"
           --health-interval 5s --health-timeout 3s --health-retries 10
       redis:
         image: redis:7-alpine
@@ -41,7 +41,7 @@ jobs:
           --health-cmd "redis-cli ping"
           --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      TEST_DATABASE_URL: postgresql://facilitoo:facilitoo@127.0.0.1:5432/facilitoo_test
+      TEST_DATABASE_URL: postgresql://facilitu:facilitu@127.0.0.1:5432/facilitu_test
       TEST_REDIS_URL: redis://127.0.0.1:6379/15
     steps:
       - uses: actions/checkout@v7

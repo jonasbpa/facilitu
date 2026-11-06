@@ -1,4 +1,4 @@
-import { prepareTestDatabase } from '@facilitoo/db/testing';
+import { prepareTestDatabase } from '@facilitu/db/testing';
 
 /** Migrates the test database once per run, when the database tests are enabled. */
 export default async function setup(): Promise<void> {

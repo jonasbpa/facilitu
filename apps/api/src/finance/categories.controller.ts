@@ -4,7 +4,7 @@ import {
   createCategoryRequestSchema,
   createCategoryRuleRequestSchema,
   updateCategoryRequestSchema,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import {
   Body,
   Controller,

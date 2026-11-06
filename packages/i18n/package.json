@@ -1,5 +1,5 @@
 {
-  "name": "@facilitoo/i18n",
+  "name": "@facilitu/i18n",
   "version": "0.0.0",
   "private": true,
   "description": "Translation catalogs and Intl formatting for web, mobile and server.",
@@ -26,9 +26,9 @@
     "i18next": "catalog:"
   },
   "devDependencies": {
-    "@facilitoo/config": "workspace:*",
-    "@facilitoo/contracts": "workspace:*",
-    "@facilitoo/domain": "workspace:*",
+    "@facilitu/config": "workspace:*",
+    "@facilitu/contracts": "workspace:*",
+    "@facilitu/domain": "workspace:*",
     "@types/node": "catalog:",
     "eslint": "catalog:",
     "typescript": "catalog:",

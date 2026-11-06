@@ -4,7 +4,7 @@ import {
   createAccountRequestSchema,
   createConnectionRequestSchema,
   updateAccountRequestSchema,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import {
   Body,
   Controller,

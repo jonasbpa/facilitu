@@ -1,5 +1,5 @@
-import type { AccountType, ConnectionStatus } from '@facilitoo/contracts';
-import type { DateOnly } from '@facilitoo/domain';
+import type { AccountType, ConnectionStatus } from '@facilitu/contracts';
+import type { DateOnly } from '@facilitu/domain';
 
 /**
  * Provider-neutral view of bank data (ADR 0003). PluggyProvider implements it today; the

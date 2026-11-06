@@ -3,9 +3,9 @@ import {
   queryKeys,
   sessionsQueryOptions,
   workspaceQueryOptions,
-} from '@facilitoo/api-client';
-import { hasRole, PASSWORD_MIN_LENGTH, type Role, roles } from '@facilitoo/contracts';
-import { formatDate } from '@facilitoo/i18n';
+} from '@facilitu/api-client';
+import { hasRole, PASSWORD_MIN_LENGTH, type Role, roles } from '@facilitu/contracts';
+import { formatDate } from '@facilitu/i18n';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { Copy } from 'lucide-react';

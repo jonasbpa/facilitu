@@ -1,5 +1,5 @@
-import { createDbClient, type PrismaClient, withTenant } from '@facilitoo/db';
-import { prepareTestDatabase, testDatabaseUrl, truncateAll } from '@facilitoo/db/testing';
+import { createDbClient, type PrismaClient, withTenant } from '@facilitu/db';
+import { prepareTestDatabase, testDatabaseUrl, truncateAll } from '@facilitu/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { parseEnv } from '../config/env.js';

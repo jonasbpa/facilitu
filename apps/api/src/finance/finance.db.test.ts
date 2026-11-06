@@ -6,8 +6,8 @@ import {
   meResponseSchema,
   transactionPageSchema,
   transactionSchema,
-} from '@facilitoo/contracts';
-import { withTenant } from '@facilitoo/db';
+} from '@facilitu/contracts';
+import { withTenant } from '@facilitu/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 

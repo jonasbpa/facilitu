@@ -1,4 +1,4 @@
-import { API_PREFIX } from '@facilitoo/contracts';
+import { API_PREFIX } from '@facilitu/contracts';
 
 /** httpOnly cookies of the web app. Native apps use the Authorization header instead. */
 export const ACCESS_COOKIE = 'fc_access';

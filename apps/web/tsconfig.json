@@ -1,5 +1,5 @@
 {
-  "extends": "@facilitoo/config/tsconfig/react.json",
+  "extends": "@facilitu/config/tsconfig/react.json",
   "compilerOptions": {
     "types": ["vite/client", "node"]
   },

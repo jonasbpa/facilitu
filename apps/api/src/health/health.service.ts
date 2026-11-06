@@ -1,4 +1,4 @@
-import type { DependencyCheck, HealthResponse, ReadinessResponse } from '@facilitoo/contracts';
+import type { DependencyCheck, HealthResponse, ReadinessResponse } from '@facilitu/contracts';
 import { Injectable, Logger } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service.js';

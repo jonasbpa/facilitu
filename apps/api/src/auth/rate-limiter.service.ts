@@ -15,7 +15,7 @@ export class RateLimiterService {
 
   /** Counts one hit on `key`; throws RATE_LIMITED once `limit` hits happen within the window. */
   async consume(key: string, limit: number, windowSeconds: number): Promise<void> {
-    const redisKey = `facilitoo:ratelimit:${key}`;
+    const redisKey = `facilitu:ratelimit:${key}`;
     let count: number;
     let ttl: number;
     try {
@@ -38,6 +38,6 @@ export class RateLimiterService {
 
   /** Clears a counter, e.g. the per-email login counter after a successful login. */
   async reset(key: string): Promise<void> {
-    await this.redis.client.del(`facilitoo:ratelimit:${key}`).catch(() => undefined);
+    await this.redis.client.del(`facilitu:ratelimit:${key}`).catch(() => undefined);
   }
 }

@@ -132,23 +132,23 @@ ALTER TABLE "EmailToken" ADD CONSTRAINT "EmailToken_userId_fkey" FOREIGN KEY ("u
 -- superuser and owns no table, so RLS policies always apply to it. NOLOGIN: nobody connects as it.
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'facilitoo_app') THEN
-    CREATE ROLE facilitoo_app NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'facilitu_app') THEN
+    CREATE ROLE facilitu_app NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
   END IF;
 END
 $$;
 
 -- Lets a non-superuser migration/application login switch to the role too.
-GRANT facilitoo_app TO CURRENT_USER;
+GRANT facilitu_app TO CURRENT_USER;
 
-GRANT USAGE ON SCHEMA public TO facilitoo_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO facilitoo_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO facilitoo_app;
+GRANT USAGE ON SCHEMA public TO facilitu_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO facilitu_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO facilitu_app;
 -- Prisma's own bookkeeping table (absent in the shadow database of `migrate dev`).
 DO $$
 BEGIN
   IF to_regclass('public."_prisma_migrations"') IS NOT NULL THEN
-    REVOKE ALL ON "_prisma_migrations" FROM facilitoo_app;
+    REVOKE ALL ON "_prisma_migrations" FROM facilitu_app;
   END IF;
 END
 $$;

@@ -40,10 +40,10 @@ jobs:
           file: deploy/Dockerfile
           target: api
           platforms: linux/arm64
-          tags: facilitoo-api:${{ github.sha }}
+          tags: facilitu-api:${{ github.sha }}
           outputs: type=docker,dest=${{ runner.temp }}/api.tar
-          cache-from: type=gha,scope=facilitoo
-          cache-to: type=gha,scope=facilitoo,mode=max
+          cache-from: type=gha,scope=facilitu
+          cache-to: type=gha,scope=facilitu,mode=max
 
       - name: Build worker
         uses: docker/build-push-action@v7
@@ -52,9 +52,9 @@ jobs:
           file: deploy/Dockerfile
           target: worker
           platforms: linux/arm64
-          tags: facilitoo-worker:${{ github.sha }}
+          tags: facilitu-worker:${{ github.sha }}
           outputs: type=docker,dest=${{ runner.temp }}/worker.tar
-          cache-from: type=gha,scope=facilitoo
+          cache-from: type=gha,scope=facilitu
 
       - name: Build migrate
         uses: docker/build-push-action@v7
@@ -63,9 +63,9 @@ jobs:
           file: deploy/Dockerfile
           target: migrate
           platforms: linux/arm64
-          tags: facilitoo-migrate:${{ github.sha }}
+          tags: facilitu-migrate:${{ github.sha }}
           outputs: type=docker,dest=${{ runner.temp }}/migrate.tar
-          cache-from: type=gha,scope=facilitoo
+          cache-from: type=gha,scope=facilitu
 
       - name: Build web
         uses: docker/build-push-action@v7
@@ -74,9 +74,9 @@ jobs:
           file: deploy/Dockerfile
           target: web
           platforms: linux/arm64
-          tags: facilitoo-web:${{ github.sha }}
+          tags: facilitu-web:${{ github.sha }}
           outputs: type=docker,dest=${{ runner.temp }}/web.tar
-          cache-from: type=gha,scope=facilitoo
+          cache-from: type=gha,scope=facilitu
 
       - name: Configure SSH
         env:
@@ -102,7 +102,7 @@ jobs:
           for image in api worker migrate web; do
             gzip -c "${{ runner.temp }}/${image}.tar" | ssh prod 'gunzip | docker load'
           done
-          scp deploy/compose.yml deploy/deploy.sh prod:/srv/facilitoo/
+          scp deploy/compose.yml deploy/deploy.sh prod:/srv/facilitu/
 
       - name: Roll out
-        run: ssh prod "bash /srv/facilitoo/deploy.sh ${{ github.sha }}"
+        run: ssh prod "bash /srv/facilitu/deploy.sh ${{ github.sha }}"

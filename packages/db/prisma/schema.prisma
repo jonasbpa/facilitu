@@ -3,7 +3,7 @@
 // node-postgres driver adapter (@prisma/adapter-pg).
 //
 // Tenancy (ADR 0004): every finance table has `workspaceId` and a row-level security policy.
-// Policies, the `facilitoo_app` role and grants are written by hand in the migrations, since
+// Policies, the `facilitu_app` role and grants are written by hand in the migrations, since
 // Prisma does not model them. Money is integer cents in bigint columns (ADR 0005).
 
 generator client {

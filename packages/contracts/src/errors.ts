@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /**
  * The API never sends sentences: it sends an error code plus parameters and each client
- * translates them through the `errors` namespace of `@facilitoo/i18n` (ADR 0007).
+ * translates them through the `errors` namespace of `@facilitu/i18n` (ADR 0007).
  */
 export const serverErrorCodes = [
   'BAD_REQUEST',
@@ -31,7 +31,7 @@ export const serverErrorCodes = [
   'IMPORT_UNREADABLE',
 ] as const;
 
-/** Produced by clients (see `@facilitoo/api-client`), never sent by the API. */
+/** Produced by clients (see `@facilitu/api-client`), never sent by the API. */
 export const clientErrorCodes = ['NETWORK_ERROR', 'INVALID_RESPONSE'] as const;
 
 export const errorCodes = [...serverErrorCodes, ...clientErrorCodes] as const;

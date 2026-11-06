@@ -1,1 +1,1 @@
-export { default } from '@facilitoo/config/prettier';
+export { default } from '@facilitu/config/prettier';

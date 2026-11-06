@@ -3,7 +3,7 @@ import {
   connectionsQueryOptions,
   meQueryOptions,
   queryKeys,
-} from '@facilitoo/api-client';
+} from '@facilitu/api-client';
 import {
   type Account,
   type AccountType,
@@ -11,8 +11,8 @@ import {
   type Connection,
   type UpdateAccountRequest,
   type Visibility,
-} from '@facilitoo/contracts';
-import { formatDate } from '@facilitoo/i18n';
+} from '@facilitu/contracts';
+import { formatDate } from '@facilitu/i18n';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { Lock, Plus, RefreshCw, Trash2 } from 'lucide-react';

@@ -3,9 +3,9 @@ import {
   categoriesQueryOptions,
   connectionsQueryOptions,
   transactionsInfiniteOptions,
-} from '@facilitoo/api-client';
-import { sumCents } from '@facilitoo/domain';
-import { formatDate } from '@facilitoo/i18n';
+} from '@facilitu/api-client';
+import { sumCents } from '@facilitu/domain';
+import { formatDate } from '@facilitu/i18n';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';

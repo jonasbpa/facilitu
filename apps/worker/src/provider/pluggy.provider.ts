@@ -1,5 +1,5 @@
-import type { AccountType, ConnectionStatus } from '@facilitoo/contracts';
-import { normalizeProviderAmount, toCents, todayIn } from '@facilitoo/domain';
+import type { AccountType, ConnectionStatus } from '@facilitu/contracts';
+import { normalizeProviderAmount, toCents, todayIn } from '@facilitu/domain';
 import type { Redis } from 'ioredis';
 
 import {
@@ -60,7 +60,7 @@ interface Page<T> {
   next?: string | null;
 }
 
-const API_KEY_CACHE = 'facilitoo:pluggy:api-key';
+const API_KEY_CACHE = 'facilitu:pluggy:api-key';
 /** The API key lasts 2 h; cache it for less so a request never carries an expired one. */
 const API_KEY_TTL_SECONDS = 100 * 60;
 const HOUSEHOLD_TIME_ZONE = 'America/Sao_Paulo';

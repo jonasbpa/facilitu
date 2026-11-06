@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
-  "display": "Facilitoo base (strict)",
+  "display": "Facilitu base (strict)",
   "compilerOptions": {
     "target": "ES2023",
     "lib": ["ES2023"],

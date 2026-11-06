@@ -1,4 +1,4 @@
-import type { Connection } from '@facilitoo/contracts';
+import type { Connection } from '@facilitu/contracts';
 
 /** MeuPluggy consent lasts one year; warn this many days before it ends (PLAN section 3). */
 export const CONSENT_WARNING_DAYS = 30;

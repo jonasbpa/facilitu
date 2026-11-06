@@ -3,8 +3,8 @@ import {
   categoriesQueryOptions,
   queryKeys,
   rulesQueryOptions,
-} from '@facilitoo/api-client';
-import type { Category, CategoryKind } from '@facilitoo/contracts';
+} from '@facilitu/api-client';
+import type { Category, CategoryKind } from '@facilitu/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { Plus, Trash2 } from 'lucide-react';

@@ -1,4 +1,4 @@
-import { createI18n } from '@facilitoo/i18n';
+import { createI18n } from '@facilitu/i18n';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { APP_CONFIG } from '../config/config.module.js';
@@ -65,7 +65,7 @@ export class MailService {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          From: { Email: this.config.MAIL_FROM, Name: 'Facilitoo' },
+          From: { Email: this.config.MAIL_FROM, Name: 'Facilitu' },
           To: [{ Email: mail.to }],
           Subject: mail.subject,
           Text: mail.text,

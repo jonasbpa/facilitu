@@ -1,5 +1,5 @@
 {
-  "name": "@facilitoo/tokens",
+  "name": "@facilitu/tokens",
   "version": "0.0.0",
   "private": true,
   "description": "Design tokens: CSS variables, Tailwind theme and React Native themes.",
@@ -29,7 +29,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts"
   },
   "devDependencies": {
-    "@facilitoo/config": "workspace:*",
+    "@facilitu/config": "workspace:*",
     "@types/node": "catalog:",
     "eslint": "catalog:",
     "typescript": "catalog:",

@@ -1,4 +1,4 @@
-import { MINUS_SIGN } from '@facilitoo/i18n';
+import { MINUS_SIGN } from '@facilitu/i18n';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -46,6 +46,6 @@ describe('Amount', () => {
     fireEvent.click(screen.getByText('toggle'));
     expect(screen.queryByText(/89,90/)).toBeNull();
     expect(screen.getByText(/R\$/).textContent).not.toMatch(/\d/);
-    expect(localStorage.getItem('facilitoo:hide-values')).toBe('1');
+    expect(localStorage.getItem('facilitu:hide-values')).toBe('1');
   });
 });

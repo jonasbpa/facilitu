@@ -1,4 +1,4 @@
-import { queryKeys } from '@facilitoo/api-client';
+import { queryKeys } from '@facilitu/api-client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useEffect } from 'react';

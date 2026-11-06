@@ -5,7 +5,7 @@ import {
   healthResponseSchema,
   type PongPayload,
   readinessResponseSchema,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { io, type Socket } from 'socket.io-client';

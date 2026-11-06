@@ -1,4 +1,4 @@
-import { type Role, roleSchema } from '@facilitoo/contracts';
+import { type Role, roleSchema } from '@facilitu/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 
 import { APP_CONFIG } from '../config/config.module.js';

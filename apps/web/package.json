@@ -1,8 +1,8 @@
 {
-  "name": "@facilitoo/web",
+  "name": "@facilitu/web",
   "version": "0.0.0",
   "private": true,
-  "description": "Facilitoo web app: React, TanStack Router and Query, Tailwind CSS.",
+  "description": "Facilitu web app: React, TanStack Router and Query, Tailwind CSS.",
   "type": "module",
   "scripts": {
     "build": "vite build",
@@ -13,11 +13,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@facilitoo/api-client": "workspace:*",
-    "@facilitoo/contracts": "workspace:*",
-    "@facilitoo/domain": "workspace:*",
-    "@facilitoo/i18n": "workspace:*",
-    "@facilitoo/tokens": "workspace:*",
+    "@facilitu/api-client": "workspace:*",
+    "@facilitu/contracts": "workspace:*",
+    "@facilitu/domain": "workspace:*",
+    "@facilitu/i18n": "workspace:*",
+    "@facilitu/tokens": "workspace:*",
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",
     "@fontsource/ibm-plex-sans": "^5.3.0",
     "@tanstack/react-query": "catalog:",
@@ -31,7 +31,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@facilitoo/config": "workspace:*",
+    "@facilitu/config": "workspace:*",
     "@tailwindcss/vite": "^4.3.4",
     "@tanstack/router-plugin": "^1.168.48",
     "@testing-library/dom": "^10.4.2",

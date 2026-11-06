@@ -4,7 +4,7 @@ import {
   type SyncConnectionJob,
   syncJobId,
   syncJobs,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import { InjectQueue, OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import type { Job, Queue } from 'bullmq';

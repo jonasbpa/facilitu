@@ -4,15 +4,9 @@ import {
   queryKeys,
   transactionsInfiniteOptions,
   workspaceQueryOptions,
-} from '@facilitoo/api-client';
-import type {
-  Account,
-  Category,
-  Member,
-  Transaction,
-  TransactionQuery,
-} from '@facilitoo/contracts';
-import { formatDate } from '@facilitoo/i18n';
+} from '@facilitu/api-client';
+import type { Account, Category, Member, Transaction, TransactionQuery } from '@facilitu/contracts';
+import { formatDate } from '@facilitu/i18n';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { ArrowLeftRight, Download, Lock, Plus, Search, Split } from 'lucide-react';

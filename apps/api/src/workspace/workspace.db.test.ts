@@ -2,7 +2,7 @@ import {
   createInviteResponseSchema,
   meResponseSchema,
   workspaceDetailSchema,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {

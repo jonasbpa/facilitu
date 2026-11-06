@@ -1,5 +1,5 @@
-import { isApiError } from '@facilitoo/api-client';
-import { errorKey, validationKey } from '@facilitoo/i18n';
+import { isApiError } from '@facilitu/api-client';
+import { errorKey, validationKey } from '@facilitu/i18n';
 import type { TFunction } from 'i18next';
 
 /** The sentence to show for any error: a translated API code, or the generic fallback. */

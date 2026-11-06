@@ -1,4 +1,4 @@
-import { authResponseSchema, meResponseSchema } from '@facilitoo/contracts';
+import { authResponseSchema, meResponseSchema } from '@facilitu/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
@@ -85,7 +85,7 @@ describe.skipIf(!hasServices)('auth (PostgreSQL + Redis)', () => {
     const response = await native.post(
       '/api/auth/signup',
       { name: 'Ana', email: 'ana@example.com', password, workspaceName: 'Casa' },
-      { 'x-facilitoo-client': 'native' },
+      { 'x-facilitu-client': 'native' },
     );
     const body = authResponseSchema.parse(response.body);
     expect(body.tokens?.refreshToken).toContain('.');

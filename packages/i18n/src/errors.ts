@@ -1,5 +1,5 @@
 /**
- * Translation keys for API error codes (`@facilitoo/contracts`). The API sends a code and params;
+ * Translation keys for API error codes (`@facilitu/contracts`). The API sends a code and params;
  * clients render `t(errorKey(error.code), error.params)`.
  */
 export function errorKey<Code extends string>(code: Code): `errors:${Code}` {

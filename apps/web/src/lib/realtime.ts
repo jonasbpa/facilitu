@@ -1,10 +1,10 @@
-import { queryKeys } from '@facilitoo/api-client';
+import { queryKeys } from '@facilitu/api-client';
 import {
   type ClientToServerEvents,
   SOCKET_PATH,
   type ServerToClientEvents,
   type SyncProgress,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';

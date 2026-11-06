@@ -1,5 +1,5 @@
 {
-  "name": "facilitoo",
+  "name": "facilitu",
   "private": true,
   "packageManager": "pnpm@12.16.1",
   "engines": {
@@ -9,9 +9,9 @@
     "preinstall": "node -e \"if(!(process.env.npm_config_user_agent||'').startsWith('pnpm/')){console.error('This repository uses pnpm. Run: corepack pnpm install');process.exit(1)}\"",
     "build": "turbo run build",
     "check:workspace": "node scripts/check-workspace.mjs",
-    "db:migrate": "pnpm --filter @facilitoo/db run db:migrate",
-    "db:deploy": "pnpm --filter @facilitoo/db run db:deploy",
-    "db:studio": "pnpm --filter @facilitoo/db run db:studio",
+    "db:migrate": "pnpm --filter @facilitu/db run db:migrate",
+    "db:deploy": "pnpm --filter @facilitu/db run db:deploy",
+    "db:studio": "pnpm --filter @facilitu/db run db:studio",
     "dev": "turbo run dev",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -21,7 +21,7 @@
     "typecheck": "turbo run typecheck"
   },
   "devDependencies": {
-    "@facilitoo/config": "workspace:*",
+    "@facilitu/config": "workspace:*",
     "prettier": "catalog:",
     "turbo": "^2.11.10"
   },

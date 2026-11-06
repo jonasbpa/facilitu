@@ -5,7 +5,7 @@ import {
   syncJobId,
   syncJobs,
   type SyncTriggerName,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { Queue } from 'bullmq';
 
@@ -33,7 +33,7 @@ export class SyncQueue implements OnApplicationShutdown {
       this.instance = new Queue(SYNC_QUEUE, {
         connection: {
           url: this.config.REDIS_URL,
-          connectionName: 'facilitoo-api-queue',
+          connectionName: 'facilitu-api-queue',
           maxRetriesPerRequest: 1,
         },
       });

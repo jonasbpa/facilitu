@@ -1,4 +1,4 @@
-# Facilitoo
+# Facilitu
 
 Household finance planner for Brazilian families. It aggregates bank accounts and credit cards through Open Finance (Pluggy), reads every card bill, categorizes transactions and adds the usual planning tools: budgets, goals, cash flow forecast, net worth and monthly reports, shared inside a household.
 
@@ -74,11 +74,11 @@ Emails (verification, password reset, invites) land in Mailpit at <http://localh
 The tests that need real services (row-level security, auth, sync) run when `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set, as CI does. Locally, put them in a gitignored `.env.test` in `apps/api`, `apps/worker` and `packages/db`, pointing at a database you do not mind truncating (the db and worker tests append their own suffix to the database name):
 
 ```sh
-TEST_DATABASE_URL=postgresql://facilitoo:facilitoo@127.0.0.1:5432/facilitoo_test
+TEST_DATABASE_URL=postgresql://facilitu:facilitu@127.0.0.1:5432/facilitu_test
 TEST_REDIS_URL=redis://127.0.0.1:6379/15
 ```
 
-If ports 5432, 6379 or 3000 are taken on your machine, set `FACILITOO_POSTGRES_PORT` / `FACILITOO_REDIS_PORT` / `FACILITOO_MAILPIT_PORT` for `docker compose`, `PORT` in `apps/api/.env`, and `API_PROXY_TARGET` for the web dev server, and keep the URLs in the `.env` files in sync.
+If ports 5432, 6379 or 3000 are taken on your machine, set `FACILITU_POSTGRES_PORT` / `FACILITU_REDIS_PORT` / `FACILITU_MAILPIT_PORT` for `docker compose`, `PORT` in `apps/api/.env`, and `API_PROXY_TARGET` for the web dev server, and keep the URLs in the `.env` files in sync.
 
 ## Scripts
 

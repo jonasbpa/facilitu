@@ -12,7 +12,7 @@ import {
   type TenantTransactionOptions,
   type Tx,
   withTenant,
-} from '@facilitoo/db';
+} from '@facilitu/db';
 
 import { APP_CONFIG } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
@@ -44,7 +44,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     await this.$disconnect();
   }
 
-  /** Runs `run` scoped to one workspace and viewer; see `withTenant` in @facilitoo/db. */
+  /** Runs `run` scoped to one workspace and viewer; see `withTenant` in @facilitu/db. */
   tenant<T>(
     scope: TenantScope,
     run: (tx: Tx) => Promise<T>,

@@ -11,17 +11,17 @@ import { HeartbeatScheduler } from './system/heartbeat.scheduler.js';
 import { SystemProcessor } from './system/system.processor.js';
 import { HEARTBEAT_SCHEDULER_ID, scheduledTimeOf, systemJobs } from './system/system.queue.js';
 
-const heartbeatFile = join(mkdtempSync(join(tmpdir(), 'facilitoo-worker-')), 'heartbeat');
+const heartbeatFile = join(mkdtempSync(join(tmpdir(), 'facilitu-worker-')), 'heartbeat');
 const env = parseEnv({
   REDIS_URL: 'redis://localhost:6379',
-  DATABASE_URL: 'postgresql://user:secret@localhost:5432/facilitoo',
+  DATABASE_URL: 'postgresql://user:secret@localhost:5432/facilitu',
   HEARTBEAT_INTERVAL_MS: '5000',
   HEARTBEAT_FILE: heartbeatFile,
 });
 
 describe('parseEnv', () => {
   it('applies defaults and coerces numbers', () => {
-    const database = 'postgresql://user:secret@localhost:5432/facilitoo';
+    const database = 'postgresql://user:secret@localhost:5432/facilitu';
     expect(parseEnv({ REDIS_URL: 'redis://localhost:6379', DATABASE_URL: database })).toEqual({
       NODE_ENV: 'development',
       REDIS_URL: 'redis://localhost:6379',
@@ -29,7 +29,7 @@ describe('parseEnv', () => {
       LOG_LEVEL: 'log',
       LOG_FORMAT: 'json',
       HEARTBEAT_INTERVAL_MS: 60_000,
-      HEARTBEAT_FILE: '/tmp/facilitoo-worker-heartbeat',
+      HEARTBEAT_FILE: '/tmp/facilitu-worker-heartbeat',
       PLUGGY_API_URL: 'https://api.pluggy.ai',
       SYNC_HISTORY_DAYS: 365,
       SYNC_OVERLAP_DAYS: 7,

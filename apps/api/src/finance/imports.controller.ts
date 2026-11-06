@@ -3,7 +3,7 @@ import {
   importRequestFieldsSchema,
   type ImportResult,
   MAX_IMPORT_BYTES,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import { Body, Controller, Get, Header, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { z } from 'zod';

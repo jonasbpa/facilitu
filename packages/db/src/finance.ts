@@ -11,7 +11,7 @@ import {
   merchantKeyOf,
   systemCategories,
   toDateOnly,
-} from '@facilitoo/domain';
+} from '@facilitu/domain';
 
 import type { CategorySource } from './generated/prisma/enums.js';
 import type { Tx } from './tenant.js';

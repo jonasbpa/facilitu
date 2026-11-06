@@ -6,9 +6,9 @@ import type {
   Role,
   WorkspaceDetail,
   WorkspaceSummary,
-} from '@facilitoo/contracts';
-import { hasRole } from '@facilitoo/contracts';
-import type { Prisma } from '@facilitoo/db';
+} from '@facilitu/contracts';
+import { hasRole } from '@facilitu/contracts';
+import type { Prisma } from '@facilitu/db';
 import { Inject, Injectable } from '@nestjs/common';
 
 import type { AuthContext, WorkspaceAuth } from '../auth/auth.context.js';

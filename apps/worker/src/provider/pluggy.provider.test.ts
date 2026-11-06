@@ -147,7 +147,7 @@ describe('PluggyProvider', () => {
 
   it('marks rate limits as retryable', async () => {
     const redis = memoryRedis();
-    await redis.set('facilitoo:pluggy:api-key', 'cached');
+    await redis.set('facilitu:pluggy:api-key', 'cached');
     const provider = new PluggyProvider({
       clientId: 'id',
       clientSecret: 'secret',

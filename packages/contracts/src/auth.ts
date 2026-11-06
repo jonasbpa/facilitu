@@ -77,7 +77,7 @@ export const meResponseSchema = z.object({
 });
 export type MeResponse = z.infer<typeof meResponseSchema>;
 
-/** Sent only to native clients (header `x-facilitoo-client: native`); the web uses cookies. */
+/** Sent only to native clients (header `x-facilitu-client: native`); the web uses cookies. */
 export const nativeTokensSchema = z.object({
   accessToken: z.string(),
   refreshToken: z.string(),
@@ -100,4 +100,4 @@ export const sessionListSchema = z.object({ sessions: z.array(sessionInfoSchema)
 export type SessionInfo = z.infer<typeof sessionInfoSchema>;
 
 /** Header native clients send to receive tokens in the body. */
-export const NATIVE_CLIENT_HEADER = 'x-facilitoo-client';
+export const NATIVE_CLIENT_HEADER = 'x-facilitu-client';

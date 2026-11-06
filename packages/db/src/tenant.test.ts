@@ -136,7 +136,7 @@ describe.skipIf(!url)('row-level security (ADR 0004)', () => {
 
   it('sees nothing when the scope is missing', async () => {
     const rows = await db.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe('SET LOCAL ROLE facilitoo_app');
+      await tx.$executeRawUnsafe('SET LOCAL ROLE facilitu_app');
       return tx.account.findMany();
     });
     expect(rows).toEqual([]);

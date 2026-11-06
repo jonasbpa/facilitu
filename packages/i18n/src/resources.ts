@@ -16,7 +16,7 @@ export const resources = {
   'pt-BR': { common, errors, emails, categories },
 } as const satisfies Record<Locale, Record<Namespace, object>>;
 
-/** Typed keys for `t()` everywhere `@facilitoo/i18n` is imported (web, mobile, server). */
+/** Typed keys for `t()` everywhere `@facilitu/i18n` is imported (web, mobile, server). */
 declare module 'i18next' {
   interface CustomTypeOptions {
     defaultNS: typeof defaultNamespace;

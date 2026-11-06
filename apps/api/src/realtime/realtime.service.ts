@@ -3,7 +3,7 @@ import {
   type RealtimeEnvelope,
   type ServerToClientEvents,
   workspaceRoom,
-} from '@facilitoo/contracts';
+} from '@facilitu/contracts';
 import {
   Inject,
   Injectable,

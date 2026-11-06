@@ -1,4 +1,4 @@
-import { PASSWORD_MIN_LENGTH } from '@facilitoo/contracts';
+import { PASSWORD_MIN_LENGTH } from '@facilitu/contracts';
 import { useMutation } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { type FormEvent, useState } from 'react';

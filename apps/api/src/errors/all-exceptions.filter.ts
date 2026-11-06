@@ -1,4 +1,4 @@
-import type { ApiErrorBody, ServerErrorCode } from '@facilitoo/contracts';
+import type { ApiErrorBody, ServerErrorCode } from '@facilitu/contracts';
 import {
   type ArgumentsHost,
   Catch,
