@@ -52,6 +52,10 @@
     "household": "Casa",
     "notifications": "Alertas",
     "assistant": "Assistente",
+    "households": "Casas",
+    "account": "Sua conta",
+    "collapse": "Recolher menu",
+    "expand": "Expandir menu",
     "groups": {
       "money": "Dinheiro",
       "planning": "Planejamento",

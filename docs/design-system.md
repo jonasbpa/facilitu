@@ -19,7 +19,8 @@ Facilitu is a household finance planner for Brazilian families: bank and card ag
 ### Color
 
 - Put pages on `surface`, cards on `surface-raised` with a 1px `line` border, table headers and bar tracks on `surface-sunken`.
-- `brand` is Facilitu green. Spend it on the primary action (one per view), the selected navigation item, links and a budget bar under 80%. Text on a brand fill is `on-brand`.
+- Web app shell: the sidebar sits on `surface-sunken`; the page content is an inset panel on `surface` with a 1px `line` border and `radius-lg`, scrolling on its own while the sidebar stays put.
+- `brand` is Facilitu green. Spend it on the primary action (one per view), links and a budget bar under 80%. The selected navigation item stays neutral (`surface-raised` fill, `ink` text) so the primary action is the only green call to action. Text on a brand fill is `on-brand`.
 - Money colors carry meaning. Incoming amounts are `positive` with "+". Expenses stay `ink` with "−": spending is normal, so it is never red.
 - `warning` means attention soon: budget at 80% or more, a bill that closes in 3 days, Open Finance consent about to expire. `danger` means act now: over budget, overdue bill, sync error, destructive action. Always pair them with words; color never carries a state alone.
 - `mint` is decoration only: chart highlights, illustration, the cover. Never use it for text or for a state.
