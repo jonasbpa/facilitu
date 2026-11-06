@@ -68,6 +68,8 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
 
     const detail = cardDetailSchema.parse((await ana.get(`/api/cards/${nubank.id}`)).body);
     expect(detail.bills.filter((bill) => bill.status === 'FUTURE')).toHaveLength(6);
+    // Bills start at the card's first movement, not twelve empty months earlier.
+    expect(detail.bills[0]?.month).toBe(last.month);
     expect(detail.installments).toEqual([
       expect.objectContaining({
         description: 'Magalu',

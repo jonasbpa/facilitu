@@ -240,6 +240,12 @@ export async function loadCardStates(
       };
     });
 
+    // Months before the card's first movement are not bills, only empty slots.
+    const firstUsed = bills.findIndex(
+      (bill) => bill.transactionCount > 0 || bill.paidCents !== 0 || bill.source === 'PROVIDER',
+    );
+    bills.splice(0, firstUsed === -1 ? bills.length - 1 : firstUsed);
+
     const commitments = expected.slice(1);
     for (const commitment of commitments) {
       const period = billOfMonth(commitment.month, days);
