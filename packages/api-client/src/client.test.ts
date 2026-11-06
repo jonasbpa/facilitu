@@ -115,6 +115,8 @@ describe('session refresh', () => {
       name: 'Ana',
       email: 'a@x.com',
       emailVerified: true,
+      notifyByEmail: true,
+      monthlyReportEmail: true,
     },
     workspace: null,
     workspaces: [],
