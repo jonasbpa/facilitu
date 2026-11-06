@@ -205,6 +205,45 @@ describe.skipIf(!hasServices)('finance api (PostgreSQL + Redis)', () => {
     expect((await page(ana)).items.map((i) => i.id)).toEqual([original.id]);
   });
 
+  it('takes the same fields on create and edit, money fields only on typed rows', async () => {
+    const conta = await account(ana, {});
+    const carteira = await account(ana, { type: 'CASH', name: 'Carteira' });
+    const created = await transaction(ana, {
+      accountId: conta.id,
+      tags: ['Mercado'],
+      notes: 'feira',
+      ignored: true,
+      taxDeductible: true,
+      spentById: null,
+    });
+    expect(created).toMatchObject({
+      tags: ['mercado'],
+      notes: 'feira',
+      ignored: true,
+      taxDeductible: true,
+      spentById: null,
+    });
+
+    const moved = await ana.patch(`/api/transactions/${created.id}`, {
+      accountId: carteira.id,
+      date: '2026-11-04',
+      amountCents: -2324,
+    });
+    expect(moved.status).toBe(200);
+    expect(transactionSchema.parse(moved.body)).toMatchObject({
+      accountId: carteira.id,
+      date: '2026-11-04',
+      amountCents: -2324,
+    });
+
+    await ana.post(`/api/transactions/${created.id}/split`, {
+      parts: [{ amountCents: -2000 }, { amountCents: -324 }],
+    });
+    expect(
+      (await ana.patch(`/api/transactions/${created.id}`, { amountCents: -100 })).body,
+    ).toMatchObject({ code: 'NOT_EDITABLE' });
+  });
+
   it('applies bulk edits and rules to existing transactions', async () => {
     const conta = await account(ana, {});
     const a = await transaction(ana, { accountId: conta.id, description: 'UBER *TRIP' });

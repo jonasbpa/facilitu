@@ -235,6 +235,10 @@ const tagSchema = z.string().trim().min(1).max(40);
 const notesSchema = z.string().trim().max(500);
 
 export const updateTransactionRequestSchema = z.object({
+  /** Account, date and amount change only on typed or imported rows that are not split. */
+  accountId: z.uuid().optional(),
+  date: dateOnlySchema.optional(),
+  amountCents: centsSchema.refine((value) => value !== 0).optional(),
   categoryId: z.uuid().nullable().optional(),
   description: z.string().trim().min(1).max(120).optional(),
   notes: notesSchema.nullable().optional(),
@@ -284,6 +288,11 @@ export const createTransactionRequestSchema = z.object({
   description: z.string().trim().min(1).max(120),
   categoryId: z.uuid().optional(),
   notes: notesSchema.optional(),
+  tags: z.array(tagSchema).max(20).optional(),
+  ignored: z.boolean().optional(),
+  taxDeductible: z.boolean().optional(),
+  /** Who spent it; the author when left out. */
+  spentById: z.uuid().nullable().optional(),
 });
 export type CreateTransactionRequest = z.input<typeof createTransactionRequestSchema>;
 

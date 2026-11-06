@@ -192,11 +192,32 @@ export class TransactionsService {
       const current = await this.find(tx, scope.workspaceId, transactionId);
       if (input.categoryId) await this.assertCategory(tx, scope.workspaceId, input.categoryId);
       if (input.spentById) await this.assertMember(scope.workspaceId, input.spentById);
+      const movesMoney =
+        (input.accountId !== undefined && input.accountId !== current.accountId) ||
+        (input.date !== undefined && input.date !== toDateOnly(current.date)) ||
+        (input.amountCents !== undefined && input.amountCents !== centsFromDb(current.amountCents));
+      if (movesMoney) {
+        if (current.source === 'PROVIDER' || current.parentId || current.isSplit) {
+          throw new ApiException('NOT_EDITABLE');
+        }
+        if (input.accountId !== undefined && input.accountId !== current.accountId) {
+          await this.assertManualAccount(tx, scope.workspaceId, input.accountId);
+        }
+      }
       const categoryChanged =
         input.categoryId !== undefined && input.categoryId !== current.categoryId;
       const updated = await tx.transaction.update({
         where: { id: current.id },
         data: {
+          ...(movesMoney
+            ? {
+                ...(input.accountId !== undefined ? { accountId: input.accountId } : {}),
+                ...(input.date !== undefined ? { date: fromDateOnly(input.date) } : {}),
+                ...(input.amountCents !== undefined
+                  ? { amountCents: centsToDb(input.amountCents) }
+                  : {}),
+              }
+            : {}),
           ...(categoryChanged
             ? {
                 categoryId: input.categoryId ?? null,
@@ -361,12 +382,9 @@ export class TransactionsService {
   async create(auth: AuthContext, input: CreateTransactionRequest): Promise<Transaction> {
     const scope = scopeOf(auth);
     const row = await this.prisma.tenant(scope, async (tx) => {
-      const account = await tx.account.findFirst({
-        where: { id: input.accountId, workspaceId: scope.workspaceId },
-      });
-      if (!account) throw new ApiException('NOT_FOUND');
-      if (account.source === 'PROVIDER') throw new ApiException('NOT_EDITABLE');
+      const account = await this.assertManualAccount(tx, scope.workspaceId, input.accountId);
       if (input.categoryId) await this.assertCategory(tx, scope.workspaceId, input.categoryId);
+      if (input.spentById) await this.assertMember(scope.workspaceId, input.spentById);
       const enrichment = input.categoryId
         ? null
         : enrichTransaction(
@@ -385,8 +403,11 @@ export class TransactionsService {
           merchantKey: enrichment?.merchantKey ?? merchantKeyOf(input.description),
           categoryId: input.categoryId ?? enrichment?.categoryId ?? null,
           categorySource: input.categoryId ? 'USER' : (enrichment?.categorySource ?? null),
-          notes: input.notes ?? null,
-          spentById: auth.userId,
+          notes: input.notes || null,
+          tags: normalizeTags(input.tags ?? []),
+          ignored: input.ignored ?? false,
+          taxDeductible: input.taxDeductible ?? false,
+          spentById: input.spentById === undefined ? auth.userId : input.spentById,
         },
       });
     });
@@ -414,6 +435,14 @@ export class TransactionsService {
     const row = await tx.transaction.findFirst({ where: { id, workspaceId } });
     if (!row) throw new ApiException('NOT_FOUND');
     return row;
+  }
+
+  /** Typed rows go only to manual accounts: bank rows come from the sync. */
+  private async assertManualAccount(tx: Tx, workspaceId: string, accountId: string) {
+    const account = await tx.account.findFirst({ where: { id: accountId, workspaceId } });
+    if (!account) throw new ApiException('NOT_FOUND', { resource: 'account' });
+    if (account.source === 'PROVIDER') throw new ApiException('NOT_EDITABLE');
+    return account;
   }
 
   private async assertCategory(tx: Tx, workspaceId: string, categoryId: string): Promise<void> {
