@@ -154,7 +154,7 @@ function NavLink({
       to={to}
       activeOptions={{ exact }}
       className={cx(
-        'flex h-9 items-center gap-3 rounded-md px-3 whitespace-nowrap text-ink-muted transition-colors',
+        'flex h-8 items-center gap-3 rounded-md px-3 whitespace-nowrap text-ink-muted transition-colors',
         'hover:bg-surface-sunken hover:text-ink',
         'data-[status=active]:bg-brand-soft data-[status=active]:font-medium data-[status=active]:text-brand',
         focusRing,
@@ -265,7 +265,7 @@ function Shell() {
             aria-label={t('nav.menu')}
             className="min-h-0 flex-1 overflow-x-auto px-3 pb-3 md:overflow-x-visible md:overflow-y-auto"
           >
-            <ul className="flex gap-1 md:flex-col">
+            <ul className="flex gap-1 md:flex-col md:gap-0.5">
               <li>
                 <NavLink to="/notifications" icon={Bell} label={t('nav.notifications')}>
                   {unread > 0 ? (
@@ -280,10 +280,10 @@ function Shell() {
               </li>
               {navGroups.map((group) => (
                 <li key={group.key} className="contents md:block">
-                  <p className="hidden px-3 pt-4 pb-1 text-caption text-ink-muted uppercase md:block">
+                  <p className="hidden px-3 pt-3 pb-1 text-caption text-ink-muted uppercase md:block">
                     {t(`nav.groups.${group.key}`)}
                   </p>
-                  <ul className="contents md:flex md:flex-col md:gap-1">
+                  <ul className="contents md:flex md:flex-col md:gap-0.5">
                     {group.items.map(({ to, key, icon }) => (
                       <li key={to}>
                         <NavLink to={to} icon={icon} label={t(`nav.${key}`)} exact={to === '/'} />
