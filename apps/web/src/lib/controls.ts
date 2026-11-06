@@ -21,6 +21,8 @@ const buttonStyles = {
   secondary: 'border border-line-strong bg-surface-raised text-ink hover:bg-surface-sunken',
   ghost: 'text-ink-muted hover:bg-surface-sunken hover:text-ink',
   danger: 'bg-danger text-on-danger hover:opacity-90',
+  /** A destructive action that is not the main one: remove, leave, disconnect. */
+  dangerGhost: 'text-danger hover:bg-danger-soft',
 } as const;
 
 export type ButtonVariant = keyof typeof buttonStyles;

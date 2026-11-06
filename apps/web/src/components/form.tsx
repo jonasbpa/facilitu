@@ -867,3 +867,46 @@ export function DateField({
     </FieldShell>
   );
 }
+
+/* --------------------------------------------- Switch ------------------------------------- */
+
+/** An on/off setting that applies at once (no save button), as role="switch". */
+export function Switch({
+  checked,
+  onCheckedChange,
+  label,
+  id,
+  disabled,
+}: {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  label?: string | undefined;
+  id?: string | undefined;
+  disabled?: boolean | undefined;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      id={id}
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onCheckedChange(!checked)}
+      className={cx(
+        'relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition-colors',
+        checked ? 'border-brand bg-brand' : 'border-line-strong bg-surface-sunken',
+        'disabled:cursor-not-allowed disabled:opacity-60',
+        focusRing,
+      )}
+    >
+      <span
+        aria-hidden
+        className={cx(
+          'size-4 rounded-full shadow-sm transition-transform',
+          checked ? 'translate-x-[19px] bg-on-brand' : 'translate-x-[3px] bg-ink-muted',
+        )}
+      />
+    </button>
+  );
+}

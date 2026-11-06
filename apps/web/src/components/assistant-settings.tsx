@@ -19,16 +19,8 @@ import { useTranslation } from 'react-i18next';
 
 import { apiClient } from '../api';
 import { errorMessage, fieldErrors } from '../lib/errors';
-import {
-  Button,
-  Card,
-  CheckboxField,
-  Loading,
-  Notice,
-  SelectField,
-  SelectItem,
-  TextField,
-} from './ui';
+import { SettingsSection } from './settings-layout';
+import { Button, CheckboxField, Loading, Notice, SelectField, SelectItem, TextField } from './ui';
 
 /** The household's AI: everyone sees where data goes, admins pick the provider and the key. */
 export function AssistantSettings() {
@@ -37,9 +29,7 @@ export function AssistantSettings() {
   const settings = useQuery(aiSettingsQueryOptions(apiClient));
   const admin = hasRole(me.workspace?.role ?? null, 'ADMIN');
   return (
-    <Card className="flex flex-col gap-4">
-      <h2 className="text-heading">{t('settings.ai.title')}</h2>
-      <p className="text-ink-muted">{t('settings.ai.body')}</p>
+    <SettingsSection title={t('settings.ai.title')} description={t('settings.ai.body')}>
       {settings.isPending ? <Loading /> : null}
       {settings.isError ? <Notice tone="danger">{errorMessage(t, settings.error)}</Notice> : null}
       {settings.data ? <Status settings={settings.data} /> : null}
@@ -48,7 +38,7 @@ export function AssistantSettings() {
       ) : null}
       {settings.data && !admin ? <p>{t('settings.ai.askAdmin')}</p> : null}
       {settings.data?.available && admin ? <Manage settings={settings.data} /> : null}
-    </Card>
+    </SettingsSection>
   );
 }
 

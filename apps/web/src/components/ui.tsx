@@ -27,6 +27,7 @@ export {
   SelectField,
   SelectGroup,
   SelectItem,
+  Switch,
   TextArea,
   TextField,
 } from './form';

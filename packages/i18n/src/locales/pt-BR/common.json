@@ -351,14 +351,30 @@
   },
   "settings": {
     "title": "Configurações",
+    "sectionsLabel": "Seções das configurações",
+    "sections": {
+      "household": "Casa",
+      "members": "Pessoas",
+      "assistant": "Assistente de IA",
+      "notifications": "Notificações",
+      "security": "Segurança"
+    },
+    "householdName": "Nome da casa",
+    "householdNameBody": "Aparece no menu, nos convites e nos e-mails.",
+    "saved": "Salvo.",
+    "adminOnly": "Só administradores mudam o nome da casa.",
     "household": "Casa",
     "members": "Pessoas",
+    "membersBody": "Quem participa das finanças desta casa e o que cada pessoa pode fazer.",
     "you": "você",
     "roleOf": "Papel de {{name}}",
     "role": "Papel",
     "leave": "Sair da casa",
     "remove": "Remover",
     "invite": "Convidar pessoa",
+    "inviteBody": "A pessoa recebe um e-mail com o link para entrar na casa.",
+    "pendingInvites": "Convites pendentes",
+    "pending": "Pendente",
     "inviteSubmit": "Enviar convite",
     "inviteLink": "Convite criado. Se o e-mail não chegar, envie este link:",
     "copy": "Copiar link",
@@ -370,6 +386,7 @@
     "createHousehold": "Criar casa",
     "householdCreated": "Casa criada. Troque para ela no menu.",
     "password": "Senha",
+    "passwordBody": "Ao trocar a senha, os outros aparelhos são desconectados.",
     "changePassword": "Alterar senha",
     "passwordChanged": "Senha alterada. Os outros aparelhos foram desconectados.",
     "sessions": "Aparelhos conectados",
@@ -380,9 +397,6 @@
     "signOutDevice": "Desconectar",
     "emails": "E-mails",
     "emailsBody": "Os alertas sempre aparecem no Facilitu. Escolha o que também quer receber por e-mail.",
-    "notifyByEmail": "Alertas importantes por e-mail (orçamento estourado, cobrança duplicada, fatura para vencer)",
-    "monthlyReportEmail": "Resumo do mês por e-mail no dia 1º",
-    "preferencesSaved": "Preferências salvas.",
     "ai": {
       "title": "Assistente de IA",
       "body": "Cada casa usa a própria chave de API e paga direto ao provedor. Com o assistente ligado, as perguntas e os dados necessários para respondê-las (lançamentos, comerciantes, saldos e nomes das pessoas da casa) vão para o provedor escolhido. Números de conta e suas anotações não vão, e CPFs e e-mails nas descrições são mascarados.",
@@ -409,7 +423,11 @@
         "ANTHROPIC": "Claude (Anthropic)",
         "DEEPSEEK": "DeepSeek"
       }
-    }
+    },
+    "notifyByEmailTitle": "Alertas importantes",
+    "notifyByEmailBody": "Orçamento estourado, cobrança duplicada e fatura para vencer.",
+    "monthlyReportEmailTitle": "Resumo do mês",
+    "monthlyReportEmailBody": "Um e-mail no dia 1º com o resultado do mês anterior."
   },
   "export": {
     "date": "Data",

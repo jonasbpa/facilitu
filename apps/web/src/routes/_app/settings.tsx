@@ -7,61 +7,126 @@ import {
 import { hasRole, PASSWORD_MIN_LENGTH, type Role, roles } from '@facilitu/contracts';
 import { formatDate } from '@facilitu/i18n';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
-import { Copy } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { createFileRoute, Link } from '@tanstack/react-router';
+import {
+  Bell,
+  Copy,
+  House,
+  type LucideIcon,
+  Monitor,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Users,
+} from 'lucide-react';
+import { type FormEvent, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { z } from 'zod';
 
 import { apiClient } from '../../api';
 import { AssistantSettings } from '../../components/assistant-settings';
+import { Avatar, SettingRow, SettingsSection } from '../../components/settings-layout';
 import {
   Button,
-  Card,
-  CheckboxField,
   Loading,
   Notice,
   PageHeader,
   Select,
   SelectField,
   SelectItem,
+  StatusPill,
+  Switch,
   TextField,
 } from '../../components/ui';
+import { cx, focusRing } from '../../lib/cx';
 import { errorMessage, fieldErrors } from '../../lib/errors';
 
+const sections = ['household', 'members', 'assistant', 'notifications', 'security'] as const;
+type Section = (typeof sections)[number];
+
+const sectionIcons: Record<Section, LucideIcon> = {
+  household: House,
+  members: Users,
+  assistant: Sparkles,
+  notifications: Bell,
+  security: ShieldCheck,
+};
+
 export const Route = createFileRoute('/_app/settings')({
+  validateSearch: z.object({ section: z.enum(sections).optional() }),
   component: SettingsPage,
 });
 
 function SettingsPage() {
   const { t } = useTranslation(['common', 'errors', 'categories']);
+  const section = Route.useSearch().section ?? 'household';
   return (
     <>
       <PageHeader title={t('settings.title')} />
-      <HouseholdSection />
-      <AssistantSettings />
-      <EmailPreferencesSection />
-      <PasswordSection />
-      <SessionsSection />
+      <div className="grid gap-6 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-10">
+        <nav aria-label={t('settings.sectionsLabel')}>
+          <ul className="flex gap-1 overflow-x-auto md:sticky md:top-0 md:flex-col">
+            {sections.map((key) => {
+              const Icon = sectionIcons[key];
+              return (
+                <li key={key}>
+                  <Link
+                    to="/settings"
+                    search={{ section: key }}
+                    aria-current={key === section ? 'page' : undefined}
+                    className={cx(
+                      'flex h-9 items-center gap-2.5 rounded-md px-3 whitespace-nowrap text-ink-muted transition-colors',
+                      'hover:bg-surface-raised hover:text-ink',
+                      key === section && 'bg-surface-raised font-medium text-ink',
+                      focusRing,
+                    )}
+                  >
+                    <Icon aria-hidden className="size-4 shrink-0" strokeWidth={1.75} />
+                    {t(`settings.sections.${key}`)}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+        <div className="flex min-w-0 flex-col gap-6">
+          {section === 'household' ? (
+            <>
+              <HouseholdNameSection />
+              <NewHouseholdSection />
+            </>
+          ) : null}
+          {section === 'members' ? <MembersSection /> : null}
+          {section === 'assistant' ? <AssistantSettings /> : null}
+          {section === 'notifications' ? <EmailPreferencesSection /> : null}
+          {section === 'security' ? (
+            <>
+              <PasswordSection />
+              <SessionsSection />
+            </>
+          ) : null}
+        </div>
+      </div>
     </>
   );
 }
 
-function HouseholdSection() {
-  const { t } = useTranslation(['common', 'errors', 'categories']);
+function useHousehold() {
   const queryClient = useQueryClient();
   const { data: me } = useSuspenseQuery(meQueryOptions(apiClient));
   const workspace = useQuery(workspaceQueryOptions(apiClient));
   const role = me.workspace?.role ?? null;
-  const admin = hasRole(role, 'ADMIN');
-  const [name, setName] = useState<string | null>(null);
-  const [email, setEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<Role>('MEMBER');
-  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.workspace() });
     await queryClient.invalidateQueries({ queryKey: queryKeys.me() });
   };
+  return { me, workspace, role, admin: hasRole(role, 'ADMIN'), refresh };
+}
+
+function HouseholdNameSection() {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const { workspace, admin, refresh } = useHousehold();
+  const [name, setName] = useState<string | null>(null);
   const rename = useMutation({
     mutationFn: () => apiClient.renameWorkspace(name ?? ''),
     onSuccess: async () => {
@@ -69,6 +134,111 @@ function HouseholdSection() {
       await refresh();
     },
   });
+  if (workspace.isPending) return <Loading />;
+  const detail = workspace.data;
+  if (!detail) return null;
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    rename.mutate();
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <SettingsSection
+        title={t('settings.householdName')}
+        description={t('settings.householdNameBody')}
+        footer={
+          admin ? (
+            <>
+              {rename.isSuccess ? (
+                <span className="text-caption text-positive normal-case">
+                  {t('settings.saved')}
+                </span>
+              ) : null}
+              <Button
+                type="submit"
+                size="sm"
+                loading={rename.isPending}
+                disabled={name === null || !name.trim()}
+              >
+                {t('common.save')}
+              </Button>
+            </>
+          ) : (
+            <span className="mr-auto text-ink-muted">{t('settings.adminOnly')}</span>
+          )
+        }
+      >
+        <div className="max-w-md">
+          <TextField
+            label={t('auth.fields.workspaceName')}
+            value={name ?? detail.name}
+            disabled={!admin}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </div>
+        {rename.isError ? <Notice tone="danger">{errorMessage(t, rename.error)}</Notice> : null}
+      </SettingsSection>
+    </form>
+  );
+}
+
+function NewHouseholdSection() {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const queryClient = useQueryClient();
+  const [name, setName] = useState('');
+  const create = useMutation({
+    mutationFn: () => apiClient.createWorkspace(name),
+    onSuccess: async () => {
+      setName('');
+      await queryClient.invalidateQueries({ queryKey: queryKeys.me() });
+    },
+  });
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    create.mutate();
+  }
+  return (
+    <form onSubmit={submit}>
+      <SettingsSection
+        title={t('settings.newHousehold')}
+        description={t('settings.newHouseholdBody')}
+        footer={
+          <Button
+            type="submit"
+            variant="secondary"
+            size="sm"
+            loading={create.isPending}
+            disabled={!name.trim()}
+          >
+            {t('settings.createHousehold')}
+          </Button>
+        }
+      >
+        <div className="max-w-md">
+          <TextField
+            label={t('auth.fields.workspaceName')}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </div>
+        {create.isSuccess ? (
+          <Notice tone="positive">{t('settings.householdCreated')}</Notice>
+        ) : null}
+        {create.isError ? <Notice tone="danger">{errorMessage(t, create.error)}</Notice> : null}
+      </SettingsSection>
+    </form>
+  );
+}
+
+function MembersSection() {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const { me, workspace, role, admin, refresh } = useHousehold();
+  const [email, setEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<Role>('MEMBER');
+  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const invite = useMutation({
     mutationFn: () => apiClient.createInvite(email, inviteRole),
     onSuccess: async (created) => {
@@ -91,17 +261,13 @@ function HouseholdSection() {
     mutationFn: (id: string) => apiClient.revokeInvite(id),
     onSuccess: refresh,
   });
-  const error = rename.error ?? changeRole.error ?? removeMember.error ?? revoke.error;
+  const error = changeRole.error ?? removeMember.error ?? revoke.error;
 
   if (workspace.isPending) return <Loading />;
   const detail = workspace.data;
   if (!detail) return null;
   const assignable = roles.filter((value) => value !== 'OWNER' || role === 'OWNER');
 
-  function submitRename(event: FormEvent) {
-    event.preventDefault();
-    rename.mutate();
-  }
   function submitInvite(event: FormEvent) {
     event.preventDefault();
     invite.mutate();
@@ -113,42 +279,19 @@ function HouseholdSection() {
   }
 
   return (
-    <Card className="flex flex-col gap-4">
-      <h2 className="text-heading">{t('settings.household')}</h2>
-      {admin ? (
-        <form onSubmit={submitRename} className="flex items-end gap-2">
-          <div className="flex-1">
-            <TextField
-              label={t('auth.fields.workspaceName')}
-              value={name ?? detail.name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
-          <Button
-            type="submit"
-            variant="secondary"
-            loading={rename.isPending}
-            disabled={name === null}
-          >
-            {t('common.save')}
-          </Button>
-        </form>
-      ) : (
-        <p>{detail.name}</p>
-      )}
-
-      <div className="flex flex-col gap-2">
-        <h3 className="text-body-strong">{t('settings.members')}</h3>
-        <ul className="flex flex-col divide-y divide-line">
+    <>
+      <SettingsSection title={t('settings.members')} description={t('settings.membersBody')}>
+        <ul className="-mx-5 -mb-5 flex flex-col divide-y divide-line border-t border-line">
           {detail.members.map((member) => {
             const self = member.userId === me.user.id;
             const canEdit = admin && !self && (member.role !== 'OWNER' || role === 'OWNER');
             return (
-              <li key={member.userId} className="flex flex-wrap items-center gap-3 py-2">
+              <li key={member.userId} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                <Avatar name={member.name} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-body-strong">
-                    {member.name}
-                    {self ? ` (${t('settings.you')})` : ''}
+                  <span className="flex items-center gap-2 text-body-strong">
+                    <span className="truncate">{member.name}</span>
+                    {self ? <StatusPill tone="brand">{t('settings.you')}</StatusPill> : null}
                   </span>
                   <span className="truncate text-caption text-ink-muted normal-case">
                     {member.email}
@@ -162,6 +305,7 @@ function HouseholdSection() {
                     onValueChange={(value) =>
                       changeRole.mutate({ userId: member.userId, next: value as Role })
                     }
+                    className="w-40"
                   >
                     {assignable.map((value) => (
                       <SelectItem key={value} value={value}>
@@ -170,142 +314,112 @@ function HouseholdSection() {
                     ))}
                   </Select>
                 ) : (
-                  <span className="text-caption text-ink-muted uppercase">
-                    {t(`roles.${member.role}`)}
-                  </span>
+                  <span className="w-40 px-3 text-ink-muted">{t(`roles.${member.role}`)}</span>
                 )}
-                {canEdit || self ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => removeMember.mutate(member.userId)}
-                  >
-                    {self ? t('settings.leave') : t('settings.remove')}
-                  </Button>
-                ) : null}
+                <div className="w-28 text-right">
+                  {canEdit || self ? (
+                    <Button
+                      variant="dangerGhost"
+                      size="sm"
+                      onClick={() => removeMember.mutate(member.userId)}
+                    >
+                      {self ? t('settings.leave') : t('settings.remove')}
+                    </Button>
+                  ) : null}
+                </div>
               </li>
             );
           })}
         </ul>
-      </div>
+        {error ? <Notice tone="danger">{errorMessage(t, error)}</Notice> : null}
+      </SettingsSection>
 
       {admin ? (
-        <div className="flex flex-col gap-3">
-          <h3 className="text-body-strong">{t('settings.invite')}</h3>
-          <form
-            onSubmit={submitInvite}
-            className="grid gap-3 md:grid-cols-[1fr_12rem_auto] md:items-end"
-          >
-            <TextField
-              label={t('auth.fields.email')}
-              type="email"
-              value={email}
-              error={fieldErrors(t, invite.error).email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-            <SelectField
-              label={t('settings.role')}
-              value={inviteRole}
-              onValueChange={(value) => setInviteRole(value as Role)}
-            >
-              {assignable.map((value) => (
-                <SelectItem key={value} value={value}>
-                  {t(`roles.${value}`)}
-                </SelectItem>
-              ))}
-            </SelectField>
-            <Button type="submit" loading={invite.isPending}>
-              {t('settings.inviteSubmit')}
-            </Button>
-          </form>
-          {invite.isError && !fieldErrors(t, invite.error).email ? (
-            <Notice tone="danger">{errorMessage(t, invite.error)}</Notice>
-          ) : null}
-          {inviteUrl ? (
-            <div className="flex flex-col gap-2 rounded-sm bg-surface-sunken p-3">
-              <p>{t('settings.inviteLink')}</p>
-              <code className="break-all text-caption normal-case">{inviteUrl}</code>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="self-start"
-                icon={<Copy aria-hidden className="size-4" />}
-                onClick={() => void copy()}
-              >
-                {copied ? t('settings.copied') : t('settings.copy')}
+        <form onSubmit={submitInvite}>
+          <SettingsSection
+            title={t('settings.invite')}
+            description={t('settings.inviteBody')}
+            footer={
+              <Button type="submit" size="sm" loading={invite.isPending} disabled={!email.trim()}>
+                {t('settings.inviteSubmit')}
               </Button>
+            }
+          >
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
+              <TextField
+                label={t('auth.fields.email')}
+                type="email"
+                value={email}
+                error={fieldErrors(t, invite.error).email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+              <SelectField
+                label={t('settings.role')}
+                value={inviteRole}
+                onValueChange={(value) => setInviteRole(value as Role)}
+              >
+                {assignable.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {t(`roles.${value}`)}
+                  </SelectItem>
+                ))}
+              </SelectField>
             </div>
-          ) : null}
-          {detail.invites.length > 0 ? (
-            <ul className="flex flex-col divide-y divide-line">
-              {detail.invites.map((pending) => (
-                <li key={pending.id} className="flex flex-wrap items-center gap-3 py-2">
-                  <span className="min-w-0 flex-1 truncate">
-                    {pending.email} · {t(`roles.${pending.role}`)}
-                  </span>
-                  <span className="text-caption text-ink-muted normal-case">
-                    {t('settings.expires', { date: formatDate(pending.expiresAt, 'sentence') })}
-                  </span>
-                  <Button variant="ghost" size="sm" onClick={() => revoke.mutate(pending.id)}>
-                    {t('settings.revoke')}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
+            {invite.isError && !fieldErrors(t, invite.error).email ? (
+              <Notice tone="danger">{errorMessage(t, invite.error)}</Notice>
+            ) : null}
+            {inviteUrl ? (
+              <div className="flex flex-col gap-2 rounded-sm border border-line bg-surface-sunken p-3">
+                <p>{t('settings.inviteLink')}</p>
+                <code className="text-caption break-all normal-case">{inviteUrl}</code>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="self-start"
+                  icon={<Copy aria-hidden className="size-4" />}
+                  onClick={() => void copy()}
+                >
+                  {copied ? t('settings.copied') : t('settings.copy')}
+                </Button>
+              </div>
+            ) : null}
+            {detail.invites.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                <h3 className="text-caption text-ink-muted uppercase">
+                  {t('settings.pendingInvites')}
+                </h3>
+                <ul className="flex flex-col divide-y divide-line rounded-sm border border-line">
+                  {detail.invites.map((pending) => (
+                    <li key={pending.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate">{pending.email}</span>
+                        <span className="text-caption text-ink-muted normal-case">
+                          {t(`roles.${pending.role}`)} ·{' '}
+                          {t('settings.expires', {
+                            date: formatDate(pending.expiresAt, 'sentence'),
+                          })}
+                        </span>
+                      </span>
+                      <StatusPill tone="warning">{t('settings.pending')}</StatusPill>
+                      <Button variant="ghost" size="sm" onClick={() => revoke.mutate(pending.id)}>
+                        {t('settings.revoke')}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </SettingsSection>
+        </form>
       ) : null}
-      {error ? <Notice tone="danger">{errorMessage(t, error)}</Notice> : null}
-      <NewHousehold />
-    </Card>
-  );
-}
-
-function NewHousehold() {
-  const { t } = useTranslation(['common', 'errors', 'categories']);
-  const queryClient = useQueryClient();
-  const [name, setName] = useState('');
-  const create = useMutation({
-    mutationFn: () => apiClient.createWorkspace(name),
-    onSuccess: async () => {
-      setName('');
-      await queryClient.invalidateQueries({ queryKey: queryKeys.me() });
-    },
-  });
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    create.mutate();
-  }
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-2 border-t border-line pt-4">
-      <h3 className="text-body-strong">{t('settings.newHousehold')}</h3>
-      <p className="text-ink-muted">{t('settings.newHouseholdBody')}</p>
-      <div className="flex items-end gap-2">
-        <div className="flex-1">
-          <TextField
-            label={t('auth.fields.workspaceName')}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </div>
-        <Button
-          type="submit"
-          variant="secondary"
-          loading={create.isPending}
-          disabled={!name.trim()}
-        >
-          {t('settings.createHousehold')}
-        </Button>
-      </div>
-      {create.isSuccess ? <Notice tone="positive">{t('settings.householdCreated')}</Notice> : null}
-      {create.isError ? <Notice tone="danger">{errorMessage(t, create.error)}</Notice> : null}
-    </form>
+    </>
   );
 }
 
 function EmailPreferencesSection() {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const queryClient = useQueryClient();
+  const id = useId();
   const { data: me } = useSuspenseQuery(meQueryOptions(apiClient));
   const save = useMutation({
     mutationFn: (patch: { notifyByEmail?: boolean; monthlyReportEmail?: boolean }) =>
@@ -313,25 +427,36 @@ function EmailPreferencesSection() {
     onSuccess: (next) => queryClient.setQueryData(queryKeys.me(), next),
   });
   const options = [
-    { key: 'notifyByEmail', label: t('settings.notifyByEmail') },
-    { key: 'monthlyReportEmail', label: t('settings.monthlyReportEmail') },
+    {
+      key: 'notifyByEmail',
+      label: t('settings.notifyByEmailTitle'),
+      description: t('settings.notifyByEmailBody'),
+    },
+    {
+      key: 'monthlyReportEmail',
+      label: t('settings.monthlyReportEmailTitle'),
+      description: t('settings.monthlyReportEmailBody'),
+    },
   ] as const;
   return (
-    <Card className="flex flex-col gap-3">
-      <h2 className="text-heading">{t('settings.emails')}</h2>
-      <p className="text-ink-muted">{t('settings.emailsBody')}</p>
+    <SettingsSection title={t('settings.emails')} description={t('settings.emailsBody')}>
       {options.map((option) => (
-        <CheckboxField
+        <SettingRow
           key={option.key}
           label={option.label}
-          checked={me.user[option.key]}
-          disabled={save.isPending}
-          onCheckedChange={(checked) => save.mutate({ [option.key]: checked })}
-        />
+          description={option.description}
+          htmlFor={`${id}-${option.key}`}
+        >
+          <Switch
+            id={`${id}-${option.key}`}
+            checked={me.user[option.key]}
+            disabled={save.isPending}
+            onCheckedChange={(checked) => save.mutate({ [option.key]: checked })}
+          />
+        </SettingRow>
       ))}
-      {save.isSuccess ? <Notice tone="positive">{t('settings.preferencesSaved')}</Notice> : null}
       {save.isError ? <Notice tone="danger">{errorMessage(t, save.error)}</Notice> : null}
-    </Card>
+    </SettingsSection>
   );
 }
 
@@ -351,35 +476,52 @@ function PasswordSection() {
     change.mutate();
   }
   return (
-    <Card>
-      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-        <h2 className="text-heading">{t('settings.password')}</h2>
-        <TextField
-          label={t('auth.fields.currentPassword')}
-          type="password"
-          autoComplete="current-password"
-          value={current}
-          onChange={(event) => setCurrent(event.target.value)}
-        />
-        <TextField
-          label={t('auth.fields.newPassword')}
-          type="password"
-          autoComplete="new-password"
-          hint={t('auth.fields.passwordHint', { minimum: PASSWORD_MIN_LENGTH })}
-          error={fieldErrors(t, change.error).newPassword}
-          value={next}
-          onChange={(event) => setNext(event.target.value)}
-        />
+    <form onSubmit={submit} noValidate>
+      <SettingsSection
+        title={t('settings.password')}
+        description={t('settings.passwordBody')}
+        footer={
+          <Button
+            type="submit"
+            size="sm"
+            variant="secondary"
+            loading={change.isPending}
+            disabled={!current || !next}
+          >
+            {t('settings.changePassword')}
+          </Button>
+        }
+      >
+        <div className="flex max-w-md flex-col gap-4">
+          <TextField
+            label={t('auth.fields.currentPassword')}
+            type="password"
+            autoComplete="current-password"
+            value={current}
+            onChange={(event) => setCurrent(event.target.value)}
+          />
+          <TextField
+            label={t('auth.fields.newPassword')}
+            type="password"
+            autoComplete="new-password"
+            hint={t('auth.fields.passwordHint', { minimum: PASSWORD_MIN_LENGTH })}
+            error={fieldErrors(t, change.error).newPassword}
+            value={next}
+            onChange={(event) => setNext(event.target.value)}
+          />
+        </div>
         {change.isSuccess ? <Notice tone="positive">{t('settings.passwordChanged')}</Notice> : null}
         {change.isError && !fieldErrors(t, change.error).newPassword ? (
           <Notice tone="danger">{errorMessage(t, change.error)}</Notice>
         ) : null}
-        <Button type="submit" variant="secondary" loading={change.isPending} className="self-start">
-          {t('settings.changePassword')}
-        </Button>
-      </form>
-    </Card>
+      </SettingsSection>
+    </form>
   );
+}
+
+/** Phones and the Expo app identify themselves; anything else counts as a computer. */
+function isMobile(userAgent: string | null): boolean {
+  return /android|iphone|ipad|mobile|facilitu\//i.test(userAgent ?? '');
 }
 
 function SessionsSection() {
@@ -391,28 +533,40 @@ function SessionsSection() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.sessions() }),
   });
   return (
-    <Card>
-      <h2 className="text-heading">{t('settings.sessions')}</h2>
-      <p className="text-ink-muted">{t('settings.sessionsBody')}</p>
-      <ul className="mt-2 flex flex-col divide-y divide-line">
-        {(sessions.data ?? []).map((session) => (
-          <li key={session.id} className="flex flex-wrap items-center gap-3 py-2">
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate">{session.userAgent ?? t('settings.unknownDevice')}</span>
-              <span className="text-caption text-ink-muted normal-case">
-                {t('settings.lastUsed', { date: formatDate(session.lastUsedAt, 'sentence') })}
+    <SettingsSection title={t('settings.sessions')} description={t('settings.sessionsBody')}>
+      <ul className="-mx-5 -mb-5 flex flex-col divide-y divide-line border-t border-line">
+        {(sessions.data ?? []).map((session) => {
+          const Icon = isMobile(session.userAgent) ? Smartphone : Monitor;
+          return (
+            <li key={session.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+              <span
+                aria-hidden
+                className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-sunken text-ink-muted"
+              >
+                <Icon className="size-[18px]" strokeWidth={1.75} />
               </span>
-            </span>
-            {session.current ? (
-              <span className="text-caption text-brand uppercase">{t('settings.thisDevice')}</span>
-            ) : (
-              <Button variant="ghost" size="sm" onClick={() => revoke.mutate(session.id)}>
-                {t('settings.signOutDevice')}
-              </Button>
-            )}
-          </li>
-        ))}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate">{session.userAgent ?? t('settings.unknownDevice')}</span>
+                <span className="text-caption text-ink-muted normal-case">
+                  {t('settings.lastUsed', { date: formatDate(session.lastUsedAt, 'sentence') })}
+                </span>
+              </span>
+              {session.current ? (
+                <StatusPill tone="positive">{t('settings.thisDevice')}</StatusPill>
+              ) : (
+                <Button
+                  variant="dangerGhost"
+                  size="sm"
+                  loading={revoke.isPending && revoke.variables === session.id}
+                  onClick={() => revoke.mutate(session.id)}
+                >
+                  {t('settings.signOutDevice')}
+                </Button>
+              )}
+            </li>
+          );
+        })}
       </ul>
-    </Card>
+    </SettingsSection>
   );
 }
