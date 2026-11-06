@@ -1,4 +1,4 @@
-import { SYNC_QUEUE } from '@facilitu/contracts';
+import { INSIGHTS_QUEUE, SYNC_QUEUE } from '@facilitu/contracts';
 import { BullModule } from '@nestjs/bullmq';
 import { type DynamicModule, Module } from '@nestjs/common';
 import { Redis } from 'ioredis';
@@ -6,6 +6,9 @@ import { Redis } from 'ioredis';
 import { WORKER_CONFIG, WorkerConfigModule } from './config/config.module.js';
 import type { Env } from './config/env.js';
 import { DbModule } from './db/db.module.js';
+import { InsightsProcessor } from './insights/insights.processor.js';
+import { InsightsScheduler } from './insights/insights.scheduler.js';
+import { SnapshotService } from './insights/snapshot.service.js';
 import { FINANCIAL_DATA_PROVIDER } from './provider/financial-data-provider.js';
 import { PluggyProvider } from './provider/pluggy.provider.js';
 import { RealtimePublisher } from './realtime/realtime.publisher.js';
@@ -31,7 +34,11 @@ export class WorkerModule {
             maxRetriesPerRequest: null,
           },
         }),
-        BullModule.registerQueue({ name: SYSTEM_QUEUE }, { name: SYNC_QUEUE }),
+        BullModule.registerQueue(
+          { name: SYSTEM_QUEUE },
+          { name: SYNC_QUEUE },
+          { name: INSIGHTS_QUEUE },
+        ),
         DbModule,
       ],
       providers: [
@@ -41,6 +48,9 @@ export class WorkerModule {
         SyncService,
         SyncProcessor,
         ReconcileScheduler,
+        SnapshotService,
+        InsightsProcessor,
+        InsightsScheduler,
         {
           provide: FINANCIAL_DATA_PROVIDER,
           inject: [WORKER_CONFIG],

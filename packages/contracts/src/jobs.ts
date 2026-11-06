@@ -33,6 +33,13 @@ export function syncJobId(connectionId: string): string {
   return `sync-${connectionId}`;
 }
 
+export const INSIGHTS_QUEUE = 'insights';
+
+export const insightsJobs = {
+  /** Daily: each account's balance for the current month (net worth history). */
+  snapshotBalances: 'snapshot-balances',
+} as const;
+
 /** Redis pub/sub channel: the worker publishes, every api instance emits to its sockets. */
 export const REALTIME_CHANNEL = 'facilitu:realtime';
 
