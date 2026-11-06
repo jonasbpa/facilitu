@@ -79,12 +79,12 @@ There is no logo yet. Until one is designed, set "Facilitu" in Bricolage Grotesq
 | `danger` | `#b42318` | `#f97066` | Act now: over budget, overdue bill, sync error, destructive buttons. As text on surface-raised and danger-soft. |
 | `danger-soft` | `#fde7e4` | `#3a1512` | Ground behind danger text. |
 | `on-danger` | `#ffffff` | `#1c0705` | Label on a danger fill (destructive button). |
-| `cat-1` | `#2f6fd6` | `#6ea2ff` | Category series 1 (dots, chart slices). Marks only, never text. |
-| `cat-2` | `#c2410c` | `#fb8c4a` | Category series 2. Marks only. |
-| `cat-3` | `#7c3aed` | `#a78bfa` | Category series 3. Marks only. |
-| `cat-4` | `#0f8a7e` | `#2dd4bf` | Category series 4. Marks only. |
-| `cat-5` | `#a16207` | `#eab308` | Category series 5. Marks only. |
-| `cat-6` | `#be185d` | `#f472b6` | Category series 6. Marks only. |
+| `cat-1` | `#2f6fd6` | `#5b8ff0` | Category series 1 (dots, chart slices). Marks only, never text. |
+| `cat-2` | `#c2410c` | `#dc6c33` | Category series 2. Marks only. |
+| `cat-3` | `#7c3aed` | `#9a7cf0` | Category series 3. Marks only. |
+| `cat-4` | `#0b8f7f` | `#17a896` | Category series 4. Marks only. |
+| `cat-5` | `#a16207` | `#b58b08` | Category series 5. Marks only. |
+| `cat-6` | `#be185d` | `#e0609f` | Category series 6. Marks only. |
 | `link` | `{brand}` | `{brand}` | Inline links: an alias of brand. |
 
 All text pairs named in the usage notes meet 4.5:1 and all marks and control borders meet 3:1, in both themes.

@@ -37,7 +37,7 @@ describe('tokens.json', () => {
     expect(source.color.surface).toMatchObject({ light: '#f4f7f3', dark: '#0e1512' });
     expect(source.color.brand).toMatchObject({ light: '#0b6b4f', dark: '#3dbb8c' });
     expect(source.color['on-danger']).toMatchObject({ light: '#ffffff', dark: '#1c0705' });
-    expect(source.color['cat-6']).toMatchObject({ light: '#be185d', dark: '#f472b6' });
+    expect(source.color['cat-6']).toMatchObject({ light: '#be185d', dark: '#e0609f' });
     expect(source.typography['display-balance']).toMatchObject({
       family: 'display',
       size: 40,
