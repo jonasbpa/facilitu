@@ -88,6 +88,21 @@ describe.skipIf(!hasServices)('insights api (PostgreSQL + Redis)', () => {
     ]);
   });
 
+  it('keeps uncategorized spending apart from uncategorized income', async () => {
+    await add('2026-10-05', 500_000, 'Salário');
+    await add('2026-10-06', -30_000, 'Restaurante');
+    await add('2026-10-07', -10_000, 'Mercado', 'groceries');
+    await add('2026-10-08', 4_000, 'Estorno do mercado', 'groceries');
+    const summary = monthSummarySchema.parse(
+      (await ana.get('/api/insights/summary?month=2026-10')).body,
+    );
+    expect(summary.byCategory).toEqual([
+      { categoryId: null, outCents: 30_000 },
+      // A refund nets against its category.
+      { categoryId: categories.get('groceries'), outCents: 6_000 },
+    ]);
+  });
+
   it('reports fees paid in the month', async () => {
     await add('2026-10-06', -380, 'IOF compra internacional');
     await add('2026-10-07', -1_590, 'Tarifa de manutenção');
