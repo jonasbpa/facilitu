@@ -12,11 +12,9 @@ const INSTALLMENT_SUFFIX = /\s*(?:-\s*)?(?:parc(?:ela)?\.?\s*)?\(?\d{1,2}\s*\/\s
 const CARD_MASK = /\s*\*{0,4}\d{4}\s*$/;
 
 function titleCase(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/(^|[\s/*.-])(\p{L})/gu, (_, start: string, letter: string) => {
-      return `${start}${letter.toUpperCase()}`;
-    });
+  return value.toLowerCase().replace(/(^|[\s/*-])(\p{L})/gu, (_, start: string, letter: string) => {
+    return `${start}${letter.toUpperCase()}`;
+  });
 }
 
 /**
