@@ -43,10 +43,14 @@ model User {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  memberships Membership[]
-  sessions    Session[]
-  emailTokens EmailToken[]
-  invitesSent Invite[]     @relation("InvitedBy")
+  memberships       Membership[]
+  sessions          Session[]
+  emailTokens       EmailToken[]
+  invitesSent       Invite[]      @relation("InvitedBy")
+  connections       Connection[]
+  accounts          Account[]
+  spentTransactions Transaction[] @relation("SpentBy")
+  importBatches     ImportBatch[]
 }
 
 model Workspace {
@@ -55,8 +59,16 @@ model Workspace {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  memberships Membership[]
-  invites     Invite[]
+  memberships      Membership[]
+  invites          Invite[]
+  connections      Connection[]
+  accounts         Account[]
+  transactions     Transaction[]
+  categories       Category[]
+  categoryRules    CategoryRule[]
+  merchantMemories MerchantMemory[]
+  importBatches    ImportBatch[]
+  syncRuns         SyncRun[]
 }
 
 model Membership {
@@ -126,4 +138,300 @@ model EmailToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, purpose])
+}
+
+// ---------------------------------------------------------------------------------------------
+// Finance data (Phases 3 and 4). Every table has workspaceId and an RLS policy (migration SQL).
+
+enum Visibility {
+  SHARED
+  PRIVATE
+}
+
+enum AccountType {
+  CHECKING
+  SAVINGS
+  CREDIT_CARD
+  INVESTMENT
+  LOAN
+  CASH
+  OTHER
+}
+
+/// Where a row came from: a provider sync, a file import, or typed by hand.
+enum DataSource {
+  PROVIDER
+  IMPORT
+  MANUAL
+}
+
+enum ConnectionStatus {
+  PENDING
+  UPDATING
+  UPDATED
+  LOGIN_ERROR
+  OUTDATED
+  WAITING_USER_INPUT
+  ERROR
+  DELETED
+}
+
+enum TransactionStatus {
+  PENDING
+  POSTED
+}
+
+/// How a transaction got its category, in the enrichment order of docs/PLAN.md section 6.
+enum CategorySource {
+  USER
+  RULE
+  MEMORY
+  PROVIDER
+}
+
+enum CategoryKind {
+  EXPENSE
+  INCOME
+  TRANSFER
+}
+
+enum SyncTrigger {
+  INITIAL
+  WEBHOOK
+  SCHEDULED
+  MANUAL
+}
+
+enum SyncStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum ImportFormat {
+  OFX
+  CSV
+}
+
+/// A provider item (one bank login). Pluggy keeps the credentials; we keep the item id.
+model Connection {
+  id                  String           @id @default(uuid(7)) @db.Uuid
+  workspaceId         String           @db.Uuid
+  ownerId             String           @db.Uuid
+  provider            String           @default("pluggy")
+  externalId          String
+  institutionName     String?
+  institutionImageUrl String?
+  status              ConnectionStatus @default(PENDING)
+  /// Provider status or error code, e.g. USER_AUTHORIZATION_EXPIRED. Never a message.
+  statusDetail        String?
+  consentExpiresAt    DateTime?
+  lastSyncAt          DateTime?
+  /// Set once the 12-month history was fetched; later syncs are incremental (PLAN section 3).
+  historySyncedAt     DateTime?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  owner     User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  accounts  Account[]
+  syncRuns  SyncRun[]
+
+  @@unique([provider, externalId])
+  @@index([workspaceId])
+}
+
+model Account {
+  id                   String      @id @default(uuid(7)) @db.Uuid
+  workspaceId          String      @db.Uuid
+  ownerId              String      @db.Uuid
+  connectionId         String?     @db.Uuid
+  externalId           String?
+  source               DataSource
+  type                 AccountType
+  name                 String
+  institutionName      String?
+  /// Last digits only, for display.
+  number               String?
+  currency             String      @default("BRL")
+  balanceCents         BigInt      @default(0)
+  balanceUpdatedAt     DateTime?
+  creditLimitCents     BigInt?
+  availableCreditCents BigInt?
+  /// Credit cards: day of the month the bill closes and is due.
+  closingDay           Int?
+  dueDay               Int?
+  visibility           Visibility  @default(SHARED)
+  archivedAt           DateTime?
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  owner         User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  connection    Connection?    @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  transactions  Transaction[]
+  importBatches ImportBatch[]
+  categoryRules CategoryRule[]
+
+  @@unique([connectionId, externalId])
+  @@index([workspaceId])
+}
+
+model Category {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  workspaceId String       @db.Uuid
+  /// System category key (translated by clients); null for categories the household created.
+  key         String?
+  /// Custom name; system categories use the translation of `key` unless renamed.
+  name        String?
+  parentId    String?      @db.Uuid
+  kind        CategoryKind
+  archivedAt  DateTime?
+  createdAt   DateTime     @default(now())
+
+  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  parent           Category?        @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children         Category[]       @relation("CategoryTree")
+  transactions     Transaction[]
+  rules            CategoryRule[]
+  merchantMemories MerchantMemory[]
+
+  @@unique([workspaceId, key])
+  @@index([workspaceId])
+}
+
+model Transaction {
+  id                String            @id @default(uuid(7)) @db.Uuid
+  workspaceId       String            @db.Uuid
+  accountId         String            @db.Uuid
+  externalId        String?
+  source            DataSource
+  importBatchId     String?           @db.Uuid
+  date              DateTime          @db.Date
+  /// Negative = money out, positive = money in (ADR 0005).
+  amountCents       BigInt
+  currency          String            @default("BRL")
+  status            TransactionStatus @default(POSTED)
+  descriptionRaw    String
+  description       String
+  merchantName      String?
+  /// Normalized merchant used by merchant memory.
+  merchantKey       String?
+  providerCategory  String?
+  categoryId        String?           @db.Uuid
+  categorySource    CategorySource?
+  notes             String?
+  tags              String[]          @default([])
+  ignored           Boolean           @default(false)
+  taxDeductible     Boolean           @default(false)
+  spentById         String?           @db.Uuid
+  /// Both legs of a transfer between the household's own accounts share this id.
+  transferPairId    String?           @db.Uuid
+  /// Split children point to the original; the original (isSplit) leaves totals.
+  parentId          String?           @db.Uuid
+  isSplit           Boolean           @default(false)
+  installmentNumber Int?
+  totalInstallments Int?
+  providerBillId    String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account     Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  category    Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  spentBy     User?         @relation("SpentBy", fields: [spentById], references: [id], onDelete: SetNull)
+  importBatch ImportBatch?  @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  parent      Transaction?  @relation("Split", fields: [parentId], references: [id], onDelete: Cascade)
+  children    Transaction[] @relation("Split")
+
+  @@unique([accountId, externalId])
+  @@index([workspaceId, date])
+  @@index([accountId, date])
+  @@index([transferPairId])
+  @@index([parentId])
+}
+
+/// "Description contains X" → category, optionally limited to one account. Lowest priority wins.
+model CategoryRule {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @db.Uuid
+  categoryId  String   @db.Uuid
+  /// Normalized text (lowercase, no accents) matched against the normalized description.
+  matchText   String
+  accountId   String?  @db.Uuid
+  priority    Int      @default(100)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  category  Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  account   Account?  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+/// The category the household last chose for a merchant.
+model MerchantMemory {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @db.Uuid
+  merchantKey String
+  categoryId  String   @db.Uuid
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  category  Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, merchantKey])
+}
+
+model ImportBatch {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  workspaceId   String       @db.Uuid
+  accountId     String       @db.Uuid
+  createdById   String       @db.Uuid
+  fileName      String
+  format        ImportFormat
+  totalRows     Int
+  importedRows  Int
+  duplicateRows Int
+  createdAt     DateTime     @default(now())
+
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account      Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  createdBy    User          @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@index([workspaceId])
+}
+
+model SyncRun {
+  id                   String      @id @default(uuid(7)) @db.Uuid
+  workspaceId          String      @db.Uuid
+  connectionId         String      @db.Uuid
+  trigger              SyncTrigger
+  status               SyncStatus  @default(RUNNING)
+  startedAt            DateTime    @default(now())
+  finishedAt           DateTime?
+  accountsUpserted     Int         @default(0)
+  transactionsUpserted Int         @default(0)
+  /// Error code only; details go to the logs without personal data.
+  errorCode            String?
+
+  workspace  Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  connection Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([connectionId, startedAt])
+}
+
+/// Provider webhooks, stored once per eventId (idempotency). System table: no workspace, no RLS.
+model WebhookEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  provider    String    @default("pluggy")
+  eventId     String
+  event       String
+  itemId      String?
+  payload     Json
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@unique([provider, eventId])
 }

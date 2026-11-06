@@ -10,6 +10,16 @@ import type { PrismaClient } from './generated/prisma/client.js';
  * TEST_DATABASE_URL is set, which CI does; use a dedicated database, it is truncated freely.
  */
 
+/**
+ * The same server with another database name, so packages whose tests run in parallel (turbo)
+ * never truncate each other's rows: `testDatabaseUrl(url, 'worker')` → `..._worker`.
+ */
+export function testDatabaseUrl(baseUrl: string, suffix: string): string {
+  const url = new URL(baseUrl);
+  url.pathname = `${url.pathname}_${suffix}`;
+  return url.toString();
+}
+
 /** Creates the database when missing and applies every migration. */
 export async function prepareTestDatabase(databaseUrl: string): Promise<void> {
   const target = new URL(databaseUrl);

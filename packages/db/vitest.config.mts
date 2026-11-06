@@ -1,4 +1,10 @@
+import { existsSync } from 'node:fs';
+
 import { defineConfig } from 'vitest/config';
+
+// TEST_DATABASE_URL turns on the row-level security tests (gitignored .env.test locally, the
+// workflow in CI).
+if (existsSync('.env.test')) process.loadEnvFile('.env.test');
 
 export default defineConfig({
   test: {
