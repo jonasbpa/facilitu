@@ -29,6 +29,7 @@ Facilitu is a household finance planner for Brazilian families.
 | [0012](adr/0012-shared-host-nginx-and-ci-deploy.md) | Shared host nginx as the edge; images built in CI and loaded over SSH | Accepted |
 | [0013](adr/0013-household-llm-keys.md) | The household brings its LLM key: OpenAI, Anthropic or DeepSeek, read-only tools, opt-in | Accepted |
 | [0014](adr/0014-mobile-app-and-push.md) | Mobile app on Expo SDK 58, tokens in secure storage, generic push through Expo | Accepted |
+| [0015](adr/0015-sign-in-methods-and-photos.md) | Profile and email change, photos in PostgreSQL, TOTP second step, Google/GitHub sign-in, passkeys | Accepted |
 
 ## 3. Pluggy constraints that shape the design
 
@@ -137,7 +138,7 @@ Transfer matching is critical: without it, a card bill is counted twice (the pur
 - Pluggy commercial contract; Pluggy Connect widget on web and mobile with `clientUserId`
 - Billing (Stripe or a Brazilian gateway with Pix), plans built around number of connections
 - LGPD: consent terms, privacy policy, data export, account deletion that also deletes provider items (Apple requires in-app account deletion)
-- MFA, field-level encryption for sensitive data, audit log, Sentry and OpenTelemetry, no personal data in logs
+- Field-level encryption for sensitive data (MFA done, ADR 0015), audit log, Sentry and OpenTelemetry, no personal data in logs
 - Admin backoffice
 - Backups and a restore runbook (deferred until then, see §9)
 
