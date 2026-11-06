@@ -8,6 +8,7 @@
   "scripts": {
     "preinstall": "node -e \"if(!(process.env.npm_config_user_agent||'').startsWith('pnpm/')){console.error('This repository uses pnpm. Run: corepack pnpm install');process.exit(1)}\"",
     "build": "turbo run build",
+    "build:mobile-deps": "turbo run build --filter=@facilitu/mobile^...",
     "check:workspace": "node scripts/check-workspace.mjs",
     "db:migrate": "pnpm --filter @facilitu/db run db:migrate",
     "db:deploy": "pnpm --filter @facilitu/db run db:deploy",
