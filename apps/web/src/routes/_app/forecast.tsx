@@ -8,7 +8,7 @@ import type { Category, RecurringEntry } from '@facilitu/contracts';
 import { formatDate } from '@facilitu/i18n';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { Pencil, Plus } from 'lucide-react';
+import { Flag, Pencil, Plus, TrendingDown, Wallet } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { apiClient } from '../../api';
 import { CategoryOptions } from '../../components/category-options';
 import { ChartFrame, LineChart, LineTable } from '../../components/charts';
+import { StatTile } from '../../components/stat-tile';
 import { Amount } from '../../components/money';
 import {
   Button,
@@ -25,7 +26,7 @@ import {
   MonthField,
   Notice,
   PageHeader,
-  Select,
+  SegmentedControl,
   SelectField,
   SelectItem,
   TextField,
@@ -67,17 +68,16 @@ function ForecastPage() {
       <PageHeader
         title={t('forecast.title')}
         actions={
-          <Select
+          <SegmentedControl
+            size="md"
             label={t('forecast.horizon')}
             value={String(days)}
             onValueChange={(value) => void navigate({ search: { days: Number(value) } })}
-          >
-            {horizons.map((value) => (
-              <SelectItem key={value} value={String(value)}>
-                {t('forecast.days', { count: value })}
-              </SelectItem>
-            ))}
-          </Select>
+            options={horizons.map((value) => ({
+              value: String(value),
+              label: t('forecast.days', { count: value }),
+            }))}
+          />
         }
       />
       <p className="text-ink-muted">{t('forecast.body')}</p>
@@ -99,25 +99,29 @@ function ForecastPage() {
               })}
             </Notice>
           ) : null}
-          <Card className="grid gap-4 sm:grid-cols-3">
-            <div className="flex flex-col gap-1">
-              <span className="text-caption text-ink-muted uppercase">{t('forecast.start')}</span>
-              <Amount cents={forecast.data.startBalanceCents} />
-            </div>
-            <div className="flex flex-col gap-1">
-              <span className="text-caption text-ink-muted uppercase">{t('forecast.lowest')}</span>
-              <Amount cents={forecast.data.lowest.balanceCents} />
-              <span className="text-caption text-ink-muted normal-case">
-                {t('forecast.lowestOn', {
-                  date: formatDate(forecast.data.lowest.date, 'sentence'),
-                })}
-              </span>
-            </div>
-            <div className="flex flex-col gap-1">
-              <span className="text-caption text-ink-muted uppercase">{t('forecast.end')}</span>
-              <Amount cents={forecast.data.endBalanceCents} />
-            </div>
-          </Card>
+          <dl className="grid gap-3 sm:grid-cols-3">
+            <StatTile
+              icon={Wallet}
+              tone="brand"
+              label={t('forecast.start')}
+              value={<Amount cents={forecast.data.startBalanceCents} size="heading" />}
+            />
+            <StatTile
+              icon={TrendingDown}
+              tone="neutral"
+              label={t('forecast.lowest')}
+              value={<Amount cents={forecast.data.lowest.balanceCents} size="heading" />}
+              detail={t('forecast.lowestOn', {
+                date: formatDate(forecast.data.lowest.date, 'sentence'),
+              })}
+            />
+            <StatTile
+              icon={Flag}
+              tone="neutral"
+              label={t('forecast.end')}
+              value={<Amount cents={forecast.data.endBalanceCents} size="heading" />}
+            />
+          </dl>
           <Card>
             <ChartFrame
               title={t('forecast.chart')}

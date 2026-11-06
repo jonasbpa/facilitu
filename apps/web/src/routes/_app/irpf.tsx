@@ -94,7 +94,7 @@ function IrpfPage() {
         <>
           <Card className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
-              <span className="text-caption text-ink-muted uppercase">{t('irpf.total')}</span>
+              <span className="text-body-strong text-ink-muted">{t('irpf.total')}</span>
               <Amount cents={irpf.data.totalCents} display />
             </div>
             {irpf.data.byCategory.length > 0 ? (
