@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  feeKindOf,
+  findDuplicateCharges,
+  findFees,
+  findPriceIncreases,
+  type Movement,
+} from './index.js';
+
+const movement = (
+  id: string,
+  date: string,
+  amountCents: number,
+  extra: Partial<Movement> = {},
+): Movement => ({
+  id,
+  accountId: 'card',
+  date,
+  amountCents,
+  description: 'Netflix',
+  merchantKey: 'netflix',
+  categoryKey: 'subscriptions',
+  installment: false,
+  ...extra,
+});
+
+describe('duplicate charges', () => {
+  it('pairs equal charges at the same merchant within a day, once', () => {
+    const found = findDuplicateCharges([
+      movement('a', '2026-11-01', -5_590),
+      movement('b', '2026-11-02', -5_590),
+      movement('c', '2026-11-02', -5_590),
+      movement('d', '2026-11-05', -5_590),
+      movement('e', '2026-11-02', -5_590, { accountId: 'other' }),
+      movement('f', '2026-11-02', -5_590, { merchantKey: 'spotify' }),
+      movement('g', '2026-11-03', -1_000, { installment: true }),
+      movement('h', '2026-11-03', -1_000, { installment: true }),
+    ]);
+    expect(found).toEqual([
+      {
+        key: 'duplicate:a:b',
+        ids: ['a', 'b'],
+        description: 'Netflix',
+        amountCents: 5_590,
+        date: '2026-11-02',
+      },
+    ]);
+  });
+});
+
+describe('price increases', () => {
+  it('flags a monthly charge that went up at least 5%', () => {
+    const found = findPriceIncreases([
+      movement('1', '2026-08-10', -3_990),
+      movement('2', '2026-09-10', -3_990),
+      movement('3', '2026-10-10', -4_490),
+    ]);
+    expect(found).toEqual([
+      {
+        key: 'price:netflix:2026-10',
+        merchantKey: 'netflix',
+        description: 'Netflix',
+        previousCents: 3_990,
+        currentCents: 4_490,
+        month: '2026-10',
+      },
+    ]);
+  });
+
+  it('ignores merchants charged several times a month or too few months', () => {
+    expect(
+      findPriceIncreases([
+        movement('1', '2026-09-10', -3_990),
+        movement('2', '2026-10-10', -4_990),
+      ]),
+    ).toEqual([]);
+    expect(
+      findPriceIncreases([
+        movement('1', '2026-08-10', -1_000),
+        movement('2', '2026-09-10', -1_000),
+        movement('3', '2026-10-10', -2_000),
+        movement('4', '2026-10-20', -2_000),
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe('fees', () => {
+  it('recognizes IOF, interest, late fees and bank fees', () => {
+    expect(feeKindOf({ description: 'IOF compra internacional', categoryKey: null })).toBe('IOF');
+    expect(feeKindOf({ description: 'Juros do rotativo', categoryKey: null })).toBe('INTEREST');
+    expect(feeKindOf({ description: 'Multa por atraso', categoryKey: null })).toBe('LATE_FEE');
+    expect(feeKindOf({ description: 'Anuidade', categoryKey: null })).toBe('ANNUAL_FEE');
+    expect(feeKindOf({ description: 'Cesta de Serviços', categoryKey: null })).toBe('BANK_FEE');
+    expect(feeKindOf({ description: 'Padaria', categoryKey: 'bank_fees' })).toBe('BANK_FEE');
+    expect(feeKindOf({ description: 'Viol', categoryKey: null })).toBeNull();
+  });
+
+  it('lists fees paid, not refunds', () => {
+    const fees = findFees([
+      movement('i', '2026-11-03', -380, { description: 'IOF' }),
+      movement('r', '2026-11-04', 380, { description: 'Estorno IOF' }),
+    ]);
+    expect(fees).toEqual([
+      {
+        key: 'fee:i',
+        id: 'i',
+        kind: 'IOF',
+        description: 'IOF',
+        amountCents: 380,
+        date: '2026-11-03',
+      },
+    ]);
+  });
+});
