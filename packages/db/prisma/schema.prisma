@@ -50,13 +50,14 @@ model User {
   memberships       Membership[]
   sessions          Session[]
   emailTokens       EmailToken[]
-  invitesSent       Invite[]        @relation("InvitedBy")
+  invitesSent       Invite[]         @relation("InvitedBy")
   connections       Connection[]
   accounts          Account[]
-  spentTransactions Transaction[]   @relation("SpentBy")
+  spentTransactions Transaction[]    @relation("SpentBy")
   importBatches     ImportBatch[]
   notifications     Notification[]
   monthlyReports    MonthlyReport[]
+  aiConversations   AiConversation[]
 }
 
 model Workspace {
@@ -82,6 +83,9 @@ model Workspace {
   balanceSnapshots BalanceSnapshot[]
   notifications    Notification[]
   monthlyReports   MonthlyReport[]
+  aiSettings       AiSettings?
+  aiCredentials    AiCredential[]
+  aiConversations  AiConversation[]
 }
 
 model Membership {
@@ -200,6 +204,7 @@ enum CategorySource {
   RULE
   MEMORY
   PROVIDER
+  LLM
 }
 
 enum CategoryKind {
@@ -356,6 +361,8 @@ model Transaction {
   installmentNumber Int?
   totalInstallments Int?
   providerBillId    String?
+  /// Last time this row went to the household's LLM for a category; each row goes only once.
+  llmCategorizedAt  DateTime?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
 
@@ -617,4 +624,84 @@ model MonthlyReport {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, userId, month])
+}
+
+// ---------------------------------------------------------------------------------------------
+// AI assistant. Every table has workspaceId and an RLS policy (migration SQL): settings and keys
+// belong to the household, conversations to the member who had them.
+
+enum AiProvider {
+  OPENAI
+  ANTHROPIC
+  DEEPSEEK
+}
+
+enum AiMessageRole {
+  USER
+  ASSISTANT
+}
+
+/// One per household. No provider means the assistant is off and nothing leaves the server.
+model AiSettings {
+  workspaceId             String      @id @db.Uuid
+  provider                AiProvider?
+  categorizationEnabled   Boolean     @default(false)
+  /// Why the last categorization run stopped, as an error code. Cleared by the next good run.
+  categorizationErrorCode String?
+  updatedAt               DateTime    @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+/// A household's API key for one provider, sealed with AI_KEY_SECRET (packages/llm).
+model AiCredential {
+  id          String     @id @default(uuid(7)) @db.Uuid
+  workspaceId String     @db.Uuid
+  provider    AiProvider
+  sealedKey   String
+  /// Last characters, so people can recognize the key. The rest never leaves the server.
+  keyHint     String
+  model       String
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, provider])
+}
+
+model AiConversation {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @db.Uuid
+  userId      String   @db.Uuid
+  title       String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  AiMessage[]
+
+  @@index([workspaceId, userId, updatedAt])
+}
+
+/// What was said. Tool calls and their results are not kept: they repeat on the next question.
+model AiMessage {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  workspaceId    String        @db.Uuid
+  conversationId String        @db.Uuid
+  userId         String        @db.Uuid
+  role           AiMessageRole
+  content        String
+  /// Set when the assistant could not answer (or not fully). A code, never a sentence.
+  errorCode      String?
+  provider       AiProvider?
+  model          String?
+  inputTokens    Int?
+  outputTokens   Int?
+  createdAt      DateTime      @default(now())
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
 }
