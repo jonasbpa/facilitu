@@ -3,7 +3,7 @@
   "build": {
     "base": {
       "node": "24.20.0",
-      "corepack": true,
+      "pnpm": "12.16.1",
       "env": { "EXPO_PUBLIC_API_URL": "https://facilitu.jonasbpa.dev" }
     },
     "development": {
