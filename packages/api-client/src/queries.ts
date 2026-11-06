@@ -19,6 +19,12 @@ export const queryKeys = {
   rules: () => ['finance', 'rules'] as const,
   imports: () => ['finance', 'imports'] as const,
   cards: () => ['finance', 'cards'] as const,
+  budgets: (month?: string) =>
+    month ? (['finance', 'budgets', month] as const) : (['finance', 'budgets'] as const),
+  goals: () => ['finance', 'goals'] as const,
+  recurring: () => ['finance', 'recurring'] as const,
+  forecast: (days: number) => ['finance', 'forecast', days] as const,
+  netWorth: () => ['finance', 'net-worth'] as const,
   card: (accountId: string) => ['finance', 'cards', accountId] as const,
   transactions: (query?: Omit<TransactionQuery, 'cursor'>) =>
     query ? (['finance', 'transactions', query] as const) : (['finance', 'transactions'] as const),
@@ -141,5 +147,40 @@ export function cardQueryOptions(client: ApiClient, accountId: string) {
   return queryOptions({
     queryKey: queryKeys.card(accountId),
     queryFn: ({ signal }) => client.getCard(accountId, signal),
+  });
+}
+
+export function budgetsQueryOptions(client: ApiClient, month: string) {
+  return queryOptions({
+    queryKey: queryKeys.budgets(month),
+    queryFn: ({ signal }) => client.getBudgets(month, signal),
+  });
+}
+
+export function goalsQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.goals(),
+    queryFn: ({ signal }) => client.getGoals(signal),
+  });
+}
+
+export function recurringQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.recurring(),
+    queryFn: ({ signal }) => client.listRecurring(signal),
+  });
+}
+
+export function forecastQueryOptions(client: ApiClient, days: number) {
+  return queryOptions({
+    queryKey: queryKeys.forecast(days),
+    queryFn: ({ signal }) => client.getForecast(days, signal),
+  });
+}
+
+export function netWorthQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.netWorth(),
+    queryFn: ({ signal }) => client.getNetWorth(signal),
   });
 }

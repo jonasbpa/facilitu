@@ -5,6 +5,22 @@ import {
   apiErrorSchema,
   type AuthResponse,
   authResponseSchema,
+  type BudgetOverview,
+  budgetOverviewSchema,
+  type CreateGoalRequest,
+  type CreateRecurringEntryRequest,
+  type Forecast,
+  forecastSchema,
+  type Goal,
+  goalSchema,
+  type GoalsResponse,
+  goalsResponseSchema,
+  type NetWorth,
+  netWorthSchema,
+  type RecurringEntry,
+  recurringEntrySchema,
+  type UpdateGoalRequest,
+  type UpdateRecurringEntryRequest,
   type BulkUpdateTransactionsRequest,
   bulkUpdateResponseSchema,
   type CardDetail,
@@ -404,6 +420,51 @@ export function createApiClient({
     },
     getCard(accountId: string, signal?: AbortSignal): Promise<CardDetail> {
       return get(`/cards/${accountId}`, cardDetailSchema, signal);
+    },
+
+    // --- Planning ----------------------------------------------------------------------------
+    getBudgets(month: string | undefined, signal?: AbortSignal): Promise<BudgetOverview> {
+      return get(`/budgets${toQueryString({ month })}`, budgetOverviewSchema, signal);
+    },
+    setBudget(categoryId: string, amountCents: number): Promise<void> {
+      return request(`/budgets/${categoryId}`, {
+        method: 'PUT',
+        body: { amountCents },
+        schema: empty,
+      });
+    },
+    deleteBudget(categoryId: string): Promise<void> {
+      return del(`/budgets/${categoryId}`);
+    },
+    getGoals(signal?: AbortSignal): Promise<GoalsResponse> {
+      return get('/goals', goalsResponseSchema, signal);
+    },
+    createGoal(body: CreateGoalRequest): Promise<Goal> {
+      return post('/goals', body, goalSchema);
+    },
+    updateGoal(id: string, body: UpdateGoalRequest): Promise<Goal> {
+      return patch(`/goals/${id}`, body, goalSchema);
+    },
+    deleteGoal(id: string): Promise<void> {
+      return del(`/goals/${id}`);
+    },
+    listRecurring(signal?: AbortSignal): Promise<RecurringEntry[]> {
+      return get('/recurring', z.array(recurringEntrySchema), signal);
+    },
+    createRecurring(body: CreateRecurringEntryRequest): Promise<RecurringEntry> {
+      return post('/recurring', body, recurringEntrySchema);
+    },
+    updateRecurring(id: string, body: UpdateRecurringEntryRequest): Promise<RecurringEntry> {
+      return patch(`/recurring/${id}`, body, recurringEntrySchema);
+    },
+    deleteRecurring(id: string): Promise<void> {
+      return del(`/recurring/${id}`);
+    },
+    getForecast(days: number, signal?: AbortSignal): Promise<Forecast> {
+      return get(`/forecast?days=${String(days)}`, forecastSchema, signal);
+    },
+    getNetWorth(signal?: AbortSignal): Promise<NetWorth> {
+      return get('/net-worth', netWorthSchema, signal);
     },
 
     // --- Imports -----------------------------------------------------------------------------

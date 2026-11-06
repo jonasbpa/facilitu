@@ -1,4 +1,4 @@
-import { formatMoney } from '@facilitu/i18n';
+import { formatMoney, MINUS_SIGN } from '@facilitu/i18n';
 import { type ReactNode, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -36,6 +36,7 @@ function niceMax(value: number): number {
 
 function compactMoney(cents: number, hidden: boolean): string {
   if (hidden) return formatMoney(cents, { hidden: true });
+  if (cents < 0) return `${MINUS_SIGN}${compactMoney(-cents, false)}`;
   const reais = cents / 100;
   if (reais >= 1000) {
     return `R$ ${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }).format(reais / 1000)} mil`;
@@ -342,5 +343,214 @@ export function Meter({
         style={{ width: `${String(Math.min(100, Math.max(ratio > 0 ? 2 : 0, ratio * 100)))}%` }}
       />
     </span>
+  );
+}
+
+export interface LinePoint {
+  key: string;
+  /** Axis and tooltip label. */
+  label: string;
+  /** Cents; may be negative. */
+  value: number;
+}
+
+function niceRange(values: readonly number[]): [number, number] {
+  const max = Math.max(0, ...values);
+  const min = Math.min(0, ...values);
+  const span = niceMax(Math.max(max, -min));
+  return [min < 0 ? -niceMax(-min) : 0, max > 0 ? niceMax(max) : min < 0 ? 0 : span];
+}
+
+/**
+ * One series over time: a 2px line with a 10% wash, a zero line when values cross it, and a
+ * crosshair that snaps to the nearest point (pointer, or arrow keys once focused).
+ */
+export function LineChart({
+  points,
+  label,
+  height = 180,
+  strokeClass = 'stroke-brand',
+  fillClass = 'fill-brand/10',
+  dotClass = 'bg-brand',
+  tickEvery = 1,
+}: {
+  points: readonly LinePoint[];
+  label: string;
+  height?: number;
+  strokeClass?: string;
+  fillClass?: string;
+  dotClass?: string;
+  /** Show every n-th x label (daily series). */
+  tickEvery?: number;
+}) {
+  const { hidden } = useHideValues();
+  const [active, setActive] = useState<number | null>(null);
+  const tooltipId = useId();
+  const [low, high] = niceRange(points.map((point) => point.value));
+  const span = high - low || 1;
+  const width = 600;
+  const x = (index: number) =>
+    points.length <= 1 ? width / 2 : (index / (points.length - 1)) * width;
+  const y = (value: number) => ((high - value) / span) * height;
+  const path = points
+    .map(
+      (point, index) =>
+        `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)},${y(point.value).toFixed(1)}`,
+    )
+    .join(' ');
+  const area = `${path} L${x(points.length - 1).toFixed(1)},${y(Math.max(low, 0)).toFixed(1)} L${x(0).toFixed(1)},${y(Math.max(low, 0)).toFixed(1)} Z`;
+  const ticks = low < 0 && high > 0 ? [high, 0, low] : [high, (high + low) / 2, low];
+  const current = active === null ? null : points[active];
+
+  function pick(event: { clientX: number; currentTarget: HTMLElement }) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+    setActive(Math.round(ratio * (points.length - 1)));
+  }
+
+  return (
+    <div className="flex gap-2">
+      <div
+        aria-hidden
+        className="flex shrink-0 flex-col justify-between text-right text-caption text-ink-muted normal-case tabular-nums"
+        style={{ height }}
+      >
+        {ticks.map((tick) => (
+          <span key={tick}>{compactMoney(tick, hidden)}</span>
+        ))}
+      </div>
+      <div className="relative min-w-0 flex-1">
+        <div
+          role="group"
+          tabIndex={0}
+          aria-label={label}
+          aria-describedby={current ? tooltipId : undefined}
+          className={cx('relative rounded-sm', focusRing)}
+          style={{ height }}
+          onPointerMove={pick}
+          onPointerDown={pick}
+          onPointerLeave={() => setActive(null)}
+          onBlur={() => setActive(null)}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            const step = event.key === 'ArrowRight' ? 1 : -1;
+            setActive((index) =>
+              Math.min(
+                points.length - 1,
+                Math.max(0, (index ?? (step > 0 ? -1 : points.length)) + step),
+              ),
+            );
+          }}
+        >
+          <svg
+            aria-hidden
+            viewBox={`0 0 ${String(width)} ${String(height)}`}
+            preserveAspectRatio="none"
+            className="absolute inset-0 h-full w-full overflow-visible"
+          >
+            {ticks.map((tick) => (
+              <line
+                key={tick}
+                x1={0}
+                x2={width}
+                y1={y(tick)}
+                y2={y(tick)}
+                className={tick === 0 ? 'stroke-line-strong' : 'stroke-line'}
+                strokeWidth={1}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+            <path d={area} className={fillClass} stroke="none" />
+            <path
+              d={path}
+              fill="none"
+              className={strokeClass}
+              strokeWidth={2}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+          {current && active !== null ? (
+            <>
+              <span
+                aria-hidden
+                className="pointer-events-none absolute top-0 h-full w-px bg-line-strong"
+                style={{ left: `${String((x(active) / width) * 100)}%` }}
+              />
+              <span
+                aria-hidden
+                className={cx(
+                  'pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-surface-raised',
+                  dotClass,
+                )}
+                style={{
+                  left: `${String((x(active) / width) * 100)}%`,
+                  top: `${String((y(current.value) / height) * 100)}%`,
+                }}
+              />
+              <div
+                id={tooltipId}
+                role="tooltip"
+                className="pointer-events-none absolute -top-2 z-10 -translate-x-1/2 -translate-y-full rounded-md border border-line bg-surface-raised px-3 py-2 whitespace-nowrap shadow-md"
+                style={{
+                  left: `${String(Math.min(85, Math.max(15, (x(active) / width) * 100)))}%`,
+                }}
+              >
+                <p className="text-body-strong tabular-nums">
+                  {formatMoney(current.value, { hidden })}
+                </p>
+                <p className="text-caption text-ink-muted normal-case">{current.label}</p>
+              </div>
+            </>
+          ) : null}
+        </div>
+        <div aria-hidden className="mt-1 flex justify-between gap-1">
+          {points
+            .filter((_, index) => index % tickEvery === 0 || index === points.length - 1)
+            .map((point) => (
+              <span key={point.key} className="truncate text-caption text-ink-muted normal-case">
+                {point.label}
+              </span>
+            ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Table twin of a line chart. */
+export function LineTable({
+  points,
+  firstColumn,
+  valueColumn,
+}: {
+  points: readonly LinePoint[];
+  firstColumn: string;
+  valueColumn: string;
+}) {
+  const { hidden } = useHideValues();
+  return (
+    <div className="max-h-80 overflow-auto">
+      <table className="w-full text-left">
+        <thead className="sticky top-0 bg-surface-sunken text-caption text-ink-muted uppercase">
+          <tr>
+            <th className="px-3 py-2 font-medium">{firstColumn}</th>
+            <th className="px-3 py-2 text-right font-medium">{valueColumn}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {points.map((point) => (
+            <tr key={point.key}>
+              <td className="px-3 py-2">{point.label}</td>
+              <td className="px-3 py-2 text-right tabular-nums">
+                {formatMoney(point.value, { hidden })}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

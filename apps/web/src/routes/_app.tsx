@@ -3,15 +3,19 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import { createFileRoute, Link, Outlet, redirect, useNavigate } from '@tanstack/react-router';
 import {
   ArrowLeftRight,
+  ChartLine,
   CreditCard,
+  Gauge,
   Eye,
   EyeOff,
   FileUp,
   Landmark,
   LayoutDashboard,
   LogOut,
+  Scale,
   Settings,
   Tags,
+  Target,
 } from 'lucide-react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -44,6 +48,10 @@ const navItems = [
   { to: '/accounts', key: 'accounts', icon: Landmark },
   { to: '/transactions', key: 'transactions', icon: ArrowLeftRight },
   { to: '/cards', key: 'cards', icon: CreditCard },
+  { to: '/budgets', key: 'budgets', icon: Gauge },
+  { to: '/goals', key: 'goals', icon: Target },
+  { to: '/forecast', key: 'forecast', icon: ChartLine },
+  { to: '/net-worth', key: 'netWorth', icon: Scale },
   { to: '/categories', key: 'categories', icon: Tags },
   { to: '/import', key: 'import', icon: FileUp },
   { to: '/settings', key: 'settings', icon: Settings },
