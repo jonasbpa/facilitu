@@ -29,6 +29,8 @@ export const serverErrorCodes = [
   'NOT_EDITABLE',
   'INVALID_SPLIT',
   'IMPORT_UNREADABLE',
+  // Planning (Phase 6)
+  'BUDGET_OVERLAP',
 ] as const;
 
 /** Produced by clients (see `@facilitu/api-client`), never sent by the API. */
@@ -67,6 +69,7 @@ export const errorStatus = {
   NOT_EDITABLE: 409,
   INVALID_SPLIT: 400,
   IMPORT_UNREADABLE: 400,
+  BUDGET_OVERLAP: 409,
 } as const satisfies Record<ServerErrorCode, number>;
 
 /** Interpolation values for a translated message. Keep them free of personal data. */

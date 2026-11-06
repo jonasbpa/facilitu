@@ -23,6 +23,7 @@
   "NOT_EDITABLE": "Este lançamento veio do banco e não pode ser alterado assim.",
   "INVALID_SPLIT": "As partes precisam somar o valor do lançamento, com o mesmo sinal.",
   "IMPORT_UNREADABLE": "Não conseguimos ler este arquivo. Envie um OFX ou um CSV com colunas de data, descrição e valor.",
+  "BUDGET_OVERLAP": "Esta categoria já está coberta pelo orçamento da categoria principal ou de uma subcategoria. Remova aquele orçamento antes.",
   "validation": {
     "REQUIRED": "Preencha este campo.",
     "INVALID_TYPE": "Valor inválido.",
