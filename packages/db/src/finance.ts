@@ -1,0 +1,175 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  addDays,
+  type CategorizationContext,
+  categorize,
+  cleanDescription,
+  type DateOnly,
+  fromDateOnly,
+  matchTransfers,
+  merchantKeyOf,
+  systemCategories,
+  toDateOnly,
+} from '@facilitoo/domain';
+
+import type { CategorySource } from './generated/prisma/enums.js';
+import type { Tx } from './tenant.js';
+
+/**
+ * Finance helpers shared by the api (imports, manual entries) and the worker (provider sync).
+ * Every function takes a tenant transaction (`withTenant`), so RLS applies.
+ */
+
+/** Creates the system category tree for a workspace when missing; returns key → id. */
+export async function ensureSystemCategories(
+  tx: Tx,
+  workspaceId: string,
+): Promise<Map<string, string>> {
+  const load = async () => {
+    const rows = await tx.category.findMany({
+      where: { workspaceId, key: { not: null } },
+      select: { id: true, key: true },
+    });
+    return new Map(rows.map((row) => [row.key ?? '', row.id]));
+  };
+  let byKey = await load();
+  if (byKey.size >= systemCategories.length) return byKey;
+
+  for (const level of [false, true]) {
+    const missing = systemCategories.filter(
+      (category) => Boolean(category.parent) === level && !byKey.has(category.key),
+    );
+    if (missing.length === 0) continue;
+    await tx.category.createMany({
+      data: missing.map((category) => ({
+        workspaceId,
+        key: category.key,
+        kind: category.kind,
+        parentId: category.parent ? (byKey.get(category.parent) ?? null) : null,
+      })),
+      skipDuplicates: true,
+    });
+    byKey = await load();
+  }
+  return byKey;
+}
+
+/** Rules, merchant memory and the category ids the categorizer needs, loaded once per batch. */
+export async function loadCategorizationContext(
+  tx: Tx,
+  workspaceId: string,
+): Promise<CategorizationContext> {
+  const categoryIdByKey = await ensureSystemCategories(tx, workspaceId);
+  const [rules, memories] = await Promise.all([
+    tx.categoryRule.findMany({ where: { workspaceId } }),
+    tx.merchantMemory.findMany({ where: { workspaceId } }),
+  ]);
+  return {
+    rules,
+    memory: new Map(memories.map((memory) => [memory.merchantKey, memory.categoryId])),
+    categoryIdByKey,
+  };
+}
+
+export interface NewTransactionInput {
+  accountId: string;
+  descriptionRaw: string;
+  merchantName?: string | null;
+  providerCategory?: string | null;
+}
+
+export interface Enrichment {
+  description: string;
+  merchantKey: string | null;
+  categoryId: string | null;
+  categorySource: CategorySource | null;
+}
+
+/** Description cleanup, merchant key and category for a transaction seen for the first time. */
+export function enrichTransaction(
+  input: NewTransactionInput,
+  context: CategorizationContext,
+): Enrichment {
+  const description = cleanDescription(input.descriptionRaw);
+  const merchantKey = merchantKeyOf(description, input.merchantName);
+  const result = categorize(
+    {
+      description,
+      descriptionRaw: input.descriptionRaw,
+      merchantKey,
+      accountId: input.accountId,
+      providerCategory: input.providerCategory ?? null,
+    },
+    context,
+  );
+  return {
+    description,
+    merchantKey,
+    categoryId: result?.categoryId ?? null,
+    categorySource: result?.source ?? null,
+  };
+}
+
+/**
+ * Pairs transfers between the workspace's own accounts around [from, to] (docs/PLAN.md section
+ * 6) and gives both legs the transfer or card-payment category, unless a person chose one.
+ * Returns how many pairs it created.
+ */
+export async function applyTransferMatching(
+  tx: Tx,
+  workspaceId: string,
+  from: DateOnly,
+  to: DateOnly,
+): Promise<number> {
+  const candidates = await tx.transaction.findMany({
+    where: {
+      workspaceId,
+      transferPairId: null,
+      ignored: false,
+      isSplit: false,
+      parentId: null,
+      date: { gte: fromDateOnly(addDays(from, -5)), lte: fromDateOnly(addDays(to, 5)) },
+    },
+    select: {
+      id: true,
+      accountId: true,
+      date: true,
+      amountCents: true,
+      categorySource: true,
+      account: { select: { type: true } },
+    },
+  });
+  const byId = new Map(candidates.map((row) => [row.id, row]));
+  const pairs = matchTransfers(
+    candidates.map((row) => ({
+      id: row.id,
+      accountId: row.accountId,
+      accountType: row.account.type,
+      date: toDateOnly(row.date),
+      amountCents: Number(row.amountCents),
+    })),
+  );
+  if (pairs.length === 0) return 0;
+
+  const categories = await ensureSystemCategories(tx, workspaceId);
+  for (const [outflowId, inflowId] of pairs) {
+    const legs = [byId.get(outflowId), byId.get(inflowId)];
+    const card = legs.some((leg) => leg?.account.type === 'CREDIT_CARD');
+    const categoryId = categories.get(card ? 'card_payment' : 'transfer') ?? null;
+    const transferPairId = randomUUID();
+    await tx.transaction.updateMany({
+      where: { id: { in: [outflowId, inflowId] } },
+      data: { transferPairId },
+    });
+    await tx.transaction.updateMany({
+      // A category someone picked by hand stays; SQL `<> 'USER'` alone would skip NULLs.
+      where: {
+        id: { in: [outflowId, inflowId] },
+        OR: [{ categorySource: null }, { categorySource: { not: 'USER' } }],
+      },
+      data: { categoryId, categorySource: 'RULE' },
+    });
+  }
+  return pairs.length;
+}
