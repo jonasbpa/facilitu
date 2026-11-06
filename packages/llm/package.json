@@ -1,0 +1,35 @@
+{
+  "name": "@facilitu/llm",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Server-side LLM access: the household's provider (OpenAI, Anthropic or DeepSeek) behind one interface, and sealing of the stored API keys.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.4.0",
+    "openai": "7.49.0"
+  },
+  "devDependencies": {
+    "@facilitu/config": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
