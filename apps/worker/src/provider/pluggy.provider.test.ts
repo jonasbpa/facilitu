@@ -20,6 +20,27 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 describe('pluggyMappers', () => {
+  it('maps bills with positive totals and finance charges', () => {
+    expect(
+      pluggyMappers.bill({
+        id: 'b',
+        dueDate: '2026-11-10T03:00:00.000Z',
+        totalAmount: 1500.5,
+        minimumPaymentAmount: 225,
+        financeCharges: [
+          { type: 'IOF', amount: 3.8 },
+          { type: 'LATE_PAYMENT_INTEREST', amount: 0 },
+        ],
+      }),
+    ).toEqual({
+      externalId: 'b',
+      dueDate: '2026-11-10',
+      totalCents: 150_050,
+      minimumPaymentCents: 22_500,
+      financeCharges: [{ type: 'IOF', amountCents: 380 }],
+    });
+  });
+
   it('maps items, keeping only codes', () => {
     expect(
       pluggyMappers.item({

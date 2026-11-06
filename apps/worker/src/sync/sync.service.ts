@@ -29,6 +29,9 @@ export interface SyncOutcome {
   errorCode?: string;
 }
 
+/** Provider bills are read at most this often per card. */
+const BILLS_REFRESH_HOURS = 20;
+
 /** Long tenant transactions: a first sync writes up to a year of transactions per account. */
 const WRITE_TIMEOUT_MS = 120_000;
 
@@ -142,6 +145,8 @@ export class SyncService {
         }
       }
 
+      const billAccounts = await this.syncBills(connection.workspaceId, accounts);
+
       await withTenant(
         this.db,
         scope,
@@ -182,6 +187,9 @@ export class SyncService {
       await this.realtime.publish(connection.workspaceId, 'transactions:changed', {
         reason: 'sync',
       });
+      for (const accountId of billAccounts) {
+        await this.realtime.publish(connection.workspaceId, 'bill:updated', { accountId });
+      }
       this.logger.log(
         `Synced connection ${connectionId} (${trigger}): ${String(accounts.length)} accounts, ${String(transactionsUpserted)} transactions`,
       );
@@ -213,6 +221,62 @@ export class SyncService {
       // Retryable: BullMQ tries again with backoff.
       throw error;
     }
+  }
+
+  /**
+   * Provider bills of the connection's cards, at most once per BILLS_REFRESH_HOURS: the Bills
+   * product allows 30 calls a month per institution (PLAN section 3). A failure here never
+   * fails the sync, since bills are also derived from transactions. Returns the accounts whose
+   * bills were read.
+   */
+  async syncBills(
+    workspaceId: string,
+    accounts: readonly {
+      id: string;
+      type: string;
+      externalId: string | null;
+      billsSyncedAt: Date | null;
+    }[],
+    now = new Date(),
+  ): Promise<string[]> {
+    const threshold = now.getTime() - BILLS_REFRESH_HOURS * 3_600_000;
+    const due = accounts.filter(
+      (account) =>
+        account.type === 'CREDIT_CARD' &&
+        account.externalId &&
+        (!account.billsSyncedAt || account.billsSyncedAt.getTime() < threshold),
+    );
+    const synced: string[] = [];
+    for (const account of due) {
+      try {
+        const bills = await this.provider.listBills(account.externalId ?? '');
+        await withTenant(this.db, { workspaceId, userId: null }, async (tx) => {
+          for (const bill of bills) {
+            const data = {
+              dueDate: fromDateOnly(bill.dueDate),
+              totalCents: centsToDb(bill.totalCents),
+              minimumPaymentCents: nullableCents(bill.minimumPaymentCents),
+              financeChargesCents: centsToDb(
+                bill.financeCharges.reduce((sum, charge) => sum + charge.amountCents, 0),
+              ),
+              financeCharges: bill.financeCharges,
+            };
+            await tx.creditCardBill.upsert({
+              where: {
+                accountId_externalId: { accountId: account.id, externalId: bill.externalId },
+              },
+              create: { workspaceId, accountId: account.id, externalId: bill.externalId, ...data },
+              update: data,
+            });
+          }
+          await tx.account.update({ where: { id: account.id }, data: { billsSyncedAt: now } });
+        });
+        synced.push(account.id);
+      } catch (error) {
+        this.logger.warn(`Bills of account ${account.id} not synced: ${String(error)}`);
+      }
+    }
+    return synced;
   }
 
   /**

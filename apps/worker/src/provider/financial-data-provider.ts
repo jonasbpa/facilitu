@@ -43,6 +43,17 @@ export interface ProviderTransaction {
   providerBillId: string | null;
 }
 
+/** A credit card bill as the provider reports it (Pluggy's Bills product). */
+export interface ProviderBill {
+  externalId: string;
+  dueDate: DateOnly;
+  /** Positive: what the bill asks for. */
+  totalCents: number;
+  minimumPaymentCents: number | null;
+  /** IOF, interest, late fees, positive. */
+  financeCharges: { type: string; amountCents: number }[];
+}
+
 export interface FinancialDataProvider {
   readonly name: string;
   getItem(externalId: string): Promise<ProviderItem>;
@@ -51,6 +62,8 @@ export interface FinancialDataProvider {
     account: { externalId: string; type: AccountType },
     range: { from: DateOnly; to: DateOnly },
   ): Promise<ProviderTransaction[]>;
+  /** Bills of a credit card account; empty when the connector has no Bills product. */
+  listBills(accountExternalId: string): Promise<ProviderBill[]>;
 }
 
 /** Errors with a code the sync stores on the SyncRun and the connection. */

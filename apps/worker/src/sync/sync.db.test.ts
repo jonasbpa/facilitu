@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parseEnv } from '../config/env.js';
 import {
   type FinancialDataProvider,
+  type ProviderBill,
   ProviderError,
   type ProviderItem,
   type ProviderTransaction,
@@ -45,6 +46,8 @@ class FakeProvider implements FinancialDataProvider {
   failure: ProviderError | null = null;
   transactions: Record<string, ProviderTransaction[]> = {};
   ranges: { from: string; to: string }[] = [];
+  billCalls = 0;
+  bills: ProviderBill[] = [];
 
   getItem(): Promise<ProviderItem> {
     return this.failure ? Promise.reject(this.failure) : Promise.resolve(item);
@@ -80,6 +83,11 @@ class FakeProvider implements FinancialDataProvider {
   listTransactions(account: { externalId: string }, range: { from: string; to: string }) {
     this.ranges.push(range);
     return Promise.resolve(this.transactions[account.externalId] ?? []);
+  }
+
+  listBills() {
+    this.billCalls += 1;
+    return Promise.resolve(this.bills);
   }
 }
 
@@ -175,6 +183,33 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
       (Date.parse(incremental?.to ?? '') - Date.parse(incremental?.from ?? '')) / 86_400_000;
     expect(overlap).toBeLessThanOrEqual(8);
     expect(events.map((e) => e.event)).toContain('transactions:changed');
+  });
+
+  it('stores provider bills of cards at most once a day', async () => {
+    provider.bills = [
+      {
+        externalId: 'bill-1',
+        dueDate: '2026-11-10',
+        totalCents: 150_000,
+        minimumPaymentCents: 22_500,
+        financeCharges: [{ type: 'IOF', amountCents: 380 }],
+      },
+    ];
+    await sync.syncConnection(connectionId, 'INITIAL');
+    await sync.syncConnection(connectionId, 'WEBHOOK');
+    expect(provider.billCalls).toBe(1);
+    const bills = await withTenant(db, { workspaceId, userId: null }, (t) =>
+      t.creditCardBill.findMany(),
+    );
+    expect(bills).toEqual([
+      expect.objectContaining({
+        externalId: 'bill-1',
+        totalCents: 150_000n,
+        minimumPaymentCents: 22_500n,
+        financeChargesCents: 380n,
+      }),
+    ]);
+    expect(events.filter((e) => e.event === 'bill:updated')).toHaveLength(1);
   });
 
   it('never duplicates, follows bank changes and keeps the household edits', async () => {

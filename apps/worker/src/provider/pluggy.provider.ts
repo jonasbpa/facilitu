@@ -6,6 +6,7 @@ import {
   type FinancialDataProvider,
   ProviderError,
   type ProviderAccount,
+  type ProviderBill,
   type ProviderItem,
   type ProviderTransaction,
 } from './financial-data-provider.js';
@@ -51,6 +52,14 @@ interface PluggyTransaction {
     totalInstallments?: number | null;
     billId?: string | null;
   } | null;
+}
+
+interface PluggyBill {
+  id: string;
+  dueDate: string;
+  totalAmount?: number | null;
+  minimumPaymentAmount?: number | null;
+  financeCharges?: { type?: string | null; amount?: number | null }[] | null;
 }
 
 interface Page<T> {
@@ -153,6 +162,21 @@ export const pluggyMappers = {
       providerBillId: transaction.creditCardMetadata?.billId ?? null,
     };
   },
+
+  bill(bill: PluggyBill): ProviderBill {
+    return {
+      externalId: bill.id,
+      dueDate: todayIn(HOUSEHOLD_TIME_ZONE, new Date(bill.dueDate)),
+      totalCents: Math.abs(cents(bill.totalAmount) ?? 0),
+      minimumPaymentCents: cents(bill.minimumPaymentAmount),
+      financeCharges: (bill.financeCharges ?? [])
+        .filter((charge) => charge.amount)
+        .map((charge) => ({
+          type: charge.type ?? 'OTHER',
+          amountCents: Math.abs(cents(charge.amount) ?? 0),
+        })),
+    };
+  },
 };
 
 /**
@@ -215,6 +239,28 @@ export class PluggyProvider implements FinancialDataProvider {
       }
     }
     return transactions.map((transaction) => pluggyMappers.transaction(transaction, account.type));
+  }
+
+  /**
+   * GET /bills for one card. Connectors without the Bills product answer an empty page or an
+   * error; both mean "derive the bills from transactions".
+   */
+  async listBills(accountExternalId: string): Promise<ProviderBill[]> {
+    const bills: PluggyBill[] = [];
+    try {
+      for (let page = 1; ; page += 1) {
+        const result = await this.get<Page<PluggyBill>>('/bills', {
+          accountId: accountExternalId,
+          page: String(page),
+        });
+        bills.push(...result.results);
+        if (!result.totalPages || page >= result.totalPages) break;
+      }
+    } catch (error) {
+      if (error instanceof ProviderError && !error.retryable) return [];
+      throw error;
+    }
+    return bills.map((bill) => pluggyMappers.bill(bill));
   }
 
   private async get<T>(
