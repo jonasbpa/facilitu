@@ -3,9 +3,14 @@ name: Deploy
 # Push to main: run CI, build the four arm64 images natively, stream them to the server over SSH
 # (no registry) and roll out with deploy/deploy.sh. The deploy job is skipped until the repository
 # variable DEPLOY_ENABLED is set to "true" (see deploy/README.md for the secrets it needs).
+# A push that only touches docs runs nothing. One that only touches the mobile app or the workflows
+# runs CI but no rollout, since the server would get the same images. A manual run always deploys.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   workflow_dispatch:
 
 # Never cancel a rollout halfway; queue the next one instead.
@@ -20,9 +25,32 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  # Lists what cannot change the server. Everything else deploys, so a new folder is safe by default.
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      server: ${{ steps.diff.outputs.server }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          server=true
+          # A manual run, or a base that no longer exists (new branch, force push), always deploys.
+          if [ "$EVENT" = push ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            affected=$(git diff --name-only "$BEFORE" "$GITHUB_SHA"               | grep -vE '^(apps/mobile/|docs/|\.github/)|\.md$' || true)
+            if [ -z "$affected" ]; then server=false; fi
+          fi
+          echo "server=$server" >> "$GITHUB_OUTPUT"
+
   deploy:
-    needs: ci
-    if: vars.DEPLOY_ENABLED == 'true'
+    needs: [ci, changes]
+    if: vars.DEPLOY_ENABLED == 'true' && needs.changes.outputs.server == 'true'
     # The server is arm64; building on an arm64 runner avoids QEMU emulation.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
