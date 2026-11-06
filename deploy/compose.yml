@@ -87,6 +87,8 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       PLUGGY_WEBHOOK_SECRET: ${PLUGGY_WEBHOOK_SECRET:-}
       PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
+      # Seals the households' LLM keys; the assistant is unavailable without it.
+      AI_KEY_SECRET: ${AI_KEY_SECRET:-}
     ports:
       - '127.0.0.1:${API_PORT:-3100}:3000'
     read_only: true
@@ -118,6 +120,7 @@ services:
       MAIL_TRANSPORT: ${MAIL_TRANSPORT:-log}
       MAIL_FROM: ${MAIL_FROM:-nao-responda@facilitu.jonasbpa.dev}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
+      AI_KEY_SECRET: ${AI_KEY_SECRET:-}
     read_only: true
     tmpfs: [/tmp]
     networks: [backend, egress]

@@ -89,6 +89,10 @@ Email stays log-only (`MAIL_TRANSPORT=log`) until Resend is set up; invites can 
 3. In `/srv/facilitu/.env`: `MAIL_TRANSPORT=resend`, `RESEND_API_KEY=<key>`, and `MAIL_FROM` on the verified domain.
 4. Run `deploy.sh` again (or wait for the next deploy). The api and the worker refuse to start with `resend` and no key.
 
+### AI assistant
+
+Set `AI_KEY_SECRET` once in `/srv/facilitu/.env` (`openssl rand -hex 32`), then recreate the api and the worker. It seals the LLM keys households save in Configurações ([ADR 0013](../docs/adr/0013-household-llm-keys.md)); nothing else is configured on the server. Without it the assistant shows as unavailable. Changing it makes saved keys unreadable, so households enter them again.
+
 The api sends account emails (verification, password reset, invites); the worker sends alert digests and the monthly summary on the 1st at 08:00 (America/Sao_Paulo), with links to `APP_ORIGIN`.
 
 ## One-time setup: GitHub

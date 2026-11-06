@@ -16,3 +16,4 @@ One file per decision: context, decision, consequences. A decision that changes 
 | [0010](0010-i18next.md) | i18next for translations | Accepted |
 | [0011](0011-build-and-test-tooling.md) | Build and test tooling | Accepted |
 | [0012](0012-shared-host-nginx-and-ci-deploy.md) | Shared host nginx edge and CI-built image deploys | Accepted |
+| [0013](0013-household-llm-keys.md) | The household brings its LLM key | Accepted |

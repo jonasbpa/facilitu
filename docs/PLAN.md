@@ -1,6 +1,6 @@
 # Facilitu — product and technical plan
 
-Status: Phases 1–7 done (AI assistant deferred) · last updated 2026-11-06
+Status: Phases 1–7 done · last updated 2026-11-06
 
 ## 1. Product
 
@@ -27,6 +27,7 @@ Facilitu is a household finance planner for Brazilian families.
 | [0010](adr/0010-i18next.md) | i18next for translations on web, mobile and server | Accepted |
 | [0011](adr/0011-build-and-test-tooling.md) | Build and test tooling: tsc-built ESM packages and apps, Vitest | Accepted |
 | [0012](adr/0012-shared-host-nginx-and-ci-deploy.md) | Shared host nginx as the edge; images built in CI and loaded over SSH | Accepted |
+| [0013](adr/0013-household-llm-keys.md) | The household brings its LLM key: OpenAI, Anthropic or DeepSeek, read-only tools, opt-in | Accepted |
 
 ## 3. Pluggy constraints that shape the design
 
@@ -60,6 +61,7 @@ packages/
   api-client/ typed client + TanStack Query hooks (web and mobile)
   tokens/     design tokens → CSS variables / Tailwind theme and an RN theme
   i18n/       translation catalogs (pt-BR first)
+  llm/        OpenAI, Anthropic and DeepSeek behind one interface, sealing of API keys (server only)
   config/     tsconfig, eslint, prettier presets
 ```
 
@@ -151,7 +153,7 @@ Each phase lands as one or more pull requests to `main`.
 | 4 | Transactions (done) | List, filters, bulk edit, split; categorization, rules, merchant memory; transfer matching; OFX/CSV import; manual accounts; export |
 | 5 | Credit cards (done) | Bills (provider and derived), installments, projections, best purchase day |
 | 6 | Planning (done) | Budgets, goals and emergency fund, recurring entries, cash flow forecast, net worth |
-| 7 | Insights (done; AI assistant deferred) | Dashboard, monthly report (page and email), anomaly alerts, IRPF helper, AI assistant |
+| 7 | Insights (done) | Dashboard, monthly report (page and email), anomaly alerts, IRPF helper, AI assistant |
 | 8 | Mobile | Expo app with the core screens, push alerts |
 | 9 | SaaS hardening | Pluggy Connect in production, billing, LGPD, admin, observability, backups, store release |
 
@@ -183,7 +185,13 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 - **Credit cards (Phase 5):** bills are named by the month they close in; a purchase before the closing date belongs to that bill, one on the closing day or later to the next ("melhor dia de compra" = closing day). Bills are derived from transactions (`packages/domain` cards.ts); provider bills (Pluggy `/bills`, read at most every 20 h per card for the 30-call quota) override the total of the bill with the same due date and add the minimum payment and finance charges. Payments in the next cycle pay a bill; without payment data in the card feed a past bill is never called overdue. Installments carry no purchase id, so purchases are grouped by account, merchant, count, amount and first bill, for both cycle-dated and purchase-dated feeds (to confirm in the data check); installments still to come give the open bill's expected total, six projected bills and the commitments per month.
 - **Planning (Phase 6):** budgets per expense category (subcategories count toward the parent; overlapping budgets refused), goals that follow a linked account's balance when the viewer can see it, the emergency fund suggested at six months of average spending, recurring entries, a day-by-day cash flow forecast of checking, savings and cash through recurring entries and unpaid card bills, and net worth from balances with a monthly history. Balance snapshots are stored per account (daily job) so history respects private accounts.
 - **Insights (Phase 7):** one definition of income and spending everywhere (`packages/db` spending.ts: no transfers, ignored rows, split originals or transfer-kind categories). Dashboard on the overview (month totals against the previous month, 12-month trend, by category, person and card), the monthly report page and email (1st of the month, 08:00, opt-out per member), and the IRPF helper (health, health insurance and education; never pharmacy; CSV export). Alerts are evaluated per member with that member's view after syncs, edits and imports (30 s debounce) and daily at 07:00: budgets at 80% and past 100%, duplicate charges (R$ 20 or more), subscription price increases, fees (IOF, interest, late, annual, bank), card bills due in three days and consents about to expire. One notification per finding (dedupe key), pushed over the socket; the important ones go out in one digest email.
-- **Deferred:** the AI assistant and the LLM categorization fallback wait for the choice of LLM provider.
+
+### AI assistant
+
+- **Per household ([ADR 0013](adr/0013-household-llm-keys.md)):** an admin saves an API key per provider (ChatGPT, Claude or DeepSeek) and turns one on; it stays off by default. The key is checked with the provider's free models list, sealed with `AI_KEY_SECRET` and never returned.
+- **Assistant:** members ask in `/assistant`; viewers cannot, since each question spends the household's key. The model calls read-only tools that use the same services as the screens, as the member asking, so RLS keeps other members' private accounts out. Answers stream over SSE and are kept per member (RLS). Limits: 30 questions per hour per member, 6 model turns per question, the last 20 messages as context.
+- **Data sent:** tool results carry amounts in reais and names instead of ids. Account numbers, raw descriptions, notes and internal ids are left out, and CPFs, long numbers and emails in descriptions are masked.
+- **LLM categorization:** a separate opt-in, step 4 of the enrichment. After syncs and imports, descriptions (one line per merchant, with direction only) of what has no category go out; each row goes once, and only empty categories are written (`CategorySource.LLM`).
 
 ## 9. Infrastructure
 
@@ -213,6 +221,7 @@ See [design-system.md](design-system.md). `packages/tokens` (`tokens.json`) is t
 ## 12. Security and privacy baseline
 
 - Provider API keys only on the backend; Pluggy stores bank credentials, we store item ids.
+- Households' LLM keys sealed with AES-256-GCM, bound to the workspace and provider, never returned; provider error text never logged, since it can quote the key.
 - RLS on every finance table; tenant id taken from the session, never from the request body.
 - Argon2 password hashing, short-lived access tokens, rotating refresh tokens, per-device sessions.
 - Private accounts invisible to other members, including in totals.
@@ -222,7 +231,6 @@ See [design-system.md](design-system.md). `packages/tokens` (`tokens.json`) is t
 ## 13. Open questions
 
 - What MeuPluggy returns per bank (bills, investments, loans, the sign of card amounts): answered by the Phase 3 data check once the Pluggy credentials are in place.
-- LLM provider and data-minimization rules for the AI assistant (Phase 7 item deferred until this is decided).
 - A per-zone custom Authenticated Origin Pulls certificate, if 443 on the host ever opens beyond Cloudflare (ADR 0012).
 - Move to TypeScript 7 once typescript-eslint supports it (ADR 0011).
 - Backup strategy (deferred).
