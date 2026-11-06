@@ -8,11 +8,12 @@ export type AiProvider = z.infer<typeof aiProviderSchema>;
 
 /**
  * What the settings screen offers before a key lists the real models. The first of each is the
- * default. Any model id the key can use is accepted: providers add models faster than we deploy.
+ * default, and the cheapest: the household pays per token. Any model id the key can use is
+ * accepted: providers add models faster than we deploy.
  */
 export const aiModelSuggestions: Record<AiProvider, readonly [string, ...string[]]> = {
-  OPENAI: ['gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-luna'],
-  ANTHROPIC: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+  OPENAI: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol'],
+  ANTHROPIC: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'],
   DEEPSEEK: ['deepseek-flash', 'deepseek-v4-pro'],
 };
 
