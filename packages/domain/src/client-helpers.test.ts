@@ -2,12 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { connectionAttention, connectionTone } from './connections.js';
 import { maskMoneyInText } from './mask-money.js';
-import {
-  centsToInput,
-  formatMoneyInput,
-  maskMoneyInput,
-  parseMoneyInput,
-} from './money-input.js';
+import { centsToInput, formatMoneyInput, maskMoneyInput, parseMoneyInput } from './money-input.js';
 import { monthRange, thisMonth } from './months.js';
 
 describe('parseMoneyInput', () => {
