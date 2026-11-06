@@ -1,8 +1,6 @@
 import { createFileRoute, Outlet } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 
-import { ApiStatus } from '../components/ApiStatus';
-
 /** Centered column for the signed-out pages, with the wordmark. */
 export const Route = createFileRoute('/_auth')({
   component: AuthLayout,
@@ -20,9 +18,6 @@ function AuthLayout() {
       <section className="flex flex-col gap-6 rounded-lg border border-line bg-surface-raised p-6">
         <Outlet />
       </section>
-      <footer className="px-1">
-        <ApiStatus />
-      </footer>
     </main>
   );
 }

@@ -9,7 +9,7 @@ describe('createI18n', () => {
     const i18n = createI18n();
     expect(i18n.isInitialized).toBe(true);
     expect(i18n.language).toBe('pt-BR');
-    expect(i18n.t('apiStatus.unavailable')).toBe('Indisponível');
+    expect(i18n.t('common.loading')).toBe('Carregando');
     expect(i18n.t('app.name')).toBe('Facilitu');
   });
 

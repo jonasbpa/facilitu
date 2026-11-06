@@ -14,7 +14,6 @@ import { useTranslation } from 'react-i18next';
 
 import { apiClient } from '../../api';
 import { AssistantSettings } from '../../components/assistant-settings';
-import { ApiStatus } from '../../components/ApiStatus';
 import {
   Button,
   Card,
@@ -41,9 +40,6 @@ function SettingsPage() {
       <EmailPreferencesSection />
       <PasswordSection />
       <SessionsSection />
-      <Card>
-        <ApiStatus />
-      </Card>
     </>
   );
 }
