@@ -54,7 +54,7 @@ Facilitu is a household finance planner for Brazilian families: bank and card ag
 
 ## Logo
 
-There is no logo yet. Until one is designed, set "Facilitu" in Bricolage Grotesque 700 in `brand` as the wordmark.
+There is no logo yet. Until one is designed, set "Facilitu" in Bricolage Grotesque 700 in `brand` as the wordmark. The favicon and the app icon use a monogram: a white "F" on `brand`.
 
 ## Color tokens
 

@@ -199,7 +199,7 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 - **App (`apps/mobile`, [ADR 0014](adr/0014-mobile-app-and-push.md)):** Expo SDK 58 and Expo Router. Five tabs (overview, transactions, cards, plan, more) lead to every web screen, assistant and imports included. Same shared packages as the web; pure helpers moved from `apps/web` to `packages/domain`.
 - **Sessions:** tokens in secure storage through a `TokenStore` in `packages/api-client`. A refresh that cannot reach the API no longer ends the session, on the web too.
 - **Push:** `PushDevice` per session, `notifyByPush` per member, and one generic message per alert evaluation through Expo.
-- **Still open:** the first EAS build and a check on a real phone (secure storage, push, statement upload, export sharing), Firebase credentials, `assetlinks.json`, an app icon.
+- **Still open:** the first EAS build and a check on a real phone (secure storage, push, statement upload, export sharing), Firebase credentials, `assetlinks.json`.
 
 ## 9. Infrastructure
 
