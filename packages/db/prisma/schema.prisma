@@ -30,6 +30,8 @@ enum Role {
 enum EmailTokenPurpose {
   VERIFY_EMAIL
   RESET_PASSWORD
+  /// Moves the account to the address in `EmailToken.newEmail`.
+  CHANGE_EMAIL
 }
 
 model User {
@@ -171,6 +173,8 @@ model EmailToken {
   tokenHash String            @unique
   expiresAt DateTime
   usedAt    DateTime?
+  /// CHANGE_EMAIL only: the address being confirmed, trimmed and lowercased.
+  newEmail  String?
   createdAt DateTime          @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

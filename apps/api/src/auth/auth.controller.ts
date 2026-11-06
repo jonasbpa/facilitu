@@ -1,6 +1,8 @@
 import {
   type AuthResponse,
+  changeEmailRequestSchema,
   changePasswordRequestSchema,
+  confirmEmailChangeRequestSchema,
   forgotPasswordRequestSchema,
   loginRequestSchema,
   type MeResponse,
@@ -11,6 +13,7 @@ import {
   signupRequestSchema,
   switchWorkspaceRequestSchema,
   updatePreferencesRequestSchema,
+  updateProfileRequestSchema,
   verifyEmailRequestSchema,
 } from '@facilitu/contracts';
 import {
@@ -125,6 +128,40 @@ export class AuthController {
     body: z.infer<typeof updatePreferencesRequestSchema>,
   ): Promise<MeResponse> {
     return this.auth.updatePreferences(auth, body);
+  }
+
+  @Patch('profile')
+  updateProfile(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(updateProfileRequestSchema))
+    body: z.infer<typeof updateProfileRequestSchema>,
+  ): Promise<MeResponse> {
+    return this.auth.updateProfile(auth, body);
+  }
+
+  @Post('email/change')
+  @HttpCode(HttpStatus.OK)
+  requestEmailChange(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(changeEmailRequestSchema))
+    body: z.infer<typeof changeEmailRequestSchema>,
+  ): Promise<MeResponse> {
+    return this.auth.requestEmailChange(auth, body);
+  }
+
+  @Delete('email/change')
+  cancelEmailChange(@CurrentAuth() auth: AuthContext): Promise<MeResponse> {
+    return this.auth.cancelEmailChange(auth);
+  }
+
+  @Public()
+  @Post('email/confirm')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  confirmEmailChange(
+    @Body(new ZodValidationPipe(confirmEmailChangeRequestSchema))
+    body: z.infer<typeof confirmEmailChangeRequestSchema>,
+  ): Promise<void> {
+    return this.auth.confirmEmailChange(body.token);
   }
 
   @Post('push-devices')

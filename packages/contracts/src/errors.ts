@@ -24,6 +24,7 @@ export const serverErrorCodes = [
   'LAST_OWNER',
   'INVITE_EMAIL_MISMATCH',
   'ALREADY_MEMBER',
+  'EMAIL_UNCHANGED',
   // Finance data (Phases 3 and 4)
   'CONNECTION_EXISTS',
   'NOT_EDITABLE',
@@ -74,6 +75,7 @@ export const errorStatus = {
   LAST_OWNER: 409,
   INVITE_EMAIL_MISMATCH: 403,
   ALREADY_MEMBER: 409,
+  EMAIL_UNCHANGED: 400,
   CONNECTION_EXISTS: 409,
   NOT_EDITABLE: 409,
   INVALID_SPLIT: 400,

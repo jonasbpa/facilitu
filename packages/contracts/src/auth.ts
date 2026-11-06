@@ -57,6 +57,19 @@ export const changePasswordRequestSchema = z.object({
   newPassword: passwordSchema,
 });
 
+export const updateProfileRequestSchema = z.object({ name: personNameSchema });
+export type UpdateProfileRequest = z.infer<typeof updateProfileRequestSchema>;
+
+/** Sends a confirmation link to the new address; the account moves only once it is opened. */
+export const changeEmailRequestSchema = z.object({
+  newEmail: emailSchema,
+  /** Required when the account has a password. */
+  password: z.string().min(1).max(128).optional(),
+});
+export type ChangeEmailRequest = z.infer<typeof changeEmailRequestSchema>;
+
+export const confirmEmailChangeRequestSchema = z.object({ token: linkTokenSchema });
+
 export const workspaceSummarySchema = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -70,6 +83,8 @@ export const meResponseSchema = z.object({
     name: z.string(),
     email: z.string(),
     emailVerified: z.boolean(),
+    /** Address waiting for its confirmation link to be opened, if any. */
+    pendingEmail: z.string().nullable(),
     /** Alerts by email too (in-app always). */
     notifyByEmail: z.boolean(),
     /** The monthly summary by email on the first day of the month. */

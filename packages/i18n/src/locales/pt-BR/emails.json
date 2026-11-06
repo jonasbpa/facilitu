@@ -11,6 +11,16 @@
     "body": "Recebemos um pedido para redefinir sua senha. Abra o link abaixo para escolher uma nova. Ele vale por 1 hora.",
     "ignore": "Se não foi você, ignore esta mensagem. Sua senha continua a mesma."
   },
+  "changeEmail": {
+    "subject": "Confirme seu novo e-mail no Facilitu",
+    "body": "Recebemos um pedido para usar este endereço na sua conta do Facilitu. Abra o link abaixo para confirmar a troca. Ele vale por 24 horas.",
+    "ignore": "Se não foi você, ignore esta mensagem. Nada muda na conta."
+  },
+  "emailChanged": {
+    "subject": "O e-mail da sua conta no Facilitu mudou",
+    "body": "O e-mail da sua conta no Facilitu agora é {{newEmail}}. Use esse endereço para entrar daqui em diante.",
+    "ignore": "Se não foi você, troque sua senha e revise os aparelhos conectados em Configurações o quanto antes."
+  },
   "invite": {
     "subject": "{{inviter}} convidou você para a casa {{workspace}} no Facilitu",
     "greeting": "Olá.",

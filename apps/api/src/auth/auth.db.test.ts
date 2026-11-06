@@ -255,6 +255,79 @@ describe.skipIf(!hasServices)('auth (PostgreSQL + Redis)', () => {
     ).toBe(200);
   });
 
+  it('renames the person', async () => {
+    const c = client();
+    await signup(c);
+    const response = await c.patch('/api/auth/profile', { name: '  Ana Paula ' });
+    expect(response.status).toBe(200);
+    expect(meResponseSchema.parse(response.body).user.name).toBe('Ana Paula');
+    expect((await c.patch('/api/auth/profile', { name: ' ' })).status).toBe(400);
+  });
+
+  it('moves the account to a new email only after the link is opened', async () => {
+    const c = client();
+    await signup(c);
+    await signup(client(), 'bia@example.com');
+
+    const wrong = await c.post('/api/auth/email/change', {
+      newEmail: 'ana.nova@example.com',
+      password: 'errada',
+    });
+    expect(wrong.body).toMatchObject({ code: 'INVALID_CREDENTIALS' });
+    const same = await c.post('/api/auth/email/change', { newEmail: 'ana@example.com', password });
+    expect(same.body).toMatchObject({ code: 'EMAIL_UNCHANGED' });
+    const taken = await c.post('/api/auth/email/change', { newEmail: 'bia@example.com', password });
+    expect(taken.body).toMatchObject({ code: 'EMAIL_TAKEN' });
+
+    const requested = await c.post('/api/auth/email/change', {
+      newEmail: ' Ana.Nova@Example.com',
+      password,
+    });
+    expect(requested.status).toBe(200);
+    const pending = meResponseSchema.parse(requested.body).user;
+    expect(pending).toMatchObject({
+      email: 'ana@example.com',
+      pendingEmail: 'ana.nova@example.com',
+    });
+
+    const mail = t.mails.find((message) => message.template === 'changeEmail');
+    expect(mail?.to).toBe('ana.nova@example.com');
+    const token = tokenFromUrl(mail?.url ?? '');
+    expect((await client().post('/api/auth/email/confirm', { token })).status).toBe(204);
+    expect((await client().post('/api/auth/email/confirm', { token })).body).toMatchObject({
+      code: 'INVALID_TOKEN',
+    });
+
+    const me = meResponseSchema.parse((await c.get('/api/auth/me')).body).user;
+    expect(me).toMatchObject({
+      email: 'ana.nova@example.com',
+      emailVerified: true,
+      pendingEmail: null,
+    });
+    expect(t.mails.find((message) => message.template === 'emailChanged')).toMatchObject({
+      to: 'ana@example.com',
+      newEmail: 'ana.nova@example.com',
+    });
+    const login = await client().post('/api/auth/login', {
+      email: 'ana.nova@example.com',
+      password,
+    });
+    expect(login.status).toBe(200);
+  });
+
+  it('cancels a pending email change', async () => {
+    const c = client();
+    await signup(c);
+    await c.post('/api/auth/email/change', { newEmail: 'ana.nova@example.com', password });
+    const mail = t.mails.find((message) => message.template === 'changeEmail');
+    const cancelled = await c.delete('/api/auth/email/change');
+    expect(meResponseSchema.parse(cancelled.body).user.pendingEmail).toBeNull();
+    const token = tokenFromUrl(mail?.url ?? '');
+    expect((await client().post('/api/auth/email/confirm', { token })).body).toMatchObject({
+      code: 'INVALID_TOKEN',
+    });
+  });
+
   it('refuses state-changing requests from another origin', async () => {
     const evil = new TestClient(t.baseUrl, 'https://evil.example');
     const response = await evil.post('/api/auth/login', { email: 'a@example.com', password });

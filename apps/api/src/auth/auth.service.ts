@@ -32,6 +32,7 @@ import { type AccessToken, TokenService } from './token.service.js';
 const DAY_MS = 86_400_000;
 const VERIFY_EMAIL_TTL_MS = DAY_MS;
 const RESET_PASSWORD_TTL_MS = 3_600_000;
+const CHANGE_EMAIL_TTL_MS = DAY_MS;
 /**
  * A refresh token that was just rotated is answered with 401 instead of revoking the session:
  * two tabs refreshing at once is normal, not theft. Older reuse revokes the session.
@@ -281,6 +282,77 @@ export class AuthService {
     return { me, access: this.issueAccess(auth.userId, auth.sessionId, me.workspace) };
   }
 
+  // --- Profile ---------------------------------------------------------------------------------
+
+  async updateProfile(auth: AuthContext, input: { name: string }): Promise<MeResponse> {
+    await this.prisma.user.update({ where: { id: auth.userId }, data: { name: input.name } });
+    return this.buildMe(auth.userId, auth.workspaceId);
+  }
+
+  /**
+   * Emails a confirmation link to the new address. The account keeps its current email until
+   * the link is opened, so a typo never locks anyone out.
+   */
+  async requestEmailChange(
+    auth: AuthContext,
+    input: { newEmail: string; password?: string | undefined },
+  ): Promise<MeResponse> {
+    await this.limiter.consume(`email-change:user:${auth.userId}`, 5, 3600);
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: auth.userId } });
+    if (user.passwordHash) {
+      const valid = input.password
+        ? await verifyPassword(input.password, user.passwordHash)
+        : false;
+      if (!valid) throw new ApiException('INVALID_CREDENTIALS');
+    }
+    if (input.newEmail === user.email) throw new ApiException('EMAIL_UNCHANGED');
+    const taken = await this.prisma.user.findUnique({ where: { email: input.newEmail } });
+    if (taken) throw new ApiException('EMAIL_TAKEN');
+    const token = await this.createEmailToken(
+      user.id,
+      'CHANGE_EMAIL',
+      CHANGE_EMAIL_TTL_MS,
+      input.newEmail,
+    );
+    await this.mail.send({
+      template: 'changeEmail',
+      to: input.newEmail,
+      name: user.name,
+      url: this.link('/confirm-email', token),
+    });
+    return this.buildMe(auth.userId, auth.workspaceId);
+  }
+
+  async cancelEmailChange(auth: AuthContext): Promise<MeResponse> {
+    await this.prisma.emailToken.updateMany({
+      where: { userId: auth.userId, purpose: 'CHANGE_EMAIL', usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    return this.buildMe(auth.userId, auth.workspaceId);
+  }
+
+  /** Opening the link proves the new address; the old one gets a notice. */
+  async confirmEmailChange(token: string): Promise<void> {
+    const record = await this.consumeEmailToken(token, 'CHANGE_EMAIL');
+    if (!record.newEmail) throw new ApiException('INVALID_TOKEN');
+    const before = await this.prisma.user.findUniqueOrThrow({ where: { id: record.userId } });
+    try {
+      await this.prisma.user.update({
+        where: { id: record.userId },
+        data: { email: record.newEmail, emailVerifiedAt: new Date() },
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ApiException('EMAIL_TAKEN');
+      throw error;
+    }
+    await this.mail.send({
+      template: 'emailChanged',
+      to: before.email,
+      name: before.name,
+      newEmail: record.newEmail,
+    });
+  }
+
   // --- Sessions --------------------------------------------------------------------------------
 
   async listSessions(auth: AuthContext): Promise<SessionInfo[]> {
@@ -418,12 +490,18 @@ export class AuthService {
       workspaces.find((candidate) => candidate.id === preferredWorkspaceId) ??
       workspaces[0] ??
       null;
+    const pendingChange = await this.prisma.emailToken.findFirst({
+      where: { userId, purpose: 'CHANGE_EMAIL', usedAt: null, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' },
+      select: { newEmail: true },
+    });
     return {
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
         emailVerified: user.emailVerifiedAt !== null,
+        pendingEmail: pendingChange?.newEmail ?? null,
         notifyByEmail: user.notifyByEmail,
         monthlyReportEmail: user.monthlyReportEmail,
         notifyByPush: user.notifyByPush,
@@ -475,6 +553,7 @@ export class AuthService {
     userId: string,
     purpose: EmailTokenPurpose,
     ttlMs: number,
+    newEmail?: string,
   ): Promise<string> {
     const token = randomToken();
     const now = new Date();
@@ -489,6 +568,7 @@ export class AuthService {
           purpose,
           tokenHash: sha256(token),
           expiresAt: new Date(now.getTime() + ttlMs),
+          newEmail: newEmail ?? null,
         },
       }),
     ]);

@@ -171,7 +171,8 @@ async function readJson(response: Response): Promise<unknown> {
 }
 
 /** Routes where a 401 is an answer (wrong password, expired link), not an expired session. */
-const NO_REFRESH = /^\/auth\/(login|signup|refresh|logout|password\/(forgot|reset)|verify-email$)/;
+const NO_REFRESH =
+  /^\/auth\/(login|signup|refresh|logout|password\/(forgot|reset)|verify-email$|email\/confirm$)/;
 
 const empty = z.unknown().transform(() => undefined);
 
@@ -391,6 +392,19 @@ export function createApiClient({
     },
     changePassword(currentPassword: string, newPassword: string): Promise<void> {
       return post('/auth/password/change', { currentPassword, newPassword }, empty);
+    },
+    updateProfile(body: { name: string }): Promise<MeResponse> {
+      return patch('/auth/profile', body, meResponseSchema);
+    },
+    /** Sends a confirmation link to `newEmail`; `me.user.pendingEmail` shows it until opened. */
+    requestEmailChange(body: { newEmail: string; password?: string }): Promise<MeResponse> {
+      return post('/auth/email/change', body, meResponseSchema);
+    },
+    cancelEmailChange(): Promise<MeResponse> {
+      return request('/auth/email/change', { method: 'DELETE', schema: meResponseSchema });
+    },
+    confirmEmailChange(token: string): Promise<void> {
+      return post('/auth/email/confirm', { token }, empty);
     },
 
     // --- Workspace ---------------------------------------------------------------------------

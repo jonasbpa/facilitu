@@ -6,6 +6,9 @@ import type { RenderedMail } from './transport.js';
 export type AccountMailMessage =
   | { template: 'verifyEmail'; to: string; name: string; url: string }
   | { template: 'resetPassword'; to: string; name: string; url: string }
+  | { template: 'changeEmail'; to: string; name: string; url: string }
+  /** Notice to the old address after the account moved; no link. */
+  | { template: 'emailChanged'; to: string; name: string; newEmail: string }
   | { template: 'invite'; to: string; inviter: string; workspace: string; url: string };
 
 /** Plain text, so no HTML escaping: names with "&" must not arrive as "&amp;". */
@@ -21,7 +24,11 @@ export function renderAccountMail(message: AccountMailMessage): RenderedMail {
       ? t('emails:invite.greeting')
       : t('emails:greeting', { name: message.name });
   const params =
-    message.template === 'invite' ? { inviter: message.inviter, workspace: message.workspace } : {};
+    message.template === 'invite'
+      ? { inviter: message.inviter, workspace: message.workspace }
+      : message.template === 'emailChanged'
+        ? { newEmail: message.newEmail }
+        : {};
   const key = message.template;
   return {
     to: message.to,
@@ -31,8 +38,7 @@ export function renderAccountMail(message: AccountMailMessage): RenderedMail {
       '',
       t(`emails:${key}.body`, params),
       '',
-      message.url,
-      '',
+      ...('url' in message ? [message.url, ''] : []),
       t(`emails:${key}.ignore`),
       '',
       t('emails:signature'),
