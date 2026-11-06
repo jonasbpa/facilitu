@@ -1,0 +1,153 @@
+import { createDbClient, ensureSystemCategories, type PrismaClient } from '@facilitu/db';
+import { prepareTestDatabase, testDatabaseUrl, truncateAll } from '@facilitu/db/testing';
+import type { Mailer, RenderedMail } from '@facilitu/mail';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { parseEnv } from '../config/env.js';
+import type { RealtimePublisher } from '../realtime/realtime.publisher.js';
+import { AlertsService } from './alerts.service.js';
+import { MonthlyReportService } from './monthly-report.service.js';
+
+const base = process.env.TEST_DATABASE_URL;
+const url = base ? testDatabaseUrl(base, 'worker') : undefined;
+const now = new Date('2026-11-20T15:00:00Z');
+
+describe.skipIf(!url)('alerts and monthly reports (PostgreSQL)', () => {
+  let db: PrismaClient;
+  let alerts: AlertsService;
+  let reports: MonthlyReportService;
+  const mails: RenderedMail[] = [];
+  const events: { event: string; payload: unknown }[] = [];
+  let workspaceId: string;
+  let ana: string;
+  let bia: string;
+
+  beforeAll(async () => {
+    await prepareTestDatabase(url ?? '');
+    db = createDbClient(url ?? '');
+  });
+  afterAll(async () => {
+    await db.$disconnect();
+  });
+
+  beforeEach(async () => {
+    await truncateAll(db);
+    mails.length = 0;
+    events.length = 0;
+    const mailer: Mailer = {
+      send: (mail) => {
+        mails.push(mail);
+        return Promise.resolve(true);
+      },
+    };
+    const realtime = {
+      publish: (_: string, event: string, payload: unknown) => {
+        events.push({ event, payload });
+        return Promise.resolve();
+      },
+    } as unknown as RealtimePublisher;
+    const env = parseEnv({
+      REDIS_URL: 'redis://x:1',
+      DATABASE_URL: url,
+      APP_ORIGIN: 'https://facilitu.jonasbpa.dev',
+    });
+    alerts = new AlertsService(db, mailer, env, realtime);
+    reports = new MonthlyReportService(db, mailer, env);
+
+    const user = (email: string, name: string) =>
+      db.user
+        .create({ data: { email, name, passwordHash: 'x', emailVerifiedAt: now } })
+        .then((row) => row.id);
+    ana = await user('ana@example.com', 'Ana');
+    bia = await user('bia@example.com', 'Bia');
+    workspaceId = (await db.workspace.create({ data: { name: 'Casa' } })).id;
+    await db.membership.createMany({
+      data: [
+        { workspaceId, userId: ana, role: 'OWNER' },
+        { workspaceId, userId: bia, role: 'MEMBER' },
+      ],
+    });
+  });
+
+  async function setup() {
+    const categories = await ensureSystemCategories(db, workspaceId);
+    const account = (name: string, visibility: 'SHARED' | 'PRIVATE') =>
+      db.account
+        .create({
+          data: { workspaceId, ownerId: ana, source: 'MANUAL', type: 'CHECKING', name, visibility },
+        })
+        .then((row) => row.id);
+    const shared = await account('Conta', 'SHARED');
+    const secret = await account('Particular', 'PRIVATE');
+    const add = (
+      accountId: string,
+      date: string,
+      amountCents: number,
+      description: string,
+      key?: string,
+    ) =>
+      db.transaction.create({
+        data: {
+          workspaceId,
+          accountId,
+          source: 'MANUAL',
+          date: new Date(`${date}T00:00:00Z`),
+          amountCents: BigInt(amountCents),
+          descriptionRaw: description,
+          description,
+          merchantKey: description.toLowerCase(),
+          categoryId: key ? (categories.get(key) ?? null) : null,
+        },
+      });
+    await db.budget.create({
+      data: { workspaceId, categoryId: categories.get('eating_out') ?? '', amountCents: 50_000n },
+    });
+    await add(shared, '2026-11-05', -60_000, 'Restaurante', 'eating_out');
+    await add(shared, '2026-11-10', -12_990, 'Loja', 'shopping');
+    await add(shared, '2026-11-10', -12_990, 'Loja', 'shopping');
+    await add(secret, '2026-11-12', -4_500, 'Juros do rotativo');
+    await add(shared, '2026-10-08', -80_000, 'Mercado', 'groceries');
+    await add(shared, '2026-10-05', 900_000, 'Salário', 'salary');
+  }
+
+  it('alerts each member with their own view, once, and emails the important ones', async () => {
+    await setup();
+    expect(await alerts.evaluate(workspaceId, now)).toBeGreaterThan(0);
+
+    const kinds = async (userId: string) =>
+      (await db.notification.findMany({ where: { userId } })).map((row) => row.kind).sort();
+    expect(await kinds(ana)).toEqual(['BUDGET_EXCEEDED', 'DUPLICATE_CHARGE', 'FEE_CHARGED']);
+    // Bia cannot see Ana's private account, so its interest charge is not hers to know.
+    expect(await kinds(bia)).toEqual(['BUDGET_EXCEEDED', 'DUPLICATE_CHARGE']);
+
+    expect(mails.map((mail) => mail.to).sort()).toEqual(['ana@example.com', 'bia@example.com']);
+    const anaMail = mails.find((mail) => mail.to === 'ana@example.com');
+    expect(anaMail?.subject).toBe('Facilitu: 3 alertas novos');
+    expect(anaMail?.text).toContain('Juros cobrado: Juros do rotativo');
+    expect(anaMail?.text).toContain('https://facilitu.jonasbpa.dev/notifications');
+    expect(events.filter((event) => event.event === 'notification:new')).toHaveLength(2);
+
+    mails.length = 0;
+    expect(await alerts.evaluate(workspaceId, now)).toBe(0);
+    expect(mails).toHaveLength(0);
+  });
+
+  it('keeps alerts in-app when the member turned emails off', async () => {
+    await db.user.update({ where: { id: bia }, data: { notifyByEmail: false } });
+    await setup();
+    await alerts.evaluate(workspaceId, now);
+    expect(mails.map((mail) => mail.to)).toEqual(['ana@example.com']);
+  });
+
+  it('emails last month’s summary once per member who wants it', async () => {
+    await db.user.update({ where: { id: bia }, data: { monthlyReportEmail: false } });
+    await setup();
+    expect(await reports.sendAll(new Date('2026-11-01T11:00:00Z'))).toBe(1);
+    expect(mails).toHaveLength(1);
+    expect(mails[0]?.subject).toBe('Facilitu: o resumo de outubro de 2026 da casa Casa');
+    expect(mails[0]?.text).toContain('Entradas: R$ 9.000,00');
+    expect(mails[0]?.text).toContain('Mercado: R$ 800,00');
+    expect(mails[0]?.text).toContain('https://facilitu.jonasbpa.dev/report?month=2026-10');
+    expect(await reports.sendAll(new Date('2026-11-01T12:00:00Z'))).toBe(0);
+  });
+});

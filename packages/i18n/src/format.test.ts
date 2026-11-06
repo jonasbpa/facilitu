@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { createI18n } from './create-i18n.js';
 import { formatDate, formatMoney, formatMonth, formatPercent, MINUS_SIGN } from './format.js';
+import { notificationMessage } from './notifications.js';
 
 const NBSP = ' ';
 
@@ -64,5 +66,29 @@ describe('formatMonth', () => {
     expect(formatMonth('2026-11', 'long')).toBe('novembro de 2026');
     expect(formatMonth('2027-02', 'short')).toBe('fev 2027');
     expect(() => formatMonth('2026-13-01', 'long')).toThrow(RangeError);
+  });
+});
+
+describe('notificationMessage', () => {
+  it('formats amounts, dates, months and fee kinds into the sentence', () => {
+    const { t } = createI18n({ escapeValue: false });
+    expect(
+      notificationMessage(t, 'BUDGET_EXCEEDED', {
+        category: 'Restaurantes',
+        spentCents: 81_000,
+        limitCents: 70_000,
+        month: '2026-11',
+      }),
+    ).toBe(
+      `O orçamento de Restaurantes passou do limite: R$${NBSP}810,00 de R$${NBSP}700,00 em novembro de 2026.`,
+    );
+    expect(
+      notificationMessage(t, 'FEE_CHARGED', {
+        feeKind: 'IOF',
+        description: 'IOF compra',
+        amountCents: 380,
+        date: '2026-11-03',
+      }),
+    ).toBe(`IOF cobrado: IOF compra, R$${NBSP}3,80 em 3 de novembro.`);
   });
 });

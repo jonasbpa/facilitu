@@ -24,6 +24,8 @@ import { RealtimePublisher } from '../realtime/realtime.publisher.js';
 
 export interface SyncOutcome {
   status: 'SUCCEEDED' | 'FAILED' | 'SKIPPED';
+  /** Set when the sync succeeded, so the caller can queue the workspace's alerts. */
+  workspaceId?: string;
   accountsUpserted: number;
   transactionsUpserted: number;
   errorCode?: string;
@@ -193,7 +195,12 @@ export class SyncService {
       this.logger.log(
         `Synced connection ${connectionId} (${trigger}): ${String(accounts.length)} accounts, ${String(transactionsUpserted)} transactions`,
       );
-      return { status: 'SUCCEEDED', accountsUpserted: accounts.length, transactionsUpserted };
+      return {
+        status: 'SUCCEEDED',
+        workspaceId: connection.workspaceId,
+        accountsUpserted: accounts.length,
+        transactionsUpserted,
+      };
     } catch (error) {
       const errorCode = error instanceof ProviderError ? error.code : 'SYNC_FAILED';
       this.logger.error(

@@ -39,3 +39,92 @@ export function renderAccountMail(message: AccountMailMessage): RenderedMail {
     ].join('\n'),
   };
 }
+
+/** New alerts of one member, in one email. `lines` are already rendered sentences. */
+export function renderAlertDigest(input: {
+  to: string;
+  name: string;
+  workspace: string;
+  lines: readonly string[];
+  url: string;
+}): RenderedMail {
+  const t = mailT();
+  return {
+    to: input.to,
+    subject: t('emails:alerts.subject', { count: input.lines.length }),
+    text: [
+      t('emails:greeting', { name: input.name }),
+      '',
+      t('emails:alerts.intro', { workspace: input.workspace }),
+      '',
+      ...input.lines.map((line) => `- ${line}`),
+      '',
+      t('emails:alerts.link'),
+      input.url,
+      '',
+      t('emails:alerts.footer'),
+      '',
+      t('emails:signature'),
+    ].join('\n'),
+  };
+}
+
+/** Last month's summary for one member; amounts are already formatted. */
+export function renderMonthlyReport(input: {
+  to: string;
+  name: string;
+  workspace: string;
+  /** Long month name, e.g. "outubro de 2026". */
+  month: string;
+  income: string;
+  spending: string;
+  net: string;
+  /** Spending change against the month before, formatted, and its direction. */
+  change: { amount: string; direction: 'up' | 'down' } | null;
+  topCategories: readonly { name: string; amount: string }[];
+  budgetsOver: readonly string[];
+  fees: string | null;
+  url: string;
+}): RenderedMail {
+  const t = mailT();
+  const lines = [
+    t('emails:greeting', { name: input.name }),
+    '',
+    t('emails:monthlyReport.intro', { month: input.month, workspace: input.workspace }),
+    '',
+    t('emails:monthlyReport.income', { amount: input.income }),
+    t('emails:monthlyReport.spending', { amount: input.spending }),
+    t('emails:monthlyReport.net', { amount: input.net }),
+  ];
+  if (input.change) {
+    lines.push(
+      '',
+      input.change.direction === 'up'
+        ? t('emails:monthlyReport.vsPreviousUp', { amount: input.change.amount })
+        : t('emails:monthlyReport.vsPreviousDown', { amount: input.change.amount }),
+    );
+  }
+  if (input.topCategories.length > 0) {
+    lines.push('', t('emails:monthlyReport.topCategories'));
+    for (const category of input.topCategories)
+      lines.push(`- ${category.name}: ${category.amount}`);
+  }
+  if (input.budgetsOver.length > 0) {
+    lines.push('', t('emails:monthlyReport.budgetsOver', { list: input.budgetsOver.join(', ') }));
+  }
+  if (input.fees) lines.push('', t('emails:monthlyReport.fees', { amount: input.fees }));
+  lines.push(
+    '',
+    t('emails:monthlyReport.link'),
+    input.url,
+    '',
+    t('emails:monthlyReport.footer'),
+    '',
+    t('emails:signature'),
+  );
+  return {
+    to: input.to,
+    subject: t('emails:monthlyReport.subject', { month: input.month, workspace: input.workspace }),
+    text: lines.join('\n'),
+  };
+}

@@ -6,6 +6,9 @@ import { Queue } from 'bullmq';
 /** Cron schedules of the insights queue, in the household's time zone. */
 export const insightsSchedules = [
   { id: 'insights-snapshot-balances', name: insightsJobs.snapshotBalances, pattern: '30 23 * * *' },
+  // After the 06:00 reconcile, so bills due and consents are checked on fresh data.
+  { id: 'insights-alerts', name: insightsJobs.evaluateAllAlerts, pattern: '0 7 * * *' },
+  { id: 'insights-monthly-reports', name: insightsJobs.monthlyReports, pattern: '0 8 1 * *' },
 ] as const;
 
 /** Registers the daily insight jobs. Idempotent across workers and restarts. */

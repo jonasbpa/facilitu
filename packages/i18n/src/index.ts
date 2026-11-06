@@ -20,3 +20,4 @@ export {
   type Namespace,
 } from './resources.js';
 export { errorKey, validationKey } from './errors.js';
+export { notificationMessage } from './notifications.js';

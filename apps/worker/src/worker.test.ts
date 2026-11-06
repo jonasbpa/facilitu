@@ -34,6 +34,10 @@ describe('parseEnv', () => {
       SYNC_HISTORY_DAYS: 365,
       SYNC_OVERLAP_DAYS: 7,
       RECONCILE_CRON: '0 6 * * *',
+      APP_ORIGIN: 'http://localhost:5173',
+      MAIL_TRANSPORT: 'log',
+      MAILPIT_URL: 'http://127.0.0.1:8025',
+      MAIL_FROM: 'nao-responda@facilitu.jonasbpa.dev',
     });
     expect(env.HEARTBEAT_INTERVAL_MS).toBe(5000);
   });

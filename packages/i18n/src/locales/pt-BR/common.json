@@ -508,5 +508,30 @@
     "history": "Evolução",
     "historyEmpty": "A evolução aparece a partir do próximo mês: o Facilitu guarda o saldo de cada conta todo dia.",
     "privateNote": "Contas privadas de outras pessoas da casa não entram nesta conta."
+  },
+  "notifications": {
+    "title": "Alertas",
+    "open": "Alertas",
+    "unread_one": "{{count}} alerta novo",
+    "unread_other": "{{count}} alertas novos",
+    "empty": "Nenhum alerta por enquanto. Avisamos aqui quando um orçamento estiver perto do limite, uma cobrança parecer duplicada ou uma fatura estiver para vencer.",
+    "markAllRead": "Marcar todos como lidos",
+    "new": "Novo",
+    "text": {
+      "BUDGET_WARNING": "O orçamento de {{category}} chegou a {{spent}} de {{limit}} em {{month}}.",
+      "BUDGET_EXCEEDED": "O orçamento de {{category}} passou do limite: {{spent}} de {{limit}} em {{month}}.",
+      "DUPLICATE_CHARGE": "Cobrança possivelmente duplicada: {{description}}, {{amount}}, duas vezes em {{account}} até {{date}}.",
+      "PRICE_INCREASE": "{{description}} ficou mais caro: de {{previous}} para {{current}}.",
+      "FEE_CHARGED": "{{feeKind}} cobrado: {{description}}, {{amount}} em {{date}}.",
+      "BILL_DUE": "A fatura do {{account}} de {{amount}} vence em {{dueDate}}.",
+      "CONSENT_EXPIRING": "A autorização do {{institution}} expira em {{expiresDate}}. Renove no MeuPluggy para continuar sincronizando."
+    },
+    "feeKinds": {
+      "IOF": "IOF",
+      "INTEREST": "Juros",
+      "LATE_FEE": "Multa por atraso",
+      "ANNUAL_FEE": "Anuidade",
+      "BANK_FEE": "Tarifa bancária"
+    }
   }
 }

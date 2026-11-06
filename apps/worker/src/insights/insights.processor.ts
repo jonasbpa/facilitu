@@ -1,9 +1,16 @@
-import { INSIGHTS_QUEUE, insightsJobs } from '@facilitu/contracts';
-import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
+import {
+  alertsJobId,
+  type EvaluateAlertsJob,
+  INSIGHTS_QUEUE,
+  insightsJobs,
+} from '@facilitu/contracts';
+import { InjectQueue, OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
-import type { Job } from 'bullmq';
+import type { Job, Queue } from 'bullmq';
 
 import { throttledErrorLog } from '../system/throttled-error-log.js';
+import { AlertsService } from './alerts.service.js';
+import { MonthlyReportService } from './monthly-report.service.js';
 import { SnapshotService } from './snapshot.service.js';
 
 /** Daily planning and insight jobs: balance snapshots, alerts and monthly reports. */
@@ -15,7 +22,12 @@ export class InsightsProcessor extends WorkerHost {
     'Insights worker connection',
   );
 
-  constructor(private readonly snapshots: SnapshotService) {
+  constructor(
+    private readonly snapshots: SnapshotService,
+    private readonly alerts: AlertsService,
+    private readonly reports: MonthlyReportService,
+    @InjectQueue(INSIGHTS_QUEUE) private readonly queue: Queue,
+  ) {
     super();
   }
 
@@ -23,6 +35,22 @@ export class InsightsProcessor extends WorkerHost {
     switch (job.name) {
       case insightsJobs.snapshotBalances:
         return this.snapshots.snapshotBalances();
+      case insightsJobs.evaluateAlerts:
+        return this.alerts.evaluate((job.data as EvaluateAlertsJob).workspaceId);
+      case insightsJobs.evaluateAllAlerts: {
+        const ids = await this.alerts.workspaceIds();
+        for (const workspaceId of ids) {
+          const data: EvaluateAlertsJob = { workspaceId };
+          await this.queue.add(insightsJobs.evaluateAlerts, data, {
+            deduplication: { id: alertsJobId(workspaceId) },
+            removeOnComplete: 100,
+            removeOnFail: 100,
+          });
+        }
+        return ids.length;
+      }
+      case insightsJobs.monthlyReports:
+        return this.reports.sendAll();
       default:
         throw new Error(`Unknown ${INSIGHTS_QUEUE} job: ${job.name}`);
     }

@@ -113,6 +113,11 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-log}
       LOG_FORMAT: json
       HEARTBEAT_INTERVAL_MS: ${HEARTBEAT_INTERVAL_MS:-60000}
+      # Alert digests and monthly reports: links point at the app, mail goes like the api's.
+      APP_ORIGIN: ${APP_ORIGIN:?}
+      MAIL_TRANSPORT: ${MAIL_TRANSPORT:-log}
+      MAIL_FROM: ${MAIL_FROM:-nao-responda@facilitu.jonasbpa.dev}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
     read_only: true
     tmpfs: [/tmp]
     networks: [backend, egress]

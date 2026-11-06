@@ -6,8 +6,11 @@ import { Redis } from 'ioredis';
 import { WORKER_CONFIG, WorkerConfigModule } from './config/config.module.js';
 import type { Env } from './config/env.js';
 import { DbModule } from './db/db.module.js';
+import { AlertsService } from './insights/alerts.service.js';
 import { InsightsProcessor } from './insights/insights.processor.js';
 import { InsightsScheduler } from './insights/insights.scheduler.js';
+import { mailerProvider } from './insights/mailer.js';
+import { MonthlyReportService } from './insights/monthly-report.service.js';
 import { SnapshotService } from './insights/snapshot.service.js';
 import { FINANCIAL_DATA_PROVIDER } from './provider/financial-data-provider.js';
 import { PluggyProvider } from './provider/pluggy.provider.js';
@@ -49,6 +52,9 @@ export class WorkerModule {
         SyncProcessor,
         ReconcileScheduler,
         SnapshotService,
+        AlertsService,
+        MonthlyReportService,
+        mailerProvider,
         InsightsProcessor,
         InsightsScheduler,
         {

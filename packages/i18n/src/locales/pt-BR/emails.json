@@ -16,5 +16,26 @@
     "greeting": "Olá.",
     "body": "{{inviter}} convidou você para organizar as finanças da casa {{workspace}} no Facilitu. Abra o link abaixo para aceitar. Ele vale por 7 dias.",
     "ignore": "Se você não esperava este convite, ignore esta mensagem."
+  },
+  "alerts": {
+    "subject_one": "Facilitu: {{count}} alerta novo",
+    "subject_other": "Facilitu: {{count}} alertas novos",
+    "intro": "Encontramos isto nas finanças da casa {{workspace}}:",
+    "link": "Veja todos os alertas:",
+    "footer": "Você recebe estes e-mails porque ativou os alertas por e-mail. Desative em Configurações."
+  },
+  "monthlyReport": {
+    "subject": "Facilitu: o resumo de {{month}} da casa {{workspace}}",
+    "intro": "Este é o resumo de {{month}} da casa {{workspace}}.",
+    "income": "Entradas: {{amount}}",
+    "spending": "Gastos: {{amount}}",
+    "net": "Saldo do mês: {{amount}}",
+    "vsPreviousUp": "Você gastou {{amount}} a mais que no mês anterior.",
+    "vsPreviousDown": "Você gastou {{amount}} a menos que no mês anterior.",
+    "topCategories": "Onde foi o dinheiro:",
+    "budgetsOver": "Orçamentos acima do limite: {{list}}.",
+    "fees": "Tarifas, juros e IOF pagos: {{amount}}.",
+    "link": "Veja o relatório completo:",
+    "footer": "Você recebe este resumo todo dia 1º. Desative em Configurações."
   }
 }

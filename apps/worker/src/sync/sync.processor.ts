@@ -1,5 +1,9 @@
 import {
+  alertsJobId,
   type DeleteTransactionsJob,
+  type EvaluateAlertsJob,
+  INSIGHTS_QUEUE,
+  insightsJobs,
   SYNC_QUEUE,
   type SyncConnectionJob,
   syncJobId,
@@ -28,6 +32,7 @@ export class SyncProcessor extends WorkerHost {
   constructor(
     private readonly sync: SyncService,
     @InjectQueue(SYNC_QUEUE) private readonly queue: Queue,
+    @InjectQueue(INSIGHTS_QUEUE) private readonly insights: Queue,
   ) {
     super();
   }
@@ -36,7 +41,9 @@ export class SyncProcessor extends WorkerHost {
     switch (job.name) {
       case syncJobs.connection: {
         const data = job.data as SyncConnectionJob;
-        return this.sync.syncConnection(data.connectionId, data.trigger);
+        const outcome = await this.sync.syncConnection(data.connectionId, data.trigger);
+        if (outcome.workspaceId) await this.queueAlerts(outcome.workspaceId);
+        return outcome;
       }
       case syncJobs.deleteTransactions: {
         const data = job.data as DeleteTransactionsJob;
@@ -57,6 +64,21 @@ export class SyncProcessor extends WorkerHost {
       default:
         throw new Error(`Unknown ${SYNC_QUEUE} job: ${job.name}`);
     }
+  }
+
+  /** New data may cross a budget or bring a duplicate: evaluate once the syncs settle. */
+  private async queueAlerts(workspaceId: string): Promise<void> {
+    const data: EvaluateAlertsJob = { workspaceId };
+    await this.insights
+      .add(insightsJobs.evaluateAlerts, data, {
+        delay: 30_000,
+        deduplication: { id: alertsJobId(workspaceId), ttl: 30_000, extend: true, replace: true },
+        removeOnComplete: 100,
+        removeOnFail: 100,
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(`Could not queue alerts after a sync: ${String(error)}`);
+      });
   }
 
   @OnWorkerEvent('error')
