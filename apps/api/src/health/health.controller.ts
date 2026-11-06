@@ -1,6 +1,7 @@
 import type { HealthResponse, ReadinessResponse } from '@facilitoo/contracts';
 import { Controller, Get, Header, HttpStatus, Res } from '@nestjs/common';
 
+import { Public } from '../auth/auth.context.js';
 import { HealthService } from './health.service.js';
 
 /** The part of the Express response used here, so the controller does not need Express types. */
@@ -8,6 +9,7 @@ interface StatusResponse {
   status(code: number): unknown;
 }
 
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(private readonly health: HealthService) {}

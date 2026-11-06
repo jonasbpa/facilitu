@@ -24,6 +24,7 @@ const envSource = {
   DATABASE_URL: 'postgresql://test:test@127.0.0.1:1/test',
   REDIS_URL: 'redis://127.0.0.1:1',
   APP_ORIGIN: 'http://localhost:5173',
+  AUTH_SECRET: 'test-secret-'.padEnd(40, 'x'),
 };
 const env = parseEnv(envSource);
 

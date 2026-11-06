@@ -2,6 +2,7 @@ import { API_PREFIX } from '@facilitoo/contracts';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 
 import type { Env } from './config/env.js';
+import { originCheckMiddleware } from './auth/origin-check.middleware.js';
 import { AllExceptionsFilter } from './errors/all-exceptions.filter.js';
 import { httpLogMiddleware } from './http-log.middleware.js';
 import { RedisIoAdapter } from './realtime/redis-io.adapter.js';
@@ -29,6 +30,7 @@ export function configureApp(
   // configured hops may set X-Forwarded-For, so req.ip cannot be spoofed by clients.
   app.set('trust proxy', env.TRUST_PROXY);
   app.use(httpLogMiddleware());
+  app.use(originCheckMiddleware(env.APP_ORIGIN));
   app.disable('x-powered-by');
   app.enableShutdownHooks();
 }

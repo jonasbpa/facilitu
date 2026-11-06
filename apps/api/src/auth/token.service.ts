@@ -1,0 +1,70 @@
+import { type Role, roleSchema } from '@facilitoo/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+
+import { APP_CONFIG } from '../config/config.module.js';
+import type { Env } from '../config/env.js';
+import type { AuthContext } from './auth.context.js';
+import { randomToken, sha256, signJwt, verifyJwt } from './crypto.js';
+
+export interface AccessToken {
+  token: string;
+  expiresAt: Date;
+}
+
+export interface RefreshSecret {
+  /** `<sessionId>.<secret>`, handed to the client once. */
+  token: string;
+  /** What the database keeps. */
+  hash: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+@Injectable()
+export class TokenService {
+  constructor(@Inject(APP_CONFIG) private readonly config: Env) {}
+
+  issueAccess(context: AuthContext, now = Date.now()): AccessToken {
+    const issuedAt = Math.floor(now / 1000);
+    const expiresAtSeconds = issuedAt + this.config.ACCESS_TOKEN_TTL_SECONDS;
+    const token = signJwt(
+      {
+        typ: 'access',
+        sub: context.userId,
+        sid: context.sessionId,
+        wid: context.workspaceId,
+        role: context.role,
+        iat: issuedAt,
+        exp: expiresAtSeconds,
+      },
+      this.config.AUTH_SECRET,
+    );
+    return { token, expiresAt: new Date(expiresAtSeconds * 1000) };
+  }
+
+  verifyAccess(token: string): AuthContext | null {
+    const payload = verifyJwt(token, this.config.AUTH_SECRET);
+    if (!payload || payload.typ !== 'access') return null;
+    const { sub, sid, wid, role } = payload;
+    if (typeof sub !== 'string' || typeof sid !== 'string') return null;
+    const workspaceId = typeof wid === 'string' ? wid : null;
+    const parsedRole = roleSchema.safeParse(role);
+    const resolvedRole: Role | null = workspaceId && parsedRole.success ? parsedRole.data : null;
+    return { userId: sub, sessionId: sid, workspaceId, role: resolvedRole };
+  }
+
+  newRefreshSecret(sessionId: string): RefreshSecret {
+    const secret = randomToken();
+    return { token: `${sessionId}.${secret}`, hash: sha256(secret) };
+  }
+
+  /** Splits a refresh token into its session id and the hash of its secret. */
+  parseRefresh(token: string): { sessionId: string; hash: string } | null {
+    const dot = token.indexOf('.');
+    if (dot <= 0) return null;
+    const sessionId = token.slice(0, dot);
+    const secret = token.slice(dot + 1);
+    if (!UUID.test(sessionId) || secret.length < 20) return null;
+    return { sessionId, hash: sha256(secret) };
+  }
+}

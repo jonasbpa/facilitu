@@ -18,6 +18,7 @@
   "dependencies": {
     "@facilitoo/contracts": "workspace:*",
     "@facilitoo/db": "workspace:*",
+    "@facilitoo/i18n": "workspace:*",
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",
     "@nestjs/platform-express": "^12.3.3",

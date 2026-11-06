@@ -1,11 +1,13 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 
+import { AuthModule } from './auth/auth.module.js';
 import { AppConfigModule } from './config/config.module.js';
 import type { Env } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
 import { RedisModule } from './redis/redis.module.js';
+import { WorkspaceModule } from './workspace/workspace.module.js';
 
 @Module({})
 export class AppModule {
@@ -16,8 +18,10 @@ export class AppModule {
         AppConfigModule.forRoot(env),
         PrismaModule,
         RedisModule,
+        AuthModule,
         HealthModule,
         RealtimeModule,
+        WorkspaceModule,
       ],
     };
   }

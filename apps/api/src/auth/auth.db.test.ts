@@ -1,0 +1,241 @@
+import { authResponseSchema, meResponseSchema } from '@facilitoo/contracts';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import {
+  createTestApp,
+  hasServices,
+  type TestApp,
+  TestClient,
+  tokenFromUrl,
+} from '../testing/test-app.js';
+import { ACCESS_COOKIE, REFRESH_COOKIE } from './cookies.js';
+
+const password = 'senha-forte-123';
+
+describe.skipIf(!hasServices)('auth (PostgreSQL + Redis)', () => {
+  let t: TestApp;
+  const client = () => new TestClient(t.baseUrl);
+
+  async function signup(c: TestClient, email = 'ana@example.com', extra: object = {}) {
+    return c.post('/api/auth/signup', {
+      name: 'Ana',
+      email,
+      password,
+      workspaceName: 'Casa da Ana',
+      ...extra,
+    });
+  }
+
+  beforeAll(async () => {
+    t = await createTestApp();
+  });
+  afterAll(async () => {
+    await t.close();
+  });
+  beforeEach(async () => {
+    await t.reset();
+  });
+
+  it('signs up, creates the household as OWNER and sets httpOnly cookies', async () => {
+    const c = client();
+    const response = await signup(c, '  Ana@Example.com ');
+    expect(response.status).toBe(201);
+    const body = authResponseSchema.parse(response.body);
+    expect(body.user.email).toBe('ana@example.com');
+    expect(body.user.emailVerified).toBe(false);
+    expect(body.workspace).toMatchObject({ name: 'Casa da Ana', role: 'OWNER' });
+    expect(body.tokens).toBeUndefined();
+    expect(c.cookie(ACCESS_COOKIE)).toBeTruthy();
+    expect(c.cookie(REFRESH_COOKIE)).toBeTruthy();
+    expect(response.headers.getSetCookie().every((line) => /HttpOnly/i.test(line))).toBe(true);
+
+    const me = await c.get('/api/auth/me');
+    expect(me.status).toBe(200);
+    expect(meResponseSchema.parse(me.body).user.name).toBe('Ana');
+  });
+
+  it('stores only an Argon2id hash of the password', async () => {
+    await signup(client());
+    const user = await t.prisma.user.findUniqueOrThrow({ where: { email: 'ana@example.com' } });
+    expect(user.passwordHash).toMatch(/^\$argon2id\$/);
+    expect(user.passwordHash).not.toContain(password);
+  });
+
+  it('rejects a taken email and weak passwords', async () => {
+    await signup(client());
+    expect((await signup(client())).body).toMatchObject({ code: 'EMAIL_TAKEN' });
+    const weak = await client().post('/api/auth/signup', {
+      name: 'Bia',
+      email: 'bia@example.com',
+      password: 'curta',
+      workspaceName: 'Casa',
+    });
+    expect(weak.status).toBe(400);
+    expect(weak.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+
+  it('requires a session on private routes', async () => {
+    const response = await client().get('/api/auth/me');
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ statusCode: 401, code: 'UNAUTHORIZED' });
+  });
+
+  it('accepts a bearer token and returns tokens to native clients', async () => {
+    const native = new TestClient(t.baseUrl, null);
+    const response = await native.post(
+      '/api/auth/signup',
+      { name: 'Ana', email: 'ana@example.com', password, workspaceName: 'Casa' },
+      { 'x-facilitoo-client': 'native' },
+    );
+    const body = authResponseSchema.parse(response.body);
+    expect(body.tokens?.refreshToken).toContain('.');
+    const me = await new TestClient(t.baseUrl, null).request('GET', '/api/auth/me', undefined, {
+      authorization: `Bearer ${body.tokens?.accessToken ?? ''}`,
+    });
+    expect(me.status).toBe(200);
+  });
+
+  it('logs in with the right password only, with the same error for unknown emails', async () => {
+    await signup(client());
+    const wrong = await client().post('/api/auth/login', {
+      email: 'ana@example.com',
+      password: 'x',
+    });
+    const unknown = await client().post('/api/auth/login', { email: 'zz@example.com', password });
+    expect(wrong.body).toEqual(unknown.body);
+    expect(wrong.body).toMatchObject({ statusCode: 401, code: 'INVALID_CREDENTIALS' });
+
+    const ok = await client().post('/api/auth/login', { email: 'ANA@example.com', password });
+    expect(ok.status).toBe(200);
+  });
+
+  it('rate-limits repeated failed logins per email', async () => {
+    await signup(client());
+    let last = 0;
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      last = (await client().post('/api/auth/login', { email: 'ana@example.com', password: 'x' }))
+        .status;
+    }
+    expect(last).toBe(429);
+  });
+
+  it('rotates refresh tokens and revokes the session when an old one is replayed', async () => {
+    const c = client();
+    await signup(c);
+    const first = c.cookie(REFRESH_COOKIE) ?? '';
+
+    const refreshed = await c.post('/api/auth/refresh');
+    expect(refreshed.status).toBe(200);
+    const second = c.cookie(REFRESH_COOKIE) ?? '';
+    expect(second).not.toBe(first);
+
+    // A replay right after rotation (two tabs) is refused without killing the session.
+    const replay = new TestClient(t.baseUrl);
+    replay.setCookie(REFRESH_COOKIE, first, '/api/auth');
+    expect((await replay.post('/api/auth/refresh')).status).toBe(401);
+    expect((await c.post('/api/auth/refresh')).status).toBe(200);
+
+    // Past the grace window, replaying an old token revokes the session.
+    const third = c.cookie(REFRESH_COOKIE) ?? '';
+    await t.prisma.session.updateMany({ data: { rotatedAt: new Date(Date.now() - 60_000) } });
+    const thief = new TestClient(t.baseUrl);
+    thief.setCookie(REFRESH_COOKIE, second, '/api/auth');
+    expect((await thief.post('/api/auth/refresh')).status).toBe(401);
+    const victim = new TestClient(t.baseUrl);
+    victim.setCookie(REFRESH_COOKIE, third, '/api/auth');
+    expect((await victim.post('/api/auth/refresh')).status).toBe(401);
+  });
+
+  it('logs out and lists and revokes other sessions', async () => {
+    const a = client();
+    await signup(a);
+    const b = client();
+    await b.post('/api/auth/login', { email: 'ana@example.com', password });
+
+    const list = await a.get('/api/auth/sessions');
+    const sessions = (list.body as { sessions: { id: string; current: boolean }[] }).sessions;
+    expect(sessions).toHaveLength(2);
+    const other = sessions.find((session) => !session.current);
+    expect((await a.delete(`/api/auth/sessions/${other?.id ?? ''}`)).status).toBe(204);
+    expect((await b.post('/api/auth/refresh')).status).toBe(401);
+
+    expect((await a.post('/api/auth/logout')).status).toBe(204);
+    expect(a.cookie(ACCESS_COOKIE)).toBeUndefined();
+    expect((await a.post('/api/auth/refresh')).status).toBe(401);
+  });
+
+  it('verifies the email through the emailed link, once', async () => {
+    const c = client();
+    await signup(c);
+    const mail = t.mails.find((message) => message.template === 'verifyEmail');
+    expect(mail?.to).toBe('ana@example.com');
+    const token = tokenFromUrl(mail?.url ?? '');
+    expect((await client().post('/api/auth/verify-email', { token })).status).toBe(204);
+    expect((await client().post('/api/auth/verify-email', { token })).body).toMatchObject({
+      code: 'INVALID_TOKEN',
+    });
+    expect(meResponseSchema.parse((await c.get('/api/auth/me')).body).user.emailVerified).toBe(
+      true,
+    );
+  });
+
+  it('resets a forgotten password and signs out every device', async () => {
+    const c = client();
+    await signup(c);
+    const unknown = await client().post('/api/auth/password/forgot', { email: 'no@example.com' });
+    expect(unknown.status).toBe(204);
+    expect(
+      (await client().post('/api/auth/password/forgot', { email: 'ana@example.com' })).status,
+    ).toBe(204);
+    const mail = t.mails.find((message) => message.template === 'resetPassword');
+    const token = tokenFromUrl(mail?.url ?? '');
+
+    const reset = await client().post('/api/auth/password/reset', {
+      token,
+      password: 'outra-senha-456',
+    });
+    expect(reset.status).toBe(204);
+    expect((await c.post('/api/auth/refresh')).status).toBe(401);
+    expect(
+      (await client().post('/api/auth/login', { email: 'ana@example.com', password })).status,
+    ).toBe(401);
+    expect(
+      (
+        await client().post('/api/auth/login', {
+          email: 'ana@example.com',
+          password: 'outra-senha-456',
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it('refuses state-changing requests from another origin', async () => {
+    const evil = new TestClient(t.baseUrl, 'https://evil.example');
+    const response = await evil.post('/api/auth/login', { email: 'a@example.com', password });
+    expect(response.status).toBe(403);
+  });
+});
+
+describe.skipIf(!hasServices)('signup in invite mode', () => {
+  let t: TestApp;
+
+  beforeAll(async () => {
+    t = await createTestApp({ SIGNUP_MODE: 'invite' });
+  });
+  afterAll(async () => {
+    await t.close();
+  });
+  beforeEach(async () => {
+    await t.reset();
+  });
+
+  it('lets the first user in, then requires an invite', async () => {
+    const body = { name: 'Ana', email: 'ana@example.com', password, workspaceName: 'Casa' };
+    expect((await new TestClient(t.baseUrl).post('/api/auth/signup', body)).status).toBe(201);
+    const second = await new TestClient(t.baseUrl).post('/api/auth/signup', {
+      ...body,
+      email: 'bia@example.com',
+    });
+    expect(second.body).toMatchObject({ statusCode: 403, code: 'SIGNUP_CLOSED' });
+  });
+});

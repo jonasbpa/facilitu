@@ -1,0 +1,155 @@
+import type { AddressInfo } from 'node:net';
+
+import { truncateAll } from '@facilitoo/db/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Test } from '@nestjs/testing';
+
+import { AppModule } from '../app.module.js';
+import { type Env, parseEnv } from '../config/env.js';
+import { configureApp } from '../configure-app.js';
+import { type MailMessage, MailService } from '../mail/mail.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { RedisService } from '../redis/redis.service.js';
+
+export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+export const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
+/** Database tests run only when both services are configured. */
+export const hasServices = Boolean(TEST_DATABASE_URL && TEST_REDIS_URL);
+
+export const APP_ORIGIN = 'http://localhost:5173';
+
+export interface TestApp {
+  app: NestExpressApplication;
+  baseUrl: string;
+  env: Env;
+  prisma: PrismaService;
+  redis: RedisService;
+  /** Every email the API tried to send, newest last. */
+  mails: MailMessage[];
+  reset(): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** The real application on a random port, wired to the test PostgreSQL and Redis. */
+export async function createTestApp(overrides: Record<string, string> = {}): Promise<TestApp> {
+  const env = parseEnv({
+    NODE_ENV: 'test',
+    DATABASE_URL: TEST_DATABASE_URL,
+    REDIS_URL: TEST_REDIS_URL,
+    APP_ORIGIN,
+    AUTH_SECRET: 'test-secret-'.padEnd(48, 'x'),
+    SIGNUP_MODE: 'open',
+    ...overrides,
+  });
+  const mails: MailMessage[] = [];
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(env)] })
+    .overrideProvider(MailService)
+    .useValue({
+      send: (message: MailMessage) => {
+        mails.push(message);
+        return Promise.resolve();
+      },
+    })
+    .compile();
+  const app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false });
+  configureApp(app, env, { inMemorySockets: true });
+  await app.listen(0, '127.0.0.1');
+  const { port } = app.getHttpServer().address() as AddressInfo;
+  const prisma = app.get(PrismaService);
+  const redis = app.get(RedisService);
+
+  return {
+    app,
+    baseUrl: `http://127.0.0.1:${String(port)}`,
+    env,
+    prisma,
+    redis,
+    mails,
+    async reset() {
+      mails.length = 0;
+      await truncateAll(prisma);
+      await redis.client.flushdb();
+    },
+    close: () => app.close(),
+  };
+}
+
+interface StoredCookie {
+  value: string;
+  path: string;
+}
+
+/** fetch with a cookie jar, the same-origin Origin header, and JSON helpers. */
+export class TestClient {
+  private readonly cookies = new Map<string, StoredCookie>();
+
+  constructor(
+    private readonly baseUrl: string,
+    private readonly origin: string | null = APP_ORIGIN,
+  ) {}
+
+  cookie(name: string): string | undefined {
+    return this.cookies.get(name)?.value;
+  }
+
+  setCookie(name: string, value: string, path = '/'): void {
+    this.cookies.set(name, { value, path });
+  }
+
+  async request(
+    method: string,
+    path: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ): Promise<{ status: number; body: unknown; headers: Headers }> {
+    const url = `${this.baseUrl}${path}`;
+    const cookieHeader = [...this.cookies]
+      .filter(([, cookie]) => new URL(url).pathname.startsWith(cookie.path))
+      .map(([name, cookie]) => `${name}=${cookie.value}`)
+      .join('; ');
+    const response = await fetch(url, {
+      method,
+      headers: {
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(cookieHeader ? { cookie: cookieHeader } : {}),
+        ...(this.origin && method !== 'GET' ? { origin: this.origin } : {}),
+        ...headers,
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    for (const line of response.headers.getSetCookie()) {
+      const [pair = '', ...attributes] = line.split(';').map((part) => part.trim());
+      const index = pair.indexOf('=');
+      const name = pair.slice(0, index);
+      const value = pair.slice(index + 1);
+      const path =
+        attributes.find((attribute) => attribute.toLowerCase().startsWith('path='))?.slice(5) ??
+        '/';
+      const expired = attributes.some(
+        (attribute) =>
+          /^max-age=0$/i.test(attribute) ||
+          (/^expires=/i.test(attribute) && new Date(attribute.slice(8)).getTime() < Date.now()),
+      );
+      if (expired || value === '') this.cookies.delete(name);
+      else this.cookies.set(name, { value, path });
+    }
+    const text = await response.text();
+    return {
+      status: response.status,
+      body: text ? (JSON.parse(text) as unknown) : undefined,
+      headers: response.headers,
+    };
+  }
+
+  get = (path: string) => this.request('GET', path);
+  post = (path: string, body?: unknown, headers?: Record<string, string>) =>
+    this.request('POST', path, body ?? {}, headers);
+  patch = (path: string, body?: unknown) => this.request('PATCH', path, body ?? {});
+  delete = (path: string) => this.request('DELETE', path);
+}
+
+/** Token from a link the API emailed, e.g. `.../verify-email?token=abc`. */
+export function tokenFromUrl(url: string): string {
+  const parsed = new URL(url);
+  return parsed.searchParams.get('token') ?? parsed.pathname.split('/').pop() ?? '';
+}

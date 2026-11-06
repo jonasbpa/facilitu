@@ -6,6 +6,7 @@ const valid = {
   DATABASE_URL: 'postgresql://user:secret@localhost:5432/facilitoo',
   REDIS_URL: 'redis://localhost:6379',
   APP_ORIGIN: 'http://localhost:5173/',
+  AUTH_SECRET: 'a'.repeat(32),
 };
 
 describe('parseEnv', () => {
@@ -19,6 +20,12 @@ describe('parseEnv', () => {
       TRUST_PROXY: 'loopback',
       LOG_LEVEL: 'log',
       LOG_FORMAT: 'json',
+      ACCESS_TOKEN_TTL_SECONDS: 900,
+      SESSION_TTL_DAYS: 30,
+      SIGNUP_MODE: 'invite',
+      MAIL_TRANSPORT: 'log',
+      MAILPIT_URL: 'http://127.0.0.1:8025',
+      MAIL_FROM: 'nao-responda@facilitoo.jonasbpa.dev',
     });
   });
 
@@ -33,12 +40,15 @@ describe('parseEnv', () => {
         REDIS_URL: undefined,
         APP_ORIGIN: 'not a url',
         PORT: '99999',
+        AUTH_SECRET: 'short-secret',
       });
     expect(run).toThrow(/DATABASE_URL/);
     expect(run).toThrow(/REDIS_URL/);
     expect(run).toThrow(/APP_ORIGIN/);
     expect(run).toThrow(/PORT/);
-    expect(run).not.toThrow(/secret/);
+    expect(run).toThrow(/AUTH_SECRET/);
+    expect(run).not.toThrow(/secret@/);
+    expect(run).not.toThrow(/short-secret/);
   });
 });
 

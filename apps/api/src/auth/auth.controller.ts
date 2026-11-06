@@ -1,0 +1,190 @@
+import {
+  type AuthResponse,
+  changePasswordRequestSchema,
+  forgotPasswordRequestSchema,
+  loginRequestSchema,
+  type MeResponse,
+  refreshRequestSchema,
+  resetPasswordRequestSchema,
+  type SessionInfo,
+  signupRequestSchema,
+  switchWorkspaceRequestSchema,
+  verifyEmailRequestSchema,
+} from '@facilitoo/contracts';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
+import type { z } from 'zod';
+
+import { ApiException } from '../errors/api.exception.js';
+import { ZodValidationPipe } from '../errors/zod-validation.pipe.js';
+import {
+  type ApiRequest,
+  type AuthContext,
+  Client,
+  type ClientMeta,
+  CurrentAuth,
+  Public,
+} from './auth.context.js';
+import { AuthService } from './auth.service.js';
+import { type CookieResponse, readCookie, REFRESH_COOKIE } from './cookies.js';
+import { SessionCookies } from './session-cookies.service.js';
+
+@Controller('auth')
+export class AuthController {
+  constructor(
+    private readonly auth: AuthService,
+    private readonly cookies: SessionCookies,
+  ) {}
+
+  @Public()
+  @Post('signup')
+  @Header('Cache-Control', 'no-store')
+  async signup(
+    @Body(new ZodValidationPipe(signupRequestSchema)) body: z.infer<typeof signupRequestSchema>,
+    @Client() client: ClientMeta,
+    @Res({ passthrough: true }) response: CookieResponse,
+  ): Promise<AuthResponse> {
+    return this.cookies.setSession(response, await this.auth.signup(body, client), client);
+  }
+
+  @Public()
+  @Post('login')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async login(
+    @Body(new ZodValidationPipe(loginRequestSchema)) body: z.infer<typeof loginRequestSchema>,
+    @Client() client: ClientMeta,
+    @Res({ passthrough: true }) response: CookieResponse,
+  ): Promise<AuthResponse> {
+    return this.cookies.setSession(response, await this.auth.login(body, client), client);
+  }
+
+  @Public()
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async refresh(
+    @Body(new ZodValidationPipe(refreshRequestSchema)) body: z.infer<typeof refreshRequestSchema>,
+    @Req() request: ApiRequest,
+    @Client() client: ClientMeta,
+    @Res({ passthrough: true }) response: CookieResponse,
+  ): Promise<AuthResponse> {
+    const token = body.refreshToken ?? readCookie(request.headers.cookie, REFRESH_COOKIE);
+    if (!token) throw new ApiException('UNAUTHORIZED');
+    try {
+      return this.cookies.setSession(response, await this.auth.refresh(token), client);
+    } catch (error) {
+      if (error instanceof ApiException && error.code === 'UNAUTHORIZED') {
+        this.cookies.clear(response);
+      }
+      throw error;
+    }
+  }
+
+  /** Works with an expired access token too: the refresh cookie identifies the session. */
+  @Public()
+  @Post('logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async logout(
+    @Req() request: ApiRequest,
+    @Res({ passthrough: true }) response: CookieResponse,
+  ): Promise<void> {
+    const refresh = readCookie(request.headers.cookie, REFRESH_COOKIE);
+    const sessionId = request.auth?.sessionId ?? (refresh ? this.auth.sessionIdOf(refresh) : null);
+    if (sessionId) await this.auth.logout(sessionId);
+    this.cookies.clear(response);
+  }
+
+  @Get('me')
+  @Header('Cache-Control', 'no-store')
+  me(@CurrentAuth() auth: AuthContext): Promise<MeResponse> {
+    return this.auth.me(auth);
+  }
+
+  @Post('workspace')
+  @HttpCode(HttpStatus.OK)
+  async switchWorkspace(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(switchWorkspaceRequestSchema))
+    body: z.infer<typeof switchWorkspaceRequestSchema>,
+    @Res({ passthrough: true }) response: CookieResponse,
+  ): Promise<MeResponse> {
+    const { me, access } = await this.auth.switchWorkspace(auth, body.workspaceId);
+    this.cookies.setAccess(response, access);
+    return me;
+  }
+
+  @Get('sessions')
+  @Header('Cache-Control', 'no-store')
+  async sessions(@CurrentAuth() auth: AuthContext): Promise<{ sessions: SessionInfo[] }> {
+    return { sessions: await this.auth.listSessions(auth) };
+  }
+
+  @Delete('sessions/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  revokeSession(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    return this.auth.revokeSession(auth, id);
+  }
+
+  @Public()
+  @Post('verify-email')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  verifyEmail(
+    @Body(new ZodValidationPipe(verifyEmailRequestSchema))
+    body: z.infer<typeof verifyEmailRequestSchema>,
+  ): Promise<void> {
+    return this.auth.verifyEmail(body.token);
+  }
+
+  @Post('verify-email/resend')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  resendVerification(@CurrentAuth() auth: AuthContext): Promise<void> {
+    return this.auth.resendVerification(auth);
+  }
+
+  @Public()
+  @Post('password/forgot')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  forgotPassword(
+    @Body(new ZodValidationPipe(forgotPasswordRequestSchema))
+    body: z.infer<typeof forgotPasswordRequestSchema>,
+    @Client() client: ClientMeta,
+  ): Promise<void> {
+    return this.auth.forgotPassword(body.email, client);
+  }
+
+  @Public()
+  @Post('password/reset')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  resetPassword(
+    @Body(new ZodValidationPipe(resetPasswordRequestSchema))
+    body: z.infer<typeof resetPasswordRequestSchema>,
+  ): Promise<void> {
+    return this.auth.resetPassword(body.token, body.password);
+  }
+
+  @Post('password/change')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  changePassword(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(changePasswordRequestSchema))
+    body: z.infer<typeof changePasswordRequestSchema>,
+  ): Promise<void> {
+    return this.auth.changePassword(auth, body.currentPassword, body.newPassword);
+  }
+}

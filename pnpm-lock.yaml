@@ -259,6 +259,9 @@ importers:
       '@facilitoo/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@facilitoo/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
       '@nestjs/common':
         specifier: 'catalog:'
         version: 12.3.3(reflect-metadata@0.2.2)(rxjs@7.8.2)

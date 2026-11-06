@@ -18,7 +18,8 @@
       "dependsOn": ["^build", "generate"]
     },
     "test": {
-      "dependsOn": ["^build", "generate"]
+      "dependsOn": ["^build", "generate"],
+      "env": ["TEST_DATABASE_URL", "TEST_REDIS_URL"]
     },
     "dev": {
       "dependsOn": ["^build", "generate"],

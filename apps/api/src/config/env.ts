@@ -33,6 +33,21 @@ export const envSchema = z.object({
   LOG_LEVEL: z.enum(logLevels).default('log'),
   /** `json` for structured logs (default), `pretty` for local reading. */
   LOG_FORMAT: z.enum(['json', 'pretty']).default('json'),
+  /** HMAC key for access tokens. At least 32 characters: openssl rand -hex 32. */
+  AUTH_SECRET: z.string().min(32),
+  /** Access token lifetime (ADR 0006: about 15 minutes). */
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+  /** Sessions expire after this many days without a refresh. */
+  SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /**
+   * `invite`: only people with an invite can sign up (plus the very first user, who creates
+   * the first household). `open`: anyone can sign up.
+   */
+  SIGNUP_MODE: z.enum(['invite', 'open']).default('invite'),
+  /** `mailpit` delivers to the local Mailpit inbox; `log` only logs that an email was due. */
+  MAIL_TRANSPORT: z.enum(['log', 'mailpit']).default('log'),
+  MAILPIT_URL: z.url().default('http://127.0.0.1:8025'),
+  MAIL_FROM: z.email().default('nao-responda@facilitoo.jonasbpa.dev'),
 });
 
 export type Env = z.infer<typeof envSchema>;
