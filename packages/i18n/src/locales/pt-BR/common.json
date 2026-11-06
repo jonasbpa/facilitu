@@ -139,6 +139,14 @@
       "title": "Troca de e-mail",
       "done": "E-mail alterado. Use o novo endereço para entrar daqui em diante.",
       "continue": "Continuar"
+    },
+    "mfa": {
+      "title": "Verificação em duas etapas",
+      "body": "Digite o código de 6 dígitos que aparece no seu app autenticador.",
+      "code": "Código",
+      "recoveryHint": "Sem o celular? Digite um dos códigos de recuperação que você guardou.",
+      "submit": "Confirmar",
+      "back": "Voltar"
     }
   },
   "overview": {
@@ -492,6 +500,32 @@
       "coverHint": "Uma foto larga funciona melhor. Cortamos no formato 3:1.",
       "avatar": "Foto da casa",
       "avatarHint": "Aparece num círculo, ao lado do nome da casa."
+    },
+    "mfa": {
+      "title": "Verificação em duas etapas",
+      "bodyOff": "Além da senha, pedimos um código do app autenticador (Google Authenticator, Microsoft Authenticator, 1Password e outros) ao entrar.",
+      "bodyOn": "Ao entrar com senha, Google ou GitHub, pedimos também um código do seu app autenticador.",
+      "on": "Ativa",
+      "start": "Ativar",
+      "scan": "Escaneie o QR code com o app autenticador ou digite a chave abaixo.",
+      "openApp": "Abrir no app autenticador",
+      "openAppHint": "Ou copie a chave abaixo e cole no app autenticador.",
+      "secret": "Chave",
+      "copySecret": "Copiar chave",
+      "confirmCode": "Código que o app mostra",
+      "enable": "Confirmar e ativar",
+      "cancel": "Cancelar",
+      "codesTitle": "Guarde seus códigos de recuperação",
+      "codesBody": "Se perder o celular, cada código serve para entrar uma vez. Guarde num lugar seguro: eles não aparecem de novo.",
+      "copyCodes": "Copiar códigos",
+      "copied": "Copiados",
+      "done": "Já guardei",
+      "codesLeft_one": "{{count}} código de recuperação restante",
+      "codesLeft_other": "{{count}} códigos de recuperação restantes",
+      "regenerate": "Gerar novos códigos",
+      "disable": "Desativar",
+      "confirmTitle": "Confirme com um código do app ou de recuperação",
+      "confirm": "Confirmar"
     }
   },
   "export": {

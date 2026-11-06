@@ -1,4 +1,5 @@
 import { queryKeys } from '@facilitu/api-client';
+import { type AuthResponse, isMfaChallenge } from '@facilitu/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { type FormEvent, useState } from 'react';
@@ -6,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
 import { apiClient } from '../../api';
+import { MfaStep } from '../../components/mfa-step';
 import { Button, Notice, TextField } from '../../components/ui';
 import { focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
@@ -27,17 +29,35 @@ function Login() {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  async function signedIn(me: AuthResponse) {
+    queryClient.setQueryData(queryKeys.me(), me);
+    await navigate({ to: safeRedirect(redirect) });
+  }
   const login = useMutation({
     mutationFn: () => apiClient.login({ email, password }),
-    onSuccess: async (me) => {
-      queryClient.setQueryData(queryKeys.me(), me);
-      await navigate({ to: safeRedirect(redirect) });
+    onSuccess: async (response) => {
+      if (isMfaChallenge(response)) setMfaToken(response.mfaToken);
+      else await signedIn(response);
     },
   });
 
   function submit(event: FormEvent) {
     event.preventDefault();
     login.mutate();
+  }
+
+  if (mfaToken) {
+    return (
+      <MfaStep
+        mfaToken={mfaToken}
+        onSignedIn={signedIn}
+        onBack={() => {
+          setMfaToken(null);
+          setPassword('');
+        }}
+      />
+    );
   }
 
   return (
