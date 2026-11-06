@@ -35,6 +35,7 @@ import { apiClient } from '../../api';
 import { AssistantSettings } from '../../components/assistant-settings';
 import { MfaSettings } from '../../components/mfa-settings';
 import { ProviderMark } from '../../components/oauth-buttons';
+import { PasskeySettings } from '../../components/passkeys';
 import { Avatar, Cover, PhotoActions } from '../../components/photo';
 import { SettingRow, SettingsSection } from '../../components/settings-layout';
 import {
@@ -128,6 +129,7 @@ function SettingsPage() {
             <>
               <SignInMethodsSection />
               <PasswordSection />
+              <PasskeySettings />
               <MfaSettings />
               <SessionsSection />
             </>

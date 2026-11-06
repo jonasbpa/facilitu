@@ -159,6 +159,10 @@
         "google": "Google",
         "github": "GitHub"
       }
+    },
+    "passkey": {
+      "signIn": "Entrar com chave de acesso",
+      "cancelled": "A chave de acesso não foi usada. Tente de novo quando quiser."
     }
   },
   "overview": {
@@ -549,7 +553,20 @@
       "linkedNotice": "Conta {{provider}} ligada."
     },
     "setPassword": "Criar senha",
-    "passwordBodyNone": "Sua conta ainda não tem senha. Crie uma para entrar também com e-mail e senha."
+    "passwordBodyNone": "Sua conta ainda não tem senha. Crie uma para entrar também com e-mail e senha.",
+    "passkeys": {
+      "title": "Chaves de acesso",
+      "body": "Entre com a digital, o rosto ou o PIN do aparelho, sem digitar senha. Também conta como a segunda etapa.",
+      "empty": "Nenhuma chave de acesso ainda.",
+      "add": "Criar chave de acesso",
+      "remove": "Remover",
+      "synced": "Sincronizada",
+      "created": "Criada em {{date}}",
+      "lastUsed": "Último uso em {{date}}",
+      "unsupported": "Este navegador não cria chaves de acesso.",
+      "defaultName": "{{browser}} no {{system}}",
+      "unknownDevice": "Este aparelho"
+    }
   },
   "export": {
     "date": "Data",

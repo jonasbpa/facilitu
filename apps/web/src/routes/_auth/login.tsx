@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { apiClient } from '../../api';
 import { MfaStep } from '../../components/mfa-step';
 import { OAuthButtons } from '../../components/oauth-buttons';
+import { PasskeySignIn } from '../../components/passkeys';
 import { Button, Notice, TextField } from '../../components/ui';
 import { focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
@@ -86,7 +87,9 @@ function Login() {
           {t('auth.login.submit')}
         </Button>
       </form>
-      <OAuthButtons redirect={redirect} />
+      <OAuthButtons redirect={redirect}>
+        <PasskeySignIn onSignedIn={signedIn} onMfa={setMfaToken} />
+      </OAuthButtons>
       <div className="flex flex-col gap-2">
         <Link
           to="/forgot-password"

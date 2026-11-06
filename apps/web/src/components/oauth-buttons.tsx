@@ -1,5 +1,6 @@
 import type { OAuthProviderName } from '@facilitu/contracts';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { apiClient } from '../api';
@@ -38,7 +39,14 @@ export function ProviderMark({ provider }: { provider: OAuthProviderName }) {
 }
 
 /** "Continue with Google / GitHub", for the providers the server has set up. */
-export function OAuthButtons({ redirect }: { redirect?: string | undefined }) {
+export function OAuthButtons({
+  redirect,
+  children,
+}: {
+  redirect?: string | undefined;
+  /** Other ways in (the passkey button), shown under the same divider. */
+  children?: ReactNode;
+}) {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const providers = useQuery({
     queryKey: ['auth', 'oauth-providers'],
@@ -55,7 +63,7 @@ export function OAuthButtons({ redirect }: { redirect?: string | undefined }) {
     onSuccess: (url) => window.location.assign(url),
   });
   const list = providers.data ?? [];
-  if (list.length === 0) return null;
+  if (list.length === 0 && !children) return null;
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3 text-caption text-ink-muted uppercase">
@@ -63,6 +71,7 @@ export function OAuthButtons({ redirect }: { redirect?: string | undefined }) {
         {t('auth.oauth.or')}
         <span aria-hidden className="h-px flex-1 bg-line" />
       </div>
+      {children}
       {list.map((provider) => (
         <Button
           key={provider}
