@@ -1,6 +1,6 @@
 # Facilitu — product and technical plan
 
-Status: Phases 1–7 done, Phase 8 built and waiting for its first device build · last updated 2026-11-06
+Status: Phases 1–8 done · last updated 2026-11-06
 
 ## 1. Product
 
@@ -155,7 +155,7 @@ Each phase lands as one or more pull requests to `main`.
 | 5 | Credit cards (done) | Bills (provider and derived), installments, projections, best purchase day |
 | 6 | Planning (done) | Budgets, goals and emergency fund, recurring entries, cash flow forecast, net worth |
 | 7 | Insights (done) | Dashboard, monthly report (page and email), anomaly alerts, IRPF helper, AI assistant |
-| 8 | Mobile (built; device check pending) | Expo app with every screen of the web, push alerts |
+| 8 | Mobile (done) | Expo app with every screen of the web, push alerts |
 | 9 | SaaS hardening | Pluggy Connect in production, billing, LGPD, admin, observability, backups, store release |
 
 How each phase is implemented (branching, worktrees, PR split) is decided per phase; Phases 1 to 7 landed as small commits directly on `main`.
@@ -199,7 +199,8 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 - **App (`apps/mobile`, [ADR 0014](adr/0014-mobile-app-and-push.md)):** Expo SDK 58 and Expo Router. Five tabs (overview, transactions, cards, plan, more) lead to every web screen, assistant and imports included. Same shared packages as the web; pure helpers moved from `apps/web` to `packages/domain`.
 - **Sessions:** tokens in secure storage through a `TokenStore` in `packages/api-client`. A refresh that cannot reach the API no longer ends the session, on the web too.
 - **Push:** `PushDevice` per session, `notifyByPush` per member, and one generic message per alert evaluation through Expo.
-- **Still open:** the first EAS build and a check on a real phone (secure storage, push, statement upload, export sharing), Firebase credentials, `assetlinks.json`.
+- **Checked on an Android phone (first EAS build, 2026-11-06):** push and opening the alerts screen from it, staying signed in, the assistant's streaming, statement import, export sharing, icon and splash screen.
+- **Still open:** `assetlinks.json` for links from emails, iOS, and a store release (Phase 9).
 
 ## 9. Infrastructure
 

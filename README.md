@@ -6,7 +6,7 @@ It starts as a personal tool for one household and is built as a multi-tenant Sa
 
 ## Status
 
-Phases 1 to 7 are done and Phase 8 (mobile) is built, waiting for its first device build: foundation, accounts and households with row-level security, the Pluggy (MeuPluggy) sync, transactions with categorization, transfer matching and OFX/CSV imports, credit cards (bills, installments, commitments), planning (budgets, goals, cash flow forecast, net worth) and insights (dashboard, monthly report, alerts, IRPF helper). See the [plan](docs/PLAN.md).
+Phases 1 to 8 are done: foundation, accounts and households with row-level security, the Pluggy (MeuPluggy) sync, transactions with categorization, transfer matching and OFX/CSV imports, credit cards (bills, installments, commitments), planning (budgets, goals, cash flow forecast, net worth), insights (dashboard, monthly report, alerts, IRPF helper) and the Android app with push alerts. See the [plan](docs/PLAN.md).
 
 The project was called Facilitoo until November 2026.
 
