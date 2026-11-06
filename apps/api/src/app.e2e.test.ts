@@ -12,6 +12,7 @@ import { io, type Socket } from 'socket.io-client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { AppModule } from './app.module.js';
+import { TokenService } from './auth/token.service.js';
 import { parseEnv } from './config/env.js';
 import { configureApp } from './configure-app.js';
 import { CHECK_TIMEOUT_MS } from './health/health.service.js';
@@ -164,14 +165,36 @@ describe('trust proxy', () => {
 });
 
 describe('socket.io gateway', () => {
-  function connect(origin?: string): Socket {
+  function connect(origin?: string, token: string | null = accessToken()): Socket {
     return io(baseUrl, {
       path: '/socket.io',
       transports: ['websocket'],
       reconnection: false,
+      ...(token ? { auth: { token } } : {}),
       ...(origin ? { extraHeaders: { origin } } : {}),
     });
   }
+
+  function accessToken(): string {
+    return app.get(TokenService).issueAccess({
+      userId: '00000000-0000-4000-8000-000000000001',
+      sessionId: '00000000-0000-4000-8000-000000000002',
+      workspaceId: null,
+      role: null,
+    }).token;
+  }
+
+  it('disconnects sockets without a valid access token', async () => {
+    const socket = connect(env.APP_ORIGIN, null);
+    try {
+      const reason = await new Promise<string>((resolve) => {
+        socket.on('disconnect', resolve);
+      });
+      expect(reason).toBe('io server disconnect');
+    } finally {
+      socket.close();
+    }
+  });
 
   it('answers ping with pong', async () => {
     const socket = connect(env.APP_ORIGIN);
