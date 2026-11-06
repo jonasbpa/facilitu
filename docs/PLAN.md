@@ -1,6 +1,6 @@
 # Facilitoo — product and technical plan
 
-Status: Phase 1 done · last updated 2026-11-05
+Status: Phases 1–4 done · last updated 2026-11-05
 
 ## 1. Product
 
@@ -146,16 +146,16 @@ Each phase lands as one or more pull requests to `main`.
 | --- | --- | --- |
 | 0 | Bootstrap | Repository settings, README, this plan, ADRs, design system reference |
 | 1 | Foundation (done) | Monorepo and tooling, docker-compose for local dev, CI (lint, type-check, test, build), `packages/tokens`, `packages/i18n`, deploy skeleton on the VM behind Cloudflare |
-| 2 | Auth and workspace | Sign-up and login, sessions, household, invites, roles, RLS, private accounts |
-| 3 | Pluggy (MeuPluggy) | Data check per bank, connections, accounts, initial and incremental sync, webhooks, BullMQ, live sync status |
-| 4 | Transactions | List, filters, bulk edit, split; categorization, rules, merchant memory; transfer matching; OFX/CSV import; manual accounts; export |
+| 2 | Auth and workspace (done) | Sign-up and login, sessions, household, invites, roles, RLS, private accounts |
+| 3 | Pluggy (MeuPluggy) (done; data check pending) | Data check per bank, connections, accounts, initial and incremental sync, webhooks, BullMQ, live sync status |
+| 4 | Transactions (done) | List, filters, bulk edit, split; categorization, rules, merchant memory; transfer matching; OFX/CSV import; manual accounts; export |
 | 5 | Credit cards | Bills (provider and derived), installments, projections, best purchase day |
 | 6 | Planning | Budgets, goals and emergency fund, recurring entries, cash flow forecast, net worth |
 | 7 | Insights | Dashboard, monthly report (page and email), anomaly alerts, IRPF helper, AI assistant |
 | 8 | Mobile | Expo app with the core screens, push alerts |
 | 9 | SaaS hardening | Pluggy Connect in production, billing, LGPD, admin, observability, backups, store release |
 
-How each phase is implemented (branching, worktrees, PR split) is decided per phase; Phase 1 landed as small commits directly on `main`.
+How each phase is implemented (branching, worktrees, PR split) is decided per phase; Phases 1 to 4 landed as small commits directly on `main`.
 
 ### Phase 1 summary
 
@@ -165,6 +165,16 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 - `apps/worker`: NestJS standalone + BullMQ, `system` queue with a heartbeat job.
 - `apps/web`: Vite + React 19 + TanStack Router/Query + Tailwind v4 on the tokens + react-i18next; home page with the wordmark and the API status.
 - Local `compose.yaml` (PostgreSQL 18, Redis 7), GitHub Actions CI, and `deploy/` (Dockerfile, compose file, `deploy.sh`, runbook; the edge moved to the shared host nginx right after, ADR 0012). Tooling choices: [ADR 0011](adr/0011-build-and-test-tooling.md).
+
+### Phases 2–4 summary
+
+- **Prisma moved to `packages/db`**, shared by the api and the worker; the migrate image runs from there.
+- **Auth (ADR 0006):** Argon2id and HS256 access tokens from `node:crypto` (no new dependencies); access token in an httpOnly cookie (or `Authorization: Bearer` for native apps), refresh token rotated on every use with reuse detection and a 30 s grace for racing tabs; Redis rate limits on login, sign-up and email endpoints; mutations with a foreign `Origin` refused. Sign-up is invite-only except for the first user (`SIGNUP_MODE`). Emails render from the `emails` catalog and go to Mailpit locally, log-only in production.
+- **Tenancy (ADR 0004):** every finance table has a `tenant_isolation` policy. Tenant transactions `SET LOCAL ROLE facilitoo_app` (not a superuser, so the policies bind even though the app logs in as the owner) and set `app.workspace_id` / `app.user_id`. Private accounts, and through them their transactions, are filtered by the database itself, totals included. System jobs run without a user.
+- **Sync (Phase 3):** `FinancialDataProvider` and a fetch-based `PluggyProvider` (API key cached in Redis, `/v2/transactions` cursor paging). The first sync reads 365 days once; later syncs read the days since the last one plus a 7-day overlap. Webhooks are authenticated, stored once per `eventId` and only queue a BullMQ job; a daily reconcile catches missed ones. The worker pushes `sync:progress` and `transactions:changed` through Redis pub/sub to the api's socket rooms. Connections are registered by MeuPluggy item id (GET /v2/items is not available for MeuPluggy).
+- **Transactions (Phase 4):** system category tree seeded per workspace with a Pluggy category map; enrichment order rules, then merchant memory, then provider category; transfer matching between the household's own accounts (card bill payments included); filters, cursor pages and totals that skip transfers and ignored rows; bulk edits, splits, manual entries, OFX/CSV import (UTF-8 or Windows-1252, idempotent) and a pt-BR CSV export.
+- **Web:** auth pages, app shell with household switcher and "Ocultar valores", live sync status, accounts, transactions, categories and rules, imports and settings.
+- **Still open from these phases:** the per-bank data check with real MeuPluggy data (sign of card amounts, bills, investments), XLSX export, and an email provider.
 
 ## 9. Infrastructure
 
@@ -202,8 +212,7 @@ See [design-system.md](design-system.md). `packages/tokens` (`tokens.json`) is t
 
 ## 13. Open questions
 
-- Implementation approach for Phase 2 onward: branching, worktrees, PR split.
-- What MeuPluggy returns per bank (bills, investments, loans): answered by the Phase 3 data check.
+- What MeuPluggy returns per bank (bills, investments, loans, the sign of card amounts): answered by the Phase 3 data check once the Pluggy credentials are in place.
 - Email provider for reports and alerts.
 - LLM provider and data-minimization rules for the AI assistant.
 - A per-zone custom Authenticated Origin Pulls certificate, if 443 on the host ever opens beyond Cloudflare (ADR 0012).

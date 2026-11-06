@@ -19,3 +19,10 @@ A household shares finances, but not necessarily all of them: a member may want 
 - Every query path needs tests for both workspace isolation and private-account visibility.
 - RLS requires setting the workspace on the database connection per request (transaction-scoped `set_config`), which has to work with connection pooling.
 - Aggregations (dashboard, reports, forecast) must apply visibility rules per viewer, so cached results are per member, not per workspace.
+
+## Implementation notes (Phase 2)
+
+- Instead of a Prisma client extension, every finance query runs inside `withTenant` (`packages/db/src/tenant.ts`): an interactive transaction that runs `SET LOCAL ROLE facilitoo_app` and sets `app.workspace_id` and `app.user_id` with transaction-local `set_config`. Queries still filter by `workspaceId` explicitly; RLS is the second wall.
+- The role switch matters: the application logs in as the database owner (a superuser in the Docker image), and owners and superusers bypass RLS. `facilitoo_app` is neither, so the policies always bind inside tenant transactions.
+- Private-account visibility is enforced by the `Account` policy, and the `Transaction` policy checks that its account is visible, so other members' totals exclude private data at the database level.
+- Identity tables (users, sessions, memberships, invites) and webhook events are read across workspaces by design and have no policy.

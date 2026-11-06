@@ -69,6 +69,19 @@ Repeat the copy, `install`, `nginx -t` and reload whenever a file under `deploy/
 
 Cloudflare (handled by the lead): proxied DNS record for `facilitoo`, SSL/TLS mode Full (strict), and the Origin CA certificate above. Turn off features that inject scripts (Rocket Loader, Email Address Obfuscation, automatic Web Analytics): the CSP only allows the app's own scripts.
 
+### Secrets added in Phases 2 and 3
+
+`/srv/facilitoo/.env` also needs (template: `deploy/env.production.example`):
+
+- `AUTH_SECRET`: required, `openssl rand -hex 32`. Changing it signs everyone out within 15 minutes.
+- `SIGNUP_MODE`: `invite` (default). The first person to sign up creates the household; everyone else needs an invite link.
+- `PLUGGY_CLIENT_ID`, `PLUGGY_CLIENT_SECRET`: the Pluggy application (dashboard, Applications). Without them, connections show "not configured" and nothing syncs.
+- `PLUGGY_WEBHOOK_SECRET`: `openssl rand -hex 32`. Without it, `/api/webhooks/pluggy` answers 404 and connections only sync in the daily reconcile.
+
+Register the webhook once with the Pluggy API (`POST https://api.pluggy.ai/webhooks` with the API key): `url` `https://facilitoo.jonasbpa.dev/api/webhooks/pluggy`, `event` `all`, and `headers` `{ "x-facilitoo-webhook-secret": "<PLUGGY_WEBHOOK_SECRET>" }`. The Pluggy source IP (52.67.145.81) can also be enforced with a Cloudflare WAF rule on that path.
+
+Email is log-only in production until a provider is chosen: invites are shared through the link the settings page shows, and password resets are not delivered yet.
+
 ## One-time setup: GitHub
 
 Repository settings → Secrets and variables → Actions:

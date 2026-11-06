@@ -6,7 +6,7 @@ It starts as a personal tool for one household and is built as a multi-tenant Sa
 
 ## Status
 
-Phase 1 (foundation) is done: monorepo and tooling, shared packages, API, worker, web shell, local Docker services, CI and the deploy skeleton. Phase 2 (auth and workspace) is next. See the [plan](docs/PLAN.md).
+Phases 1 to 4 are done: foundation, accounts and households with row-level security, the Pluggy (MeuPluggy) sync, and transactions with categorization, transfer matching and OFX/CSV imports. Phase 5 (credit cards) is next. See the [plan](docs/PLAN.md).
 
 ## Documentation
 
@@ -62,14 +62,23 @@ corepack pnpm install
 cp apps/api/.env.example apps/api/.env
 cp apps/worker/.env.example apps/worker/.env
 cp packages/db/.env.example packages/db/.env
-docker compose up -d          # PostgreSQL 18 and Redis 7 on 127.0.0.1
+docker compose up -d          # PostgreSQL 18, Redis 7 and Mailpit on 127.0.0.1
 pnpm db:migrate               # prisma migrate dev
 pnpm dev                      # api :3000, worker, web :5173
 ```
 
 Open <http://localhost:5173>. The Vite dev server proxies `/api` and `/socket.io` to the API, so the app is same-origin as in production.
 
-If ports 5432, 6379 or 3000 are taken on your machine, set `FACILITOO_POSTGRES_PORT` / `FACILITOO_REDIS_PORT` for `docker compose`, `PORT` in `apps/api/.env`, and `API_PROXY_TARGET` for the web dev server, and keep the URLs in the `.env` files in sync.
+Emails (verification, password reset, invites) land in Mailpit at <http://localhost:8025>.
+
+The tests that need real services (row-level security, auth, sync) run when `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set, as CI does. Locally, put them in a gitignored `.env.test` in `apps/api`, `apps/worker` and `packages/db`, pointing at a database you do not mind truncating (the db and worker tests append their own suffix to the database name):
+
+```sh
+TEST_DATABASE_URL=postgresql://facilitoo:facilitoo@127.0.0.1:5432/facilitoo_test
+TEST_REDIS_URL=redis://127.0.0.1:6379/15
+```
+
+If ports 5432, 6379 or 3000 are taken on your machine, set `FACILITOO_POSTGRES_PORT` / `FACILITOO_REDIS_PORT` / `FACILITOO_MAILPIT_PORT` for `docker compose`, `PORT` in `apps/api/.env`, and `API_PROXY_TARGET` for the web dev server, and keep the URLs in the `.env` files in sync.
 
 ## Scripts
 
