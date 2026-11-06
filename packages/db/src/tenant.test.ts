@@ -141,4 +141,40 @@ describe.skipIf(!url)('row-level security (ADR 0004)', () => {
     });
     expect(rows).toEqual([]);
   });
+
+  it('hides the bills of a private card from other members', async () => {
+    await db.creditCardBill.create({
+      data: {
+        workspaceId: houseA,
+        accountId: privateAccount,
+        externalId: 'bill-1',
+        dueDate: new Date('2026-11-10'),
+        totalCents: 10_000n,
+      },
+    });
+    const count = (userId: string) =>
+      withTenant(db, { workspaceId: houseA, userId }, (tx) => tx.creditCardBill.count());
+    expect(await count(ana)).toBe(1);
+    expect(await count(bia)).toBe(0);
+  });
+
+  it('puts every table with a workspaceId under a tenant_isolation policy', async () => {
+    const rows = await db.$queryRaw<{ table: string; rls: boolean; policy: boolean }[]>`
+      SELECT c.relname AS table, c.relrowsecurity AS rls,
+             EXISTS (SELECT 1 FROM pg_policies p
+                     WHERE p.tablename = c.relname AND p.policyname = 'tenant_isolation') AS policy
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+      WHERE c.relkind = 'r'
+        AND EXISTS (SELECT 1 FROM information_schema.columns col
+                    WHERE col.table_schema = 'public' AND col.table_name = c.relname
+                      AND col.column_name = 'workspaceId')`;
+    const unprotected = rows
+      .filter((row) => !row.rls || !row.policy)
+      .map((row) => row.table)
+      // Memberships and invites are read across workspaces by auth (no RLS by design).
+      .filter((table) => !['Membership', 'Invite'].includes(table));
+    expect(unprotected).toEqual([]);
+    expect(rows.length).toBeGreaterThan(8);
+  });
 });

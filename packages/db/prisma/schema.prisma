@@ -69,6 +69,7 @@ model Workspace {
   merchantMemories MerchantMemory[]
   importBatches    ImportBatch[]
   syncRuns         SyncRun[]
+  creditCardBills  CreditCardBill[]
 }
 
 model Membership {
@@ -261,17 +262,22 @@ model Account {
   /// Credit cards: day of the month the bill closes and is due.
   closingDay           Int?
   dueDay               Int?
+  /**
+   * Last time the provider's bills were read (the Bills product has a tight monthly quota).
+   */
+  billsSyncedAt        DateTime?
   visibility           Visibility  @default(SHARED)
   archivedAt           DateTime?
   createdAt            DateTime    @default(now())
   updatedAt            DateTime    @updatedAt
 
-  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  owner         User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  connection    Connection?    @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  owner         User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  connection    Connection?      @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   transactions  Transaction[]
   importBatches ImportBatch[]
   categoryRules CategoryRule[]
+  bills         CreditCardBill[]
 
   @@unique([connectionId, externalId])
   @@index([workspaceId])
@@ -349,6 +355,32 @@ model Transaction {
   @@index([accountId, date])
   @@index([transferPairId])
   @@index([parentId])
+}
+
+/// A bill as the provider reports it (Phase 5). Only provider bills are stored: derived bills
+/// are computed from transactions on read (packages/domain cards.ts), and a provider bill
+/// overrides the derived total of the bill with the same due date.
+model CreditCardBill {
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  workspaceId         String   @db.Uuid
+  accountId           String   @db.Uuid
+  externalId          String
+  dueDate             DateTime @db.Date
+  /// Positive: what the bill asks for.
+  totalCents          BigInt
+  minimumPaymentCents BigInt?
+  /// IOF, interest, late fees and other charges, positive.
+  financeChargesCents BigInt   @default(0)
+  /// [{ type, amountCents }] as the provider names them (IOF, LATE_PAYMENT_INTEREST, ...).
+  financeCharges      Json     @default("[]")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, externalId])
+  @@index([workspaceId])
 }
 
 /// "Description contains X" → category, optionally limited to one account. Lowest priority wins.
