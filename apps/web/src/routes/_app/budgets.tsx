@@ -28,8 +28,7 @@ import { useCategoryName } from '../../lib/category-name';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
 import { useHideValues } from '../../lib/hide-values-context';
-import { centsToInput, parseMoneyInput } from '../../lib/money-input';
-import { thisMonth } from '../../lib/months';
+import { centsToInput, parseMoneyInput, thisMonth } from '@facilitu/domain';
 
 export const Route = createFileRoute('/_app/budgets')({
   validateSearch: z.object({

@@ -31,8 +31,7 @@ import {
 } from '../../components/ui';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
-import { centsToInput, parseMoneyInput } from '../../lib/money-input';
-import { monthRange, thisMonth } from '../../lib/months';
+import { centsToInput, monthRange, parseMoneyInput, thisMonth } from '@facilitu/domain';
 
 const searchSchema = z.object({
   month: z

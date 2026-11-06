@@ -1,10 +1,9 @@
-import { maskMoneyInText } from './mask-money';
-import type { Connection } from '@facilitu/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { connectionAttention, connectionTone } from './connections';
-import { centsToInput, parseMoneyInput } from './money-input';
-import { monthRange, thisMonth } from './months';
+import { connectionAttention, connectionTone } from './connections.js';
+import { maskMoneyInText } from './mask-money.js';
+import { centsToInput, parseMoneyInput } from './money-input.js';
+import { monthRange, thisMonth } from './months.js';
 
 describe('parseMoneyInput', () => {
   it.each([
@@ -44,20 +43,7 @@ describe('months', () => {
 });
 
 describe('connection attention', () => {
-  const base: Connection = {
-    id: '01890a5d-ac96-774b-bcce-b302099a8057',
-    provider: 'pluggy',
-    institutionName: 'Inter',
-    institutionImageUrl: null,
-    status: 'UPDATED',
-    statusDetail: null,
-    consentExpiresAt: null,
-    lastSyncAt: null,
-    ownerId: '01890a5d-ac96-774b-bcce-b302099a8058',
-    ownerName: 'Ana',
-    accountCount: 1,
-    createdAt: '2026-11-01T00:00:00.000Z',
-  };
+  const base = { status: 'UPDATED' as const, consentExpiresAt: null };
   const now = Date.parse('2026-11-05T00:00:00Z');
 
   it('flags broken syncs as danger and expiring consent as warning', () => {

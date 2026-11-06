@@ -33,9 +33,13 @@ import {
   StatusPill,
   TextField,
 } from '../../components/ui';
-import { connectionAttention, connectionTone } from '../../lib/connections';
+import {
+  centsToInput,
+  connectionAttention,
+  connectionTone,
+  parseMoneyInput,
+} from '@facilitu/domain';
 import { errorMessage, fieldErrors } from '../../lib/errors';
-import { centsToInput, parseMoneyInput } from '../../lib/money-input';
 import { useSyncStatus } from '../../lib/realtime-status';
 
 export const Route = createFileRoute('/_app/accounts')({

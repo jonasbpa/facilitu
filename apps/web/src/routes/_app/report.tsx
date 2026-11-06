@@ -1,5 +1,5 @@
 import { categoriesQueryOptions, reportQueryOptions } from '@facilitu/api-client';
-import { addMonths } from '@facilitu/domain';
+import { addMonths, thisMonth } from '@facilitu/domain';
 import { formatMoney, formatMonth } from '@facilitu/i18n';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -14,7 +14,6 @@ import { useCategoryName } from '../../lib/category-name';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
 import { useHideValues } from '../../lib/hide-values-context';
-import { thisMonth } from '../../lib/months';
 
 export const Route = createFileRoute('/_app/report')({
   validateSearch: z.object({
