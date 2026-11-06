@@ -15,7 +15,7 @@ import {
   type Prisma,
   type Tx,
 } from '@facilitu/db';
-import { fromDateOnly, toDateOnly, validateSplit } from '@facilitu/domain';
+import { fromDateOnly, merchantKeyOf, toDateOnly, validateSplit } from '@facilitu/domain';
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 
@@ -382,7 +382,7 @@ export class TransactionsService {
           amountCents: centsToDb(input.amountCents),
           descriptionRaw: input.description,
           description: input.description,
-          merchantKey: enrichment?.merchantKey ?? null,
+          merchantKey: enrichment?.merchantKey ?? merchantKeyOf(input.description),
           categoryId: input.categoryId ?? enrichment?.categoryId ?? null,
           categorySource: input.categoryId ? 'USER' : (enrichment?.categorySource ?? null),
           notes: input.notes ?? null,

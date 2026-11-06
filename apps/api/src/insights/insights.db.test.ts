@@ -80,6 +80,12 @@ describe.skipIf(!hasServices)('insights api (PostgreSQL + Redis)', () => {
     expect(summary.previous.outCents).toBe(40_000);
     expect(summary.trend).toHaveLength(12);
     expect(summary.trend.at(-1)).toEqual({ month: '2026-10', inCents: 500_000, outCents: 60_000 });
+    // Rows typed with a category still get a merchant, so they rank among the merchants.
+    expect(summary.topMerchants.map((merchant) => merchant.description)).toEqual([
+      'Restaurante',
+      'iFood',
+      'Mercado',
+    ]);
   });
 
   it('reports fees paid in the month', async () => {
