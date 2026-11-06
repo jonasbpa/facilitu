@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import { AppModule } from '../app.module.js';
 import { type Env, parseEnv } from '../config/env.js';
 import { configureApp } from '../configure-app.js';
+import { InsightsQueue } from '../finance/insights-queue.service.js';
 import { SyncQueue } from '../finance/sync-queue.service.js';
 import { type MailMessage, MailService } from '../mail/mail.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -65,6 +66,11 @@ export async function createTestApp(overrides: Record<string, string> = {}): Pro
     .useValue({
       syncConnection: record('syncConnection'),
       deleteTransactions: record('deleteTransactions'),
+      onApplicationShutdown: () => Promise.resolve(),
+    })
+    .overrideProvider(InsightsQueue)
+    .useValue({
+      evaluateAlerts: (...args: unknown[]) => jobs.push({ name: 'evaluateAlerts', data: args }),
       onApplicationShutdown: () => Promise.resolve(),
     })
     .compile();

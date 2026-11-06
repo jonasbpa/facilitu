@@ -4,6 +4,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { AppConfigModule } from './config/config.module.js';
 import type { Env } from './config/env.js';
 import { FinanceModule } from './finance/finance.module.js';
+import { InsightsModule } from './insights/insights.module.js';
 import { PlanningModule } from './planning/planning.module.js';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
@@ -23,6 +24,7 @@ export class AppModule {
         AuthModule,
         FinanceModule,
         PlanningModule,
+        InsightsModule,
         HealthModule,
         RealtimeModule,
         WorkspaceModule,

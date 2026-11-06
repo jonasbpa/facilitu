@@ -23,6 +23,7 @@ import type { AuthContext } from '../auth/auth.context.js';
 import { ApiException } from '../errors/api.exception.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeService } from '../realtime/realtime.service.js';
+import { InsightsQueue } from './insights-queue.service.js';
 import { scopeOf, toTransaction } from './serializers.js';
 
 export type TransactionFilters = Omit<z.output<typeof transactionQuerySchema>, 'cursor' | 'limit'>;
@@ -99,6 +100,7 @@ export class TransactionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeService,
+    private readonly insights: InsightsQueue,
   ) {}
 
   async list(
@@ -405,6 +407,7 @@ export class TransactionsService {
 
   private changed(workspaceId: string): void {
     this.realtime.emit(workspaceId, 'transactions:changed', { reason: 'edit' });
+    this.insights.evaluateAlerts(workspaceId);
   }
 
   private async find(tx: Tx, workspaceId: string, id: string) {

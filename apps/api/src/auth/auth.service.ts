@@ -218,6 +218,23 @@ export class AuthService {
     return this.buildMe(auth.userId, auth.workspaceId);
   }
 
+  /** Email preferences: alerts by email and the monthly summary. */
+  async updatePreferences(
+    auth: AuthContext,
+    input: { notifyByEmail?: boolean | undefined; monthlyReportEmail?: boolean | undefined },
+  ): Promise<MeResponse> {
+    await this.prisma.user.update({
+      where: { id: auth.userId },
+      data: {
+        ...(input.notifyByEmail !== undefined ? { notifyByEmail: input.notifyByEmail } : {}),
+        ...(input.monthlyReportEmail !== undefined
+          ? { monthlyReportEmail: input.monthlyReportEmail }
+          : {}),
+      },
+    });
+    return this.buildMe(auth.userId, auth.workspaceId);
+  }
+
   /** Points the session at another workspace the user belongs to and reissues the access token. */
   async switchWorkspace(
     auth: AuthContext,
@@ -386,6 +403,8 @@ export class AuthService {
         name: user.name,
         email: user.email,
         emailVerified: user.emailVerifiedAt !== null,
+        notifyByEmail: user.notifyByEmail,
+        monthlyReportEmail: user.monthlyReportEmail,
       },
       workspace,
       workspaces,

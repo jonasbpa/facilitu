@@ -1,0 +1,112 @@
+import { z } from 'zod';
+
+import { monthSchema } from './cards.js';
+import { centsSchema, transactionSchema } from './finance.js';
+import { budgetOverviewSchema } from './planning.js';
+
+const flowSchema = z.object({ inCents: centsSchema, outCents: centsSchema });
+
+export const monthSummarySchema = z.object({
+  month: monthSchema,
+  inCents: centsSchema,
+  outCents: centsSchema,
+  byCategory: z.array(z.object({ categoryId: z.uuid().nullable(), outCents: centsSchema })),
+  byPerson: z.array(z.object({ userId: z.uuid(), outCents: centsSchema })),
+  byCard: z.array(z.object({ accountId: z.uuid(), outCents: centsSchema })),
+  topMerchants: z.array(
+    z.object({
+      merchantKey: z.string(),
+      description: z.string(),
+      outCents: centsSchema,
+      count: z.number().int(),
+    }),
+  ),
+  previous: flowSchema,
+  previousByCategory: z.array(z.object({ categoryId: z.uuid().nullable(), outCents: centsSchema })),
+  /** The 12 months ending at `month`, oldest first. */
+  trend: z.array(flowSchema.extend({ month: monthSchema })),
+});
+export type MonthSummary = z.infer<typeof monthSummarySchema>;
+
+export const monthQuerySchema = z.object({ month: monthSchema.optional() });
+
+export const feeKindSchema = z.enum(['IOF', 'INTEREST', 'LATE_FEE', 'ANNUAL_FEE', 'BANK_FEE']);
+export type FeeKind = z.infer<typeof feeKindSchema>;
+
+/** The monthly report page (and the email summary, which links to it). */
+export const monthlyReportSchema = z.object({
+  summary: monthSummarySchema,
+  budgets: budgetOverviewSchema,
+  /** Fees, interest and IOF paid in the month, per kind. */
+  fees: z.array(
+    z.object({ kind: feeKindSchema, totalCents: centsSchema, count: z.number().int() }),
+  ),
+});
+export type MonthlyReport = z.infer<typeof monthlyReportSchema>;
+
+// --- IRPF helper --------------------------------------------------------------------------------
+
+export const irpfQuerySchema = z.object({
+  year: z.coerce.number().int().min(2000).max(2100).optional(),
+});
+
+export const irpfSchema = z.object({
+  year: z.number().int(),
+  totalCents: centsSchema,
+  byCategory: z.array(
+    z.object({ categoryId: z.uuid().nullable(), totalCents: centsSchema, count: z.number().int() }),
+  ),
+  /** Expenses marked tax-deductible, newest first. */
+  items: z.array(transactionSchema),
+  /** Health and education expenses not marked yet: likely deductible, the person decides. */
+  candidates: z.array(transactionSchema),
+});
+export type Irpf = z.infer<typeof irpfSchema>;
+
+// --- Notifications ------------------------------------------------------------------------------
+
+export const notificationKinds = [
+  'BUDGET_WARNING',
+  'BUDGET_EXCEEDED',
+  'DUPLICATE_CHARGE',
+  'PRICE_INCREASE',
+  'FEE_CHARGED',
+  'BILL_DUE',
+  'CONSENT_EXPIRING',
+] as const;
+export const notificationKindSchema = z.enum(notificationKinds);
+export type NotificationKind = z.infer<typeof notificationKindSchema>;
+
+/** Values a notification's sentence interpolates; amounts in cents, dates `YYYY-MM-DD`. */
+export const notificationParamsSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.null()]),
+);
+export type NotificationParams = z.infer<typeof notificationParamsSchema>;
+
+export const notificationSchema = z.object({
+  id: z.uuid(),
+  kind: notificationKindSchema,
+  params: notificationParamsSchema,
+  read: z.boolean(),
+  createdAt: z.iso.datetime(),
+});
+export type Notification = z.infer<typeof notificationSchema>;
+
+export const notificationsResponseSchema = z.object({
+  items: z.array(notificationSchema),
+  unreadCount: z.number().int(),
+});
+export type NotificationsResponse = z.infer<typeof notificationsResponseSchema>;
+
+/** Marks these notifications read, or all of them when `ids` is absent. */
+export const markNotificationsReadRequestSchema = z.object({
+  ids: z.array(z.uuid()).max(200).optional(),
+});
+
+export const preferencesSchema = z.object({
+  notifyByEmail: z.boolean(),
+  monthlyReportEmail: z.boolean(),
+});
+export type Preferences = z.infer<typeof preferencesSchema>;
+export const updatePreferencesRequestSchema = preferencesSchema.partial();

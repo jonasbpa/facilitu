@@ -38,7 +38,22 @@ export const INSIGHTS_QUEUE = 'insights';
 export const insightsJobs = {
   /** Daily: each account's balance for the current month (net worth history). */
   snapshotBalances: 'snapshot-balances',
+  /** Budgets, anomalies, bills due and consent: notifications for one workspace's members. */
+  evaluateAlerts: 'evaluate-alerts',
+  /** Daily: queues evaluate-alerts for every workspace (catches bills coming due). */
+  evaluateAllAlerts: 'evaluate-all-alerts',
+  /** First day of the month: last month's summary by email. */
+  monthlyReports: 'monthly-reports',
 } as const;
+
+export interface EvaluateAlertsJob {
+  workspaceId: string;
+}
+
+/** Edits, imports and syncs in a burst collapse into one evaluation per workspace. */
+export function alertsJobId(workspaceId: string): string {
+  return `alerts-${workspaceId}`;
+}
 
 /** Redis pub/sub channel: the worker publishes, every api instance emits to its sockets. */
 export const REALTIME_CHANNEL = 'facilitu:realtime';

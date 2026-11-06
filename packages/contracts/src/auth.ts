@@ -70,6 +70,10 @@ export const meResponseSchema = z.object({
     name: z.string(),
     email: z.string(),
     emailVerified: z.boolean(),
+    /** Alerts by email too (in-app always). */
+    notifyByEmail: z.boolean(),
+    /** The monthly summary by email on the first day of the month. */
+    monthlyReportEmail: z.boolean(),
   }),
   /** The workspace this session works in; null when the user belongs to none. */
   workspace: workspaceSummarySchema.nullable(),

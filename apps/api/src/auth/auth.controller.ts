@@ -9,6 +9,7 @@ import {
   type SessionInfo,
   signupRequestSchema,
   switchWorkspaceRequestSchema,
+  updatePreferencesRequestSchema,
   verifyEmailRequestSchema,
 } from '@facilitu/contracts';
 import {
@@ -21,6 +22,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Req,
   Res,
@@ -111,6 +113,15 @@ export class AuthController {
   @Header('Cache-Control', 'no-store')
   me(@CurrentAuth() auth: AuthContext): Promise<MeResponse> {
     return this.auth.me(auth);
+  }
+
+  @Patch('preferences')
+  updatePreferences(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(updatePreferencesRequestSchema))
+    body: z.infer<typeof updatePreferencesRequestSchema>,
+  ): Promise<MeResponse> {
+    return this.auth.updatePreferences(auth, body);
   }
 
   @Post('workspace')

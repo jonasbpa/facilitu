@@ -10,6 +10,7 @@ export const socketEvents = {
   syncProgress: 'sync:progress',
   transactionsChanged: 'transactions:changed',
   billUpdated: 'bill:updated',
+  notificationNew: 'notification:new',
 } as const;
 export type SocketEventName = (typeof socketEvents)[keyof typeof socketEvents];
 
@@ -47,6 +48,13 @@ export type TransactionsChanged = z.infer<typeof transactionsChangedSchema>;
 export const billUpdatedSchema = z.object({ accountId: z.uuid() });
 export type BillUpdated = z.infer<typeof billUpdatedSchema>;
 
+/**
+ * New notifications for one member. Carries only the member's id: the room is the whole
+ * workspace, so the client refetches its own notifications when the id is its own.
+ */
+export const notificationNewSchema = z.object({ userId: z.uuid() });
+export type NotificationNew = z.infer<typeof notificationNewSchema>;
+
 /** Events the client emits. Typed for the `socket.io` and `socket.io-client` generics. */
 export interface ClientToServerEvents {
   ping: (payload: PingPayload) => void;
@@ -58,6 +66,7 @@ export interface ServerToClientEvents {
   'sync:progress': (payload: SyncProgress) => void;
   'transactions:changed': (payload: TransactionsChanged) => void;
   'bill:updated': (payload: BillUpdated) => void;
+  'notification:new': (payload: NotificationNew) => void;
 }
 
 /** Events between API instances through the Redis adapter (none yet). */

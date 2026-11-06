@@ -6,6 +6,7 @@ import { CardsController } from './cards.controller.js';
 import { CardsService } from './cards.service.js';
 import { CategoriesController, CategoryRulesController } from './categories.controller.js';
 import { CategoriesService } from './categories.service.js';
+import { InsightsQueue } from './insights-queue.service.js';
 import { ImportsController } from './imports.controller.js';
 import { ImportsService } from './imports.service.js';
 import { SyncQueue } from './sync-queue.service.js';
@@ -32,7 +33,8 @@ import { WebhooksController } from './webhooks.controller.js';
     TransactionsService,
     ImportsService,
     SyncQueue,
+    InsightsQueue,
   ],
-  exports: [SyncQueue],
+  exports: [SyncQueue, InsightsQueue],
 })
 export class FinanceModule {}

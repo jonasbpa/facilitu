@@ -12,6 +12,7 @@ import type { AuthContext } from '../auth/auth.context.js';
 import { ApiException } from '../errors/api.exception.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeService } from '../realtime/realtime.service.js';
+import { InsightsQueue } from './insights-queue.service.js';
 import { scopeOf, toImportBatch } from './serializers.js';
 
 /**
@@ -40,6 +41,7 @@ export class ImportsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeService,
+    private readonly insights: InsightsQueue,
   ) {}
 
   /**
@@ -126,6 +128,7 @@ export class ImportsService {
     );
     if (result.batch.importedRows > 0) {
       this.realtime.emit(scope.workspaceId, 'transactions:changed', { reason: 'import' });
+      this.insights.evaluateAlerts(scope.workspaceId);
     }
     return { batch: toImportBatch(result.batch), problems: result.problems };
   }
