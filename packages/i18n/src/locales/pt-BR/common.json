@@ -46,7 +46,8 @@
     "hideValues": "Ocultar valores",
     "showValues": "Mostrar valores",
     "household": "Casa",
-    "notifications": "Alertas"
+    "notifications": "Alertas",
+    "assistant": "Assistente"
   },
   "roles": {
     "OWNER": "Dono",
@@ -353,7 +354,34 @@
     "emailsBody": "Os alertas sempre aparecem no Facilitu. Escolha o que também quer receber por e-mail.",
     "notifyByEmail": "Alertas importantes por e-mail (orçamento estourado, cobrança duplicada, fatura para vencer)",
     "monthlyReportEmail": "Resumo do mês por e-mail no dia 1º",
-    "preferencesSaved": "Preferências salvas."
+    "preferencesSaved": "Preferências salvas.",
+    "ai": {
+      "title": "Assistente de IA",
+      "body": "Cada casa usa a própria chave de API e paga direto ao provedor. Com o assistente ligado, as perguntas e os dados necessários para respondê-las (lançamentos, comerciantes, saldos e nomes das pessoas da casa) vão para o provedor escolhido. Números de conta e suas anotações não vão, e CPFs e e-mails nas descrições são mascarados.",
+      "unavailable": "O assistente ainda não foi habilitado neste servidor.",
+      "off": "O assistente está desligado nesta casa. Nenhum dado é enviado.",
+      "active": "Ligado com {{provider}}, modelo {{model}}.",
+      "askAdmin": "Quem administra a casa pode ligar ou trocar o provedor.",
+      "provider": "Provedor",
+      "apiKey": "Chave de API",
+      "apiKeyHint": "A chave fica guardada com criptografia e nunca mais é exibida.",
+      "apiKeySaved": "Chave salva terminando em {{hint}}. Preencha só para trocar.",
+      "model": "Modelo",
+      "modelHint": "Modelos maiores respondem melhor e custam mais. Veja os preços no site do provedor.",
+      "save": "Salvar chave e modelo",
+      "saved": "Chave e modelo salvos. O provedor aceitou a chave.",
+      "remove": "Remover chave",
+      "use": "Ligar com {{provider}}",
+      "turnOff": "Desligar assistente",
+      "categorization": "Categorizar com IA o que ficar sem categoria",
+      "categorizationBody": "Depois de cada sincronização, descrições de lançamentos sem categoria vão para o provedor, inclusive as de contas privadas. Valores, datas e contas não vão. Consome a sua chave em segundo plano. Você pode corrigir qualquer categoria depois.",
+      "categorizationError": "A última categorização parou: {{reason}}",
+      "providers": {
+        "OPENAI": "ChatGPT (OpenAI)",
+        "ANTHROPIC": "Claude (Anthropic)",
+        "DEEPSEEK": "DeepSeek"
+      }
+    }
   },
   "export": {
     "date": "Data",
@@ -589,5 +617,43 @@
     "markAll": "Marcar todas",
     "unmark": "Desmarcar",
     "select": "Selecionar {{description}}"
+  },
+  "assistant": {
+    "title": "Assistente",
+    "new": "Nova conversa",
+    "conversations": "Conversas",
+    "noConversations": "Suas conversas aparecem aqui. Só você as vê.",
+    "delete": "Excluir conversa",
+    "emptyTitle": "Pergunte sobre as finanças da casa",
+    "emptyBody": "O assistente lê os seus dados, mas não altera nada.",
+    "suggestions": {
+      "month": "Quanto gastamos este mês, comparado ao mês passado?",
+      "delivery": "Quanto gastei com delivery nos últimos três meses?",
+      "bill": "Qual é a próxima fatura mais alta, e por quê?",
+      "forecast": "Meu saldo fica negativo nos próximos 60 dias?"
+    },
+    "placeholder": "Escreva sua pergunta",
+    "question": "Sua pergunta",
+    "send": "Enviar pergunta",
+    "stop": "Parar",
+    "thinking": "Pensando",
+    "disclosure": "Perguntas e dados usados nas respostas vão para {{provider}}. Confira os valores antes de decidir algo importante.",
+    "off": "O assistente está desligado nesta casa.",
+    "turnOn": "Ligar em Configurações",
+    "askAdmin": "Peça a quem administra a casa para ligar em Configurações.",
+    "viewer": "Quem só visualiza a casa não pode usar o assistente, porque cada pergunta consome a chave da casa.",
+    "tools": {
+      "get_month_report": "Lendo o relatório do mês",
+      "search_transactions": "Procurando lançamentos",
+      "list_accounts": "Lendo as contas",
+      "list_categories": "Lendo as categorias",
+      "list_cards": "Lendo os cartões",
+      "get_card": "Lendo o cartão",
+      "get_forecast": "Calculando a previsão",
+      "list_goals": "Lendo as metas",
+      "list_recurring": "Lendo os lançamentos recorrentes",
+      "get_net_worth": "Lendo o patrimônio",
+      "get_irpf": "Lendo as despesas do imposto de renda"
+    }
   }
 }

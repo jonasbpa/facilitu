@@ -1,3 +1,4 @@
+import { maskMoneyInText } from './mask-money';
 import type { Connection } from '@facilitu/contracts';
 import { describe, expect, it } from 'vitest';
 
@@ -68,5 +69,19 @@ describe('connection attention', () => {
       connectionAttention({ ...base, consentExpiresAt: '2027-06-01T00:00:00Z' }, now),
     ).toBeNull();
     expect(connectionTone('UPDATED')).toBe('positive');
+  });
+});
+
+describe('maskMoneyInText', () => {
+  const hidden = 'R$ ••••';
+
+  it.each([
+    ['Você gastou R$ 1.234,56 em mercado.', 'Você gastou R$ •••• em mercado.'],
+    ['De R$ 10,00 para R$ 12', 'De R$ •••• para R$ ••••'],
+    ['Saldo de −R$ 89,90', 'Saldo de R$ ••••'],
+    ['Saldo de - R$ 5,00', 'Saldo de R$ ••••'],
+    ['Parcela 3/10 em 4 de novembro', 'Parcela 3/10 em 4 de novembro'],
+  ])('%s', (text, expected) => {
+    expect(maskMoneyInText(text, hidden)).toBe(expected);
   });
 });

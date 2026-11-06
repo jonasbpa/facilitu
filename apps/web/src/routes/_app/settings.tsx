@@ -13,6 +13,7 @@ import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { apiClient } from '../../api';
+import { AssistantSettings } from '../../components/assistant-settings';
 import { ApiStatus } from '../../components/ApiStatus';
 import {
   Button,
@@ -36,6 +37,7 @@ function SettingsPage() {
     <>
       <PageHeader title={t('settings.title')} />
       <HouseholdSection />
+      <AssistantSettings />
       <EmailPreferencesSection />
       <PasswordSection />
       <SessionsSection />

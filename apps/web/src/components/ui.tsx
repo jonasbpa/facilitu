@@ -4,6 +4,7 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
   useEffect,
   useId,
   useRef,
@@ -117,6 +118,11 @@ export function TextField({ label, hint, error, className, ...props }: TextField
       )}
     </FieldShell>
   );
+}
+
+/** A bare multi-line input, for when the label is placed by hand. */
+export function TextArea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea className={cx(controlStyles, 'w-full py-2', className)} {...props} />;
 }
 
 export interface SelectFieldProps extends SelectHTMLAttributes<HTMLSelectElement> {

@@ -1,4 +1,17 @@
 import {
+  type AiConversation,
+  type AiConversationDetail,
+  aiConversationDetailSchema,
+  aiConversationSchema,
+  aiModelsResponseSchema,
+  type AiProvider,
+  type AiSettings,
+  aiSettingsSchema,
+  type AiStreamEvent,
+  aiStreamEventSchema,
+  type SaveAiCredentialRequest,
+  type SendAiMessageRequest,
+  type UpdateAiSettingsRequest,
   type Account,
   accountSchema,
   API_PREFIX,
@@ -211,12 +224,7 @@ export function createApiClient({
     if (body !== undefined) init.body = form ? body : JSON.stringify(body);
     if (signal) init.signal = signal;
 
-    let response = await send(path, init);
-    if (response.status === 401 && !NO_REFRESH.test(path)) {
-      if (await refreshSession()) response = await send(path, init);
-      if (response.status === 401) onSessionExpired?.();
-    }
-
+    const response = await sendAuthenticated(path, init);
     const payload = await readJson(response);
 
     if (response.ok || acceptStatus.includes(response.status)) {
@@ -226,19 +234,29 @@ export function createApiClient({
       }
       return parsed.data;
     }
+    throw failure(response.status, payload);
+  }
 
+  /** Sends, and on a 401 refreshes the session once and sends again. */
+  async function sendAuthenticated(path: string, init: RequestInit): Promise<Response> {
+    let response = await send(path, init);
+    if (response.status === 401 && !NO_REFRESH.test(path)) {
+      if (await refreshSession()) response = await send(path, init);
+      if (response.status === 401) onSessionExpired?.();
+    }
+    return response;
+  }
+
+  function failure(status: number, payload: unknown): ApiError {
     const error = apiErrorSchema.safeParse(payload);
     if (error.success) {
       const details: { params?: ErrorParams; issues?: ValidationIssue[] } = {};
       if (error.data.params) details.params = error.data.params;
       if (error.data.issues) details.issues = error.data.issues;
-      throw new ApiError(error.data.code, response.status, details);
+      return new ApiError(error.data.code, status, details);
     }
     // A proxy or the platform answered (e.g. 502 from nginx, 5xx from Cloudflare).
-    throw new ApiError(
-      response.status >= 500 ? 'SERVICE_UNAVAILABLE' : 'INVALID_RESPONSE',
-      response.status,
-    );
+    return new ApiError(status >= 500 ? 'SERVICE_UNAVAILABLE' : 'INVALID_RESPONSE', status);
   }
 
   const get = <Schema extends z.ZodType>(path: string, schema: Schema, signal?: AbortSignal) =>
@@ -454,6 +472,95 @@ export function createApiClient({
     },
     updatePreferences(body: Partial<Preferences>): Promise<MeResponse> {
       return patch('/auth/preferences', body, meResponseSchema);
+    },
+
+    // --- Assistant ---------------------------------------------------------------------------
+    getAiSettings(signal?: AbortSignal): Promise<AiSettings> {
+      return get('/assistant/settings', aiSettingsSchema, signal);
+    },
+    updateAiSettings(body: UpdateAiSettingsRequest): Promise<AiSettings> {
+      return patch('/assistant/settings', body, aiSettingsSchema);
+    },
+    saveAiCredential(provider: AiProvider, body: SaveAiCredentialRequest): Promise<AiSettings> {
+      return request(`/assistant/credentials/${provider}`, {
+        method: 'PUT',
+        body,
+        schema: aiSettingsSchema,
+      });
+    },
+    removeAiCredential(provider: AiProvider): Promise<AiSettings> {
+      return request(`/assistant/credentials/${provider}`, {
+        method: 'DELETE',
+        schema: aiSettingsSchema,
+      });
+    },
+    async getAiModels(provider: AiProvider, signal?: AbortSignal): Promise<string[]> {
+      const { models } = await get(
+        `/assistant/credentials/${provider}/models`,
+        aiModelsResponseSchema,
+        signal,
+      );
+      return models;
+    },
+    getAiConversations(signal?: AbortSignal): Promise<AiConversation[]> {
+      return get('/assistant/conversations', z.array(aiConversationSchema), signal);
+    },
+    getAiConversation(id: string, signal?: AbortSignal): Promise<AiConversationDetail> {
+      return get(`/assistant/conversations/${id}`, aiConversationDetailSchema, signal);
+    },
+    deleteAiConversation(id: string): Promise<void> {
+      return del(`/assistant/conversations/${id}`);
+    },
+    /**
+     * Asks a question and calls `onEvent` as the answer streams. Resolves when it ends. A refusal
+     * before the stream rejects like any other call; so does a connection lost before `done`.
+     */
+    async sendAiMessage(
+      body: SendAiMessageRequest,
+      onEvent: (event: AiStreamEvent) => void,
+      signal?: AbortSignal,
+    ): Promise<void> {
+      const init: RequestInit = {
+        method: 'POST',
+        headers: {
+          accept: 'text/event-stream',
+          'content-type': 'application/json',
+          ...headers,
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify(body),
+      };
+      if (signal) init.signal = signal;
+      const response = await sendAuthenticated('/assistant/messages', init);
+      if (!response.ok) throw failure(response.status, await readJson(response));
+      if (!response.body) throw new ApiError('INVALID_RESPONSE', response.status);
+
+      let finished = false;
+      const handle = (chunk: string) => {
+        if (!chunk.startsWith('data: ')) return; // heartbeats are comments
+        const parsed = aiStreamEventSchema.safeParse(JSON.parse(chunk.slice('data: '.length)));
+        if (!parsed.success) throw new ApiError('INVALID_RESPONSE', response.status);
+        if (parsed.data.type === 'error') throw new ApiError(parsed.data.code, response.status);
+        if (parsed.data.type === 'done') finished = true;
+        onEvent(parsed.data);
+      };
+
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = '';
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += value;
+          const chunks = buffer.split('\n\n');
+          buffer = chunks.pop() ?? '';
+          chunks.forEach(handle);
+        }
+      } catch (cause) {
+        if (cause instanceof ApiError || signal?.aborted) throw cause;
+        throw new ApiError('NETWORK_ERROR', 0, { cause });
+      }
+      if (!finished) throw new ApiError('NETWORK_ERROR', 0);
     },
 
     // --- Planning ----------------------------------------------------------------------------

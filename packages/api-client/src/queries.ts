@@ -1,4 +1,4 @@
-import type { TransactionQuery } from '@facilitu/contracts';
+import type { AiProvider, TransactionQuery } from '@facilitu/contracts';
 import { infiniteQueryOptions, queryOptions, useQuery } from '@tanstack/react-query';
 
 import type { ApiClient } from './client.js';
@@ -26,6 +26,10 @@ export const queryKeys = {
   report: (month: string) => ['finance', 'report', month] as const,
   irpf: (year: number) => ['finance', 'irpf', year] as const,
   notifications: () => ['finance', 'notifications'] as const,
+  aiSettings: () => ['finance', 'ai', 'settings'] as const,
+  aiModels: (provider: string) => ['finance', 'ai', 'models', provider] as const,
+  aiConversations: () => ['finance', 'ai', 'conversations'] as const,
+  aiConversation: (id: string) => ['finance', 'ai', 'conversations', id] as const,
   recurring: () => ['finance', 'recurring'] as const,
   forecast: (days: number) => ['finance', 'forecast', days] as const,
   netWorth: () => ['finance', 'net-worth'] as const,
@@ -207,6 +211,36 @@ export function irpfQueryOptions(client: ApiClient, year: number) {
   return queryOptions({
     queryKey: queryKeys.irpf(year),
     queryFn: ({ signal }) => client.getIrpf(year, signal),
+  });
+}
+
+export function aiSettingsQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.aiSettings(),
+    queryFn: ({ signal }) => client.getAiSettings(signal),
+  });
+}
+
+export function aiModelsQueryOptions(client: ApiClient, provider: AiProvider) {
+  return queryOptions({
+    queryKey: queryKeys.aiModels(provider),
+    queryFn: ({ signal }) => client.getAiModels(provider, signal),
+    staleTime: 3_600_000,
+    retry: false,
+  });
+}
+
+export function aiConversationsQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.aiConversations(),
+    queryFn: ({ signal }) => client.getAiConversations(signal),
+  });
+}
+
+export function aiConversationQueryOptions(client: ApiClient, id: string) {
+  return queryOptions({
+    queryKey: queryKeys.aiConversation(id),
+    queryFn: ({ signal }) => client.getAiConversation(id, signal),
   });
 }
 
