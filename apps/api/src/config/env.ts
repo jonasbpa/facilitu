@@ -15,54 +15,75 @@ const optionalSecret = z
   .optional()
   .transform((value) => value || undefined);
 
-export const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
-  /** Interface to bind; 0.0.0.0 inside containers. */
-  HOST: z.string().min(1).default('0.0.0.0'),
-  DATABASE_URL: url(['postgres', 'postgresql']),
-  REDIS_URL: url(['redis', 'rediss']),
-  /** Public origin of the web app (scheme + host). Browser websocket handshakes must match it. */
-  APP_ORIGIN: z.url().transform((value) => new URL(value).origin),
-  /**
-   * Proxies allowed to set X-Forwarded-For, in Express "trust proxy" terms: a number of hops
-   * (`1`) or a list of addresses and names (`loopback`). The default fits an API behind a proxy
-   * on the same host. In production the host nginx reaches the container through the Docker
-   * bridge gateway, so compose sets `1`: nginx overwrites X-Forwarded-For with the single
-   * client address, and the port is published on loopback only.
-   */
-  TRUST_PROXY: z
-    .string()
-    .trim()
-    .min(1)
-    .default('loopback')
-    .transform((value) => (/^\d+$/.test(value) ? Number(value) : value)),
-  LOG_LEVEL: z.enum(logLevels).default('log'),
-  /** `json` for structured logs (default), `pretty` for local reading. */
-  LOG_FORMAT: z.enum(['json', 'pretty']).default('json'),
-  /** HMAC key for access tokens. At least 32 characters: openssl rand -hex 32. */
-  AUTH_SECRET: z.string().min(32),
-  /** Access token lifetime (ADR 0006: about 15 minutes). */
-  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
-  /** Sessions expire after this many days without a refresh. */
-  SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
-  /**
-   * `invite`: only people with an invite can sign up (plus the very first user, who creates
-   * the first household). `open`: anyone can sign up.
-   */
-  SIGNUP_MODE: z.enum(['invite', 'open']).default('invite'),
-  /** `mailpit` delivers to the local Mailpit inbox; `log` only logs that an email was due. */
-  MAIL_TRANSPORT: z.enum(['log', 'mailpit']).default('log'),
-  MAILPIT_URL: z.url().default('http://127.0.0.1:8025'),
-  MAIL_FROM: z.email().default('nao-responda@facilitu.jonasbpa.dev'),
-  /**
-   * Value of the custom header Pluggy sends on webhooks (set when registering POST /webhooks).
-   * Without it the webhook endpoint answers 404 and connections sync only daily.
-   */
-  PLUGGY_WEBHOOK_SECRET: optionalSecret,
-  /** Pluggy application id; webhooks for another clientId are refused. */
-  PLUGGY_CLIENT_ID: optionalSecret,
-});
+/** MAIL_TRANSPORT=resend without a key would drop every email silently: refuse to boot. */
+export function requireResendKey(
+  env: { MAIL_TRANSPORT: string; RESEND_API_KEY?: string | undefined },
+  context: z.RefinementCtx,
+): void {
+  if (env.MAIL_TRANSPORT === 'resend' && !env.RESEND_API_KEY) {
+    context.addIssue({
+      code: 'custom',
+      path: ['RESEND_API_KEY'],
+      message: 'required when MAIL_TRANSPORT=resend',
+    });
+  }
+}
+
+export const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
+    /** Interface to bind; 0.0.0.0 inside containers. */
+    HOST: z.string().min(1).default('0.0.0.0'),
+    DATABASE_URL: url(['postgres', 'postgresql']),
+    REDIS_URL: url(['redis', 'rediss']),
+    /** Public origin of the web app (scheme + host). Browser websocket handshakes must match it. */
+    APP_ORIGIN: z.url().transform((value) => new URL(value).origin),
+    /**
+     * Proxies allowed to set X-Forwarded-For, in Express "trust proxy" terms: a number of hops
+     * (`1`) or a list of addresses and names (`loopback`). The default fits an API behind a proxy
+     * on the same host. In production the host nginx reaches the container through the Docker
+     * bridge gateway, so compose sets `1`: nginx overwrites X-Forwarded-For with the single
+     * client address, and the port is published on loopback only.
+     */
+    TRUST_PROXY: z
+      .string()
+      .trim()
+      .min(1)
+      .default('loopback')
+      .transform((value) => (/^\d+$/.test(value) ? Number(value) : value)),
+    LOG_LEVEL: z.enum(logLevels).default('log'),
+    /** `json` for structured logs (default), `pretty` for local reading. */
+    LOG_FORMAT: z.enum(['json', 'pretty']).default('json'),
+    /** HMAC key for access tokens. At least 32 characters: openssl rand -hex 32. */
+    AUTH_SECRET: z.string().min(32),
+    /** Access token lifetime (ADR 0006: about 15 minutes). */
+    ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+    /** Sessions expire after this many days without a refresh. */
+    SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+    /**
+     * `invite`: only people with an invite can sign up (plus the very first user, who creates
+     * the first household). `open`: anyone can sign up.
+     */
+    SIGNUP_MODE: z.enum(['invite', 'open']).default('invite'),
+    /**
+     * `resend` sends through Resend (needs RESEND_API_KEY), `mailpit` delivers to the local
+     * Mailpit inbox, `log` only logs that an email was due.
+     */
+    MAIL_TRANSPORT: z.enum(['log', 'mailpit', 'resend']).default('log'),
+    MAILPIT_URL: z.url().default('http://127.0.0.1:8025'),
+    MAIL_FROM: z.email().default('nao-responda@facilitu.jonasbpa.dev'),
+    /** Resend API key (resend.com → API Keys, sending access only). */
+    RESEND_API_KEY: optionalSecret,
+    /**
+     * Value of the custom header Pluggy sends on webhooks (set when registering POST /webhooks).
+     * Without it the webhook endpoint answers 404 and connections sync only daily.
+     */
+    PLUGGY_WEBHOOK_SECRET: optionalSecret,
+    /** Pluggy application id; webhooks for another clientId are refused. */
+    PLUGGY_CLIENT_ID: optionalSecret,
+  })
+  .superRefine(requireResendKey);
 
 export type Env = z.infer<typeof envSchema>;
 

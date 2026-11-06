@@ -29,6 +29,13 @@ describe('parseEnv', () => {
     });
   });
 
+  it('needs a Resend key to send through Resend', () => {
+    expect(() => parseEnv({ ...valid, MAIL_TRANSPORT: 'resend' })).toThrow(/RESEND_API_KEY/);
+    expect(
+      parseEnv({ ...valid, MAIL_TRANSPORT: 'resend', RESEND_API_KEY: 're_x' }).RESEND_API_KEY,
+    ).toBe('re_x');
+  });
+
   it('coerces the port', () => {
     expect(parseEnv({ ...valid, PORT: '8080' }).PORT).toBe(8080);
   });

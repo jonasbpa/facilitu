@@ -81,8 +81,10 @@ services:
       LOG_FORMAT: json
       AUTH_SECRET: ${AUTH_SECRET:?}
       SIGNUP_MODE: ${SIGNUP_MODE:-invite}
-      # No email provider yet: emails are logged as due, invites are shared by link.
-      MAIL_TRANSPORT: log
+      # log until RESEND_API_KEY is set (then resend); invites can always be shared by link.
+      MAIL_TRANSPORT: ${MAIL_TRANSPORT:-log}
+      MAIL_FROM: ${MAIL_FROM:-nao-responda@facilitu.jonasbpa.dev}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
       PLUGGY_WEBHOOK_SECRET: ${PLUGGY_WEBHOOK_SECRET:-}
       PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
     ports:
