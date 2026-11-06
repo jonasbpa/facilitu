@@ -3,6 +3,7 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import { AuthModule } from './auth/auth.module.js';
 import { AppConfigModule } from './config/config.module.js';
 import type { Env } from './config/env.js';
+import { FinanceModule } from './finance/finance.module.js';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
@@ -19,6 +20,7 @@ export class AppModule {
         PrismaModule,
         RedisModule,
         AuthModule,
+        FinanceModule,
         HealthModule,
         RealtimeModule,
         WorkspaceModule,

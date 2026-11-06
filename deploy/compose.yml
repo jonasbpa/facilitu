@@ -83,6 +83,8 @@ services:
       SIGNUP_MODE: ${SIGNUP_MODE:-invite}
       # No email provider yet: emails are logged as due, invites are shared by link.
       MAIL_TRANSPORT: log
+      PLUGGY_WEBHOOK_SECRET: ${PLUGGY_WEBHOOK_SECRET:-}
+      PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
     ports:
       - '127.0.0.1:${API_PORT:-3100}:3000'
     read_only: true

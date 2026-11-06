@@ -1,0 +1,449 @@
+import type {
+  BulkUpdateTransactionsRequest,
+  CreateTransactionRequest,
+  SplitTransactionRequest,
+  Transaction,
+  TransactionPage,
+  transactionQuerySchema,
+  UpdateTransactionRequest,
+} from '@facilitoo/contracts';
+import {
+  centsFromDb,
+  centsToDb,
+  enrichTransaction,
+  loadCategorizationContext,
+  type Prisma,
+  type Tx,
+} from '@facilitoo/db';
+import { fromDateOnly, toDateOnly, validateSplit } from '@facilitoo/domain';
+import { Injectable } from '@nestjs/common';
+import type { z } from 'zod';
+
+import type { AuthContext } from '../auth/auth.context.js';
+import { ApiException } from '../errors/api.exception.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
+import { scopeOf, toTransaction } from './serializers.js';
+
+export type TransactionFilters = Omit<z.output<typeof transactionQuerySchema>, 'cursor' | 'limit'>;
+
+/** Most rows one export returns. */
+export const EXPORT_LIMIT = 20_000;
+
+interface Cursor {
+  date: string;
+  id: string;
+}
+
+export function encodeCursor(cursor: Cursor): string {
+  return Buffer.from(`${cursor.date}|${cursor.id}`).toString('base64url');
+}
+
+export function decodeCursor(value: string): Cursor | null {
+  const [date, id] = Buffer.from(value, 'base64url').toString('utf8').split('|');
+  return date && id && /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date, id } : null;
+}
+
+/**
+ * Filters shared by the list, the totals and the export. Split originals are replaced by their
+ * parts; transfers between own accounts and ignored rows are hidden unless asked for.
+ */
+export function transactionWhere(
+  workspaceId: string,
+  filters: TransactionFilters,
+): Prisma.TransactionWhereInput {
+  const and: Prisma.TransactionWhereInput[] = [{ workspaceId, isSplit: false }];
+  if (filters.from || filters.to) {
+    and.push({
+      date: {
+        ...(filters.from ? { gte: fromDateOnly(filters.from) } : {}),
+        ...(filters.to ? { lte: fromDateOnly(filters.to) } : {}),
+      },
+    });
+  }
+  if (filters.accountId) and.push({ accountId: filters.accountId });
+  if (filters.categoryId) {
+    and.push({ categoryId: filters.categoryId === 'none' ? null : filters.categoryId });
+  }
+  if (filters.spentById) {
+    // Nobody set means the account owner spent it.
+    and.push({
+      OR: [
+        { spentById: filters.spentById },
+        { spentById: null, account: { ownerId: filters.spentById } },
+      ],
+    });
+  }
+  if (filters.tag) and.push({ tags: { has: filters.tag } });
+  if (filters.q) {
+    const contains = { contains: filters.q, mode: 'insensitive' as const };
+    and.push({
+      OR: [
+        { description: contains },
+        { descriptionRaw: contains },
+        { merchantName: contains },
+        { notes: contains },
+      ],
+    });
+  }
+  if (filters.direction) {
+    and.push({ amountCents: filters.direction === 'in' ? { gt: 0 } : { lt: 0 } });
+  }
+  if (!filters.includeIgnored) and.push({ ignored: false });
+  if (!filters.includeTransfers) and.push({ transferPairId: null });
+  return { AND: and };
+}
+
+@Injectable()
+export class TransactionsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeService,
+  ) {}
+
+  async list(
+    auth: AuthContext,
+    filters: TransactionFilters,
+    cursorValue: string | undefined,
+    limit: number,
+  ): Promise<TransactionPage> {
+    const scope = scopeOf(auth);
+    const where = transactionWhere(scope.workspaceId, filters);
+    const cursor = cursorValue ? decodeCursor(cursorValue) : null;
+    if (cursorValue && !cursor) throw new ApiException('BAD_REQUEST');
+    const page: Prisma.TransactionWhereInput = cursor
+      ? {
+          AND: [
+            where,
+            {
+              OR: [
+                { date: { lt: fromDateOnly(cursor.date) } },
+                { date: fromDateOnly(cursor.date), id: { lt: cursor.id } },
+              ],
+            },
+          ],
+        }
+      : where;
+    // Totals never count transfers or ignored rows, whatever the list shows.
+    const totalsWhere: Prisma.TransactionWhereInput = {
+      AND: [where, { ignored: false, transferPairId: null }],
+    };
+
+    const [rows, inflow, outflow, count] = await this.prisma.tenant(scope, (tx) =>
+      Promise.all([
+        tx.transaction.findMany({
+          where: page,
+          orderBy: [{ date: 'desc' }, { id: 'desc' }],
+          take: limit + 1,
+        }),
+        tx.transaction.aggregate({
+          where: { AND: [totalsWhere, { amountCents: { gt: 0 } }] },
+          _sum: { amountCents: true },
+        }),
+        tx.transaction.aggregate({
+          where: { AND: [totalsWhere, { amountCents: { lt: 0 } }] },
+          _sum: { amountCents: true },
+        }),
+        tx.transaction.count({ where }),
+      ]),
+    );
+    const items = rows.slice(0, limit);
+    const last = items.at(-1);
+    return {
+      items: items.map(toTransaction),
+      nextCursor:
+        rows.length > limit && last
+          ? encodeCursor({ date: toDateOnly(last.date), id: last.id })
+          : null,
+      totals: {
+        inCents: centsFromDb(inflow._sum.amountCents ?? 0n),
+        outCents: centsFromDb(outflow._sum.amountCents ?? 0n),
+        count,
+      },
+    };
+  }
+
+  /** Rows for the CSV export, newest first. */
+  async exportRows(auth: AuthContext, filters: TransactionFilters) {
+    const scope = scopeOf(auth);
+    return this.prisma.tenant(scope, (tx) =>
+      tx.transaction.findMany({
+        where: transactionWhere(scope.workspaceId, filters),
+        include: {
+          account: { select: { name: true, ownerId: true } },
+          category: true,
+          spentBy: { select: { name: true } },
+        },
+        orderBy: [{ date: 'desc' }, { id: 'desc' }],
+        take: EXPORT_LIMIT,
+      }),
+    );
+  }
+
+  async update(
+    auth: AuthContext,
+    transactionId: string,
+    input: UpdateTransactionRequest,
+  ): Promise<Transaction> {
+    const scope = scopeOf(auth);
+    const row = await this.prisma.tenant(scope, async (tx) => {
+      const current = await this.find(tx, scope.workspaceId, transactionId);
+      if (input.categoryId) await this.assertCategory(tx, scope.workspaceId, input.categoryId);
+      if (input.spentById) await this.assertMember(scope.workspaceId, input.spentById);
+      const categoryChanged =
+        input.categoryId !== undefined && input.categoryId !== current.categoryId;
+      const updated = await tx.transaction.update({
+        where: { id: current.id },
+        data: {
+          ...(categoryChanged
+            ? {
+                categoryId: input.categoryId ?? null,
+                categorySource: input.categoryId ? 'USER' : null,
+              }
+            : {}),
+          ...(input.description !== undefined ? { description: input.description } : {}),
+          ...(input.notes !== undefined ? { notes: input.notes || null } : {}),
+          ...(input.tags !== undefined ? { tags: normalizeTags(input.tags) } : {}),
+          ...(input.ignored !== undefined ? { ignored: input.ignored } : {}),
+          ...(input.taxDeductible !== undefined ? { taxDeductible: input.taxDeductible } : {}),
+          ...(input.spentById !== undefined ? { spentById: input.spentById } : {}),
+        },
+      });
+      if (categoryChanged && input.categoryId && input.rememberMerchant !== false) {
+        await this.remember(tx, scope.workspaceId, [current.merchantKey], input.categoryId);
+      }
+      return updated;
+    });
+    this.changed(scope.workspaceId);
+    return toTransaction(row);
+  }
+
+  async bulkUpdate(auth: AuthContext, input: BulkUpdateTransactionsRequest): Promise<number> {
+    const scope = scopeOf(auth);
+    const { patch } = input;
+    const updated = await this.prisma.tenant(
+      scope,
+      async (tx) => {
+        const rows = await tx.transaction.findMany({
+          where: { workspaceId: scope.workspaceId, id: { in: input.ids } },
+          select: { id: true, tags: true, merchantKey: true },
+        });
+        if (rows.length === 0) return 0;
+        if (patch.categoryId) await this.assertCategory(tx, scope.workspaceId, patch.categoryId);
+        if (patch.spentById) await this.assertMember(scope.workspaceId, patch.spentById);
+        const ids = rows.map((row) => row.id);
+        await tx.transaction.updateMany({
+          where: { id: { in: ids } },
+          data: {
+            ...(patch.categoryId !== undefined
+              ? {
+                  categoryId: patch.categoryId,
+                  categorySource: patch.categoryId ? 'USER' : null,
+                }
+              : {}),
+            ...(patch.ignored !== undefined ? { ignored: patch.ignored } : {}),
+            ...(patch.taxDeductible !== undefined ? { taxDeductible: patch.taxDeductible } : {}),
+            ...(patch.spentById !== undefined ? { spentById: patch.spentById } : {}),
+          },
+        });
+        if (patch.addTags && patch.addTags.length > 0) {
+          for (const row of rows) {
+            await tx.transaction.update({
+              where: { id: row.id },
+              data: { tags: normalizeTags([...row.tags, ...patch.addTags]) },
+            });
+          }
+        }
+        if (patch.categoryId) {
+          await this.remember(
+            tx,
+            scope.workspaceId,
+            rows.map((row) => row.merchantKey),
+            patch.categoryId,
+          );
+        }
+        return rows.length;
+      },
+      { timeout: 60_000 },
+    );
+    if (updated > 0) this.changed(scope.workspaceId);
+    return updated;
+  }
+
+  /** Replaces a transaction by parts that add up to it; the original leaves every total. */
+  async split(
+    auth: AuthContext,
+    transactionId: string,
+    input: SplitTransactionRequest,
+  ): Promise<Transaction[]> {
+    const scope = scopeOf(auth);
+    const parts = await this.prisma.tenant(scope, async (tx) => {
+      const parent = await this.find(tx, scope.workspaceId, transactionId);
+      if (parent.isSplit || parent.parentId) throw new ApiException('INVALID_SPLIT');
+      const total = centsFromDb(parent.amountCents);
+      const problem = validateSplit(
+        total,
+        input.parts.map((part) => part.amountCents),
+      );
+      if (problem) throw new ApiException('INVALID_SPLIT', { reason: problem });
+      for (const part of input.parts) {
+        if (part.categoryId) await this.assertCategory(tx, scope.workspaceId, part.categoryId);
+      }
+      await tx.transaction.update({ where: { id: parent.id }, data: { isSplit: true } });
+      const created: Prisma.TransactionGetPayload<object>[] = [];
+      for (const part of input.parts) {
+        created.push(
+          await tx.transaction.create({
+            data: {
+              workspaceId: parent.workspaceId,
+              accountId: parent.accountId,
+              source: parent.source,
+              parentId: parent.id,
+              date: parent.date,
+              amountCents: centsToDb(part.amountCents),
+              status: parent.status,
+              descriptionRaw: parent.descriptionRaw,
+              description: part.description ?? parent.description,
+              merchantName: parent.merchantName,
+              merchantKey: parent.merchantKey,
+              categoryId: part.categoryId ?? null,
+              categorySource: part.categoryId ? 'USER' : null,
+              spentById: parent.spentById,
+              tags: parent.tags,
+              taxDeductible: parent.taxDeductible,
+            },
+          }),
+        );
+      }
+      return created;
+    });
+    this.changed(scope.workspaceId);
+    return parts.map(toTransaction);
+  }
+
+  /** Undoes a split: the parts go away and the original counts again. */
+  async unsplit(auth: AuthContext, transactionId: string): Promise<Transaction> {
+    const scope = scopeOf(auth);
+    const row = await this.prisma.tenant(scope, async (tx) => {
+      const parent = await this.find(tx, scope.workspaceId, transactionId);
+      if (!parent.isSplit) throw new ApiException('INVALID_SPLIT');
+      await tx.transaction.deleteMany({ where: { parentId: parent.id } });
+      return tx.transaction.update({ where: { id: parent.id }, data: { isSplit: false } });
+    });
+    this.changed(scope.workspaceId);
+    return toTransaction(row);
+  }
+
+  /** Separates two legs that were wrongly paired as a transfer. */
+  async unlinkTransfer(auth: AuthContext, transactionId: string): Promise<void> {
+    const scope = scopeOf(auth);
+    await this.prisma.tenant(scope, async (tx) => {
+      const row = await this.find(tx, scope.workspaceId, transactionId);
+      if (!row.transferPairId) return;
+      const legs = { workspaceId: scope.workspaceId, transferPairId: row.transferPairId };
+      // Categories the pairing assigned go too; a person's choice stays.
+      await tx.transaction.updateMany({
+        where: {
+          ...legs,
+          categorySource: 'RULE',
+          category: { key: { in: ['transfer', 'card_payment'] } },
+        },
+        data: { categoryId: null, categorySource: null },
+      });
+      await tx.transaction.updateMany({ where: legs, data: { transferPairId: null } });
+    });
+    this.changed(scope.workspaceId);
+  }
+
+  /** A transaction typed by hand, on an account without a bank connection. */
+  async create(auth: AuthContext, input: CreateTransactionRequest): Promise<Transaction> {
+    const scope = scopeOf(auth);
+    const row = await this.prisma.tenant(scope, async (tx) => {
+      const account = await tx.account.findFirst({
+        where: { id: input.accountId, workspaceId: scope.workspaceId },
+      });
+      if (!account) throw new ApiException('NOT_FOUND');
+      if (account.source === 'PROVIDER') throw new ApiException('NOT_EDITABLE');
+      if (input.categoryId) await this.assertCategory(tx, scope.workspaceId, input.categoryId);
+      const enrichment = input.categoryId
+        ? null
+        : enrichTransaction(
+            { accountId: account.id, descriptionRaw: input.description },
+            await loadCategorizationContext(tx, scope.workspaceId),
+          );
+      return tx.transaction.create({
+        data: {
+          workspaceId: scope.workspaceId,
+          accountId: account.id,
+          source: 'MANUAL',
+          date: fromDateOnly(input.date),
+          amountCents: centsToDb(input.amountCents),
+          descriptionRaw: input.description,
+          description: input.description,
+          merchantKey: enrichment?.merchantKey ?? null,
+          categoryId: input.categoryId ?? enrichment?.categoryId ?? null,
+          categorySource: input.categoryId ? 'USER' : (enrichment?.categorySource ?? null),
+          notes: input.notes ?? null,
+          spentById: auth.userId,
+        },
+      });
+    });
+    this.changed(scope.workspaceId);
+    return toTransaction(row);
+  }
+
+  /** Only typed or imported rows can be deleted; bank rows would come back on the next sync. */
+  async remove(auth: AuthContext, transactionId: string): Promise<void> {
+    const scope = scopeOf(auth);
+    await this.prisma.tenant(scope, async (tx) => {
+      const row = await this.find(tx, scope.workspaceId, transactionId);
+      if (row.source === 'PROVIDER' || row.parentId) throw new ApiException('NOT_EDITABLE');
+      await tx.transaction.delete({ where: { id: row.id } });
+    });
+    this.changed(scope.workspaceId);
+  }
+
+  private changed(workspaceId: string): void {
+    this.realtime.emit(workspaceId, 'transactions:changed', { reason: 'edit' });
+  }
+
+  private async find(tx: Tx, workspaceId: string, id: string) {
+    const row = await tx.transaction.findFirst({ where: { id, workspaceId } });
+    if (!row) throw new ApiException('NOT_FOUND');
+    return row;
+  }
+
+  private async assertCategory(tx: Tx, workspaceId: string, categoryId: string): Promise<void> {
+    const category = await tx.category.findFirst({ where: { id: categoryId, workspaceId } });
+    if (!category) throw new ApiException('NOT_FOUND', { resource: 'category' });
+  }
+
+  /** "Who spent it" must be someone in the household. */
+  private async assertMember(workspaceId: string, userId: string): Promise<void> {
+    const membership = await this.prisma.membership.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+    });
+    if (!membership) throw new ApiException('NOT_FOUND', { resource: 'member' });
+  }
+
+  /** Merchant memory: the next transactions from these merchants get this category. */
+  private async remember(
+    tx: Tx,
+    workspaceId: string,
+    merchantKeys: readonly (string | null)[],
+    categoryId: string,
+  ): Promise<void> {
+    for (const merchantKey of new Set(merchantKeys)) {
+      if (!merchantKey) continue;
+      await tx.merchantMemory.upsert({
+        where: { workspaceId_merchantKey: { workspaceId, merchantKey } },
+        create: { workspaceId, merchantKey, categoryId },
+        update: { categoryId },
+      });
+    }
+  }
+}
+
+function normalizeTags(tags: readonly string[]): string[] {
+  return [...new Set(tags.map((tag) => tag.trim().toLowerCase()).filter(Boolean))].slice(0, 20);
+}

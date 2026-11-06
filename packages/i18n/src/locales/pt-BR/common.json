@@ -17,5 +17,15 @@
   "routeError": {
     "title": "Algo deu errado",
     "description": "Atualize a página e tente de novo."
+  },
+  "export": {
+    "date": "Data",
+    "account": "Conta",
+    "description": "Descrição",
+    "category": "Categoria",
+    "amount": "Valor",
+    "person": "Pessoa",
+    "tags": "Tags",
+    "notes": "Observações"
   }
 }

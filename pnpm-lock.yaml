@@ -259,6 +259,9 @@ importers:
       '@facilitoo/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@facilitoo/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@facilitoo/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -280,6 +283,9 @@ importers:
       '@socket.io/redis-adapter':
         specifier: ^8.3.0
         version: 8.3.0(socket.io-adapter@2.5.8)
+      bullmq:
+        specifier: ^6.0.0
+        version: 6.6.0(ioredis@6.0.0)(pg@8.23.1)
       ioredis:
         specifier: 'catalog:'
         version: 6.0.0

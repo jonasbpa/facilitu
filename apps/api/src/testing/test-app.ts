@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import { AppModule } from '../app.module.js';
 import { type Env, parseEnv } from '../config/env.js';
 import { configureApp } from '../configure-app.js';
+import { SyncQueue } from '../finance/sync-queue.service.js';
 import { type MailMessage, MailService } from '../mail/mail.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RedisService } from '../redis/redis.service.js';
@@ -26,6 +27,8 @@ export interface TestApp {
   redis: RedisService;
   /** Every email the API tried to send, newest last. */
   mails: MailMessage[];
+  /** Jobs the API queued for the worker. */
+  jobs: { name: string; data: unknown }[];
   reset(): Promise<void>;
   close(): Promise<void>;
 }
@@ -39,9 +42,17 @@ export async function createTestApp(overrides: Record<string, string> = {}): Pro
     APP_ORIGIN,
     AUTH_SECRET: 'test-secret-'.padEnd(48, 'x'),
     SIGNUP_MODE: 'open',
+    PLUGGY_WEBHOOK_SECRET: 'webhook-secret',
     ...overrides,
   });
   const mails: MailMessage[] = [];
+  const jobs: { name: string; data: unknown }[] = [];
+  const record =
+    (name: string) =>
+    (...args: unknown[]) => {
+      jobs.push({ name, data: args });
+      return Promise.resolve();
+    };
   const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(env)] })
     .overrideProvider(MailService)
     .useValue({
@@ -49,6 +60,12 @@ export async function createTestApp(overrides: Record<string, string> = {}): Pro
         mails.push(message);
         return Promise.resolve();
       },
+    })
+    .overrideProvider(SyncQueue)
+    .useValue({
+      syncConnection: record('syncConnection'),
+      deleteTransactions: record('deleteTransactions'),
+      onApplicationShutdown: () => Promise.resolve(),
     })
     .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false });
@@ -65,8 +82,10 @@ export async function createTestApp(overrides: Record<string, string> = {}): Pro
     prisma,
     redis,
     mails,
+    jobs,
     async reset() {
       mails.length = 0;
+      jobs.length = 0;
       await truncateAll(prisma);
       await redis.client.flushdb();
     },
@@ -101,7 +120,8 @@ export class TestClient {
     path: string,
     body?: unknown,
     headers: Record<string, string> = {},
-  ): Promise<{ status: number; body: unknown; headers: Headers }> {
+    form?: FormData,
+  ): Promise<{ status: number; body: unknown; headers: Headers; text: string }> {
     const url = `${this.baseUrl}${path}`;
     const cookieHeader = [...this.cookies]
       .filter(([, cookie]) => new URL(url).pathname.startsWith(cookie.path))
@@ -115,7 +135,7 @@ export class TestClient {
         ...(this.origin && method !== 'GET' ? { origin: this.origin } : {}),
         ...headers,
       },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(form ? { body: form } : body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     for (const line of response.headers.getSetCookie()) {
       const [pair = '', ...attributes] = line.split(';').map((part) => part.trim());
@@ -134,10 +154,12 @@ export class TestClient {
       else this.cookies.set(name, { value, path });
     }
     const text = await response.text();
+    const json = response.headers.get('content-type')?.includes('application/json');
     return {
       status: response.status,
-      body: text ? (JSON.parse(text) as unknown) : undefined,
+      body: text && json ? (JSON.parse(text) as unknown) : undefined,
       headers: response.headers,
+      text,
     };
   }
 
@@ -146,6 +168,7 @@ export class TestClient {
     this.request('POST', path, body ?? {}, headers);
   patch = (path: string, body?: unknown) => this.request('PATCH', path, body ?? {});
   delete = (path: string) => this.request('DELETE', path);
+  upload = (path: string, form: FormData) => this.request('POST', path, undefined, {}, form);
 }
 
 /** Token from a link the API emailed, e.g. `.../verify-email?token=abc`. */

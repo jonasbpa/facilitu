@@ -48,7 +48,8 @@ export class SyncProcessor extends WorkerHost {
           const payload: SyncConnectionJob = { connectionId, trigger: 'SCHEDULED' };
           await this.queue.add(syncJobs.connection, payload, {
             ...syncJobOptions,
-            jobId: syncJobId(connectionId),
+            // Collapses with a sync already waiting for this connection (webhook, manual).
+            deduplication: { id: syncJobId(connectionId) },
           });
         }
         return ids.length;
