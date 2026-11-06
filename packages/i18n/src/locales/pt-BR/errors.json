@@ -19,6 +19,10 @@
   "LAST_OWNER": "A casa precisa de pelo menos um dono. Passe a posse para outra pessoa antes.",
   "INVITE_EMAIL_MISMATCH": "Este convite é para outro e-mail. Entre com a conta convidada.",
   "ALREADY_MEMBER": "Esta pessoa já faz parte da casa.",
+  "CONNECTION_EXISTS": "Esta conexão já foi adicionada.",
+  "NOT_EDITABLE": "Este lançamento veio do banco e não pode ser alterado assim.",
+  "INVALID_SPLIT": "As partes precisam somar o valor do lançamento, com o mesmo sinal.",
+  "IMPORT_UNREADABLE": "Não conseguimos ler este arquivo. Envie um OFX ou um CSV com colunas de data, descrição e valor.",
   "validation": {
     "REQUIRED": "Preencha este campo.",
     "INVALID_TYPE": "Valor inválido.",

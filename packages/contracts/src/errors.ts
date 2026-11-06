@@ -24,6 +24,11 @@ export const serverErrorCodes = [
   'LAST_OWNER',
   'INVITE_EMAIL_MISMATCH',
   'ALREADY_MEMBER',
+  // Finance data (Phases 3 and 4)
+  'CONNECTION_EXISTS',
+  'NOT_EDITABLE',
+  'INVALID_SPLIT',
+  'IMPORT_UNREADABLE',
 ] as const;
 
 /** Produced by clients (see `@facilitoo/api-client`), never sent by the API. */
@@ -58,6 +63,10 @@ export const errorStatus = {
   LAST_OWNER: 409,
   INVITE_EMAIL_MISMATCH: 403,
   ALREADY_MEMBER: 409,
+  CONNECTION_EXISTS: 409,
+  NOT_EDITABLE: 409,
+  INVALID_SPLIT: 400,
+  IMPORT_UNREADABLE: 400,
 } as const satisfies Record<ServerErrorCode, number>;
 
 /** Interpolation values for a translated message. Keep them free of personal data. */

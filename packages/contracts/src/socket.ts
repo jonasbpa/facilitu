@@ -7,6 +7,8 @@ import { z } from 'zod';
 export const socketEvents = {
   ping: 'ping',
   pong: 'pong',
+  syncProgress: 'sync:progress',
+  transactionsChanged: 'transactions:changed',
 } as const;
 export type SocketEventName = (typeof socketEvents)[keyof typeof socketEvents];
 
@@ -23,6 +25,23 @@ export const pongPayloadSchema = z.object({
 });
 export type PongPayload = z.infer<typeof pongPayloadSchema>;
 
+/**
+ * A connection's sync started, finished or failed. Carries ids and counts only: members who
+ * cannot see a private account still learn nothing about its data.
+ */
+export const syncProgressSchema = z.object({
+  connectionId: z.uuid(),
+  status: z.enum(['started', 'finished', 'failed']),
+  transactionsUpserted: z.number().int().nonnegative().optional(),
+});
+export type SyncProgress = z.infer<typeof syncProgressSchema>;
+
+/** Something changed in the workspace's transactions: refetch what is on screen. */
+export const transactionsChangedSchema = z.object({
+  reason: z.enum(['sync', 'import', 'edit']),
+});
+export type TransactionsChanged = z.infer<typeof transactionsChangedSchema>;
+
 /** Events the client emits. Typed for the `socket.io` and `socket.io-client` generics. */
 export interface ClientToServerEvents {
   ping: (payload: PingPayload) => void;
@@ -31,6 +50,8 @@ export interface ClientToServerEvents {
 /** Events the server emits. */
 export interface ServerToClientEvents {
   pong: (payload: PongPayload) => void;
+  'sync:progress': (payload: SyncProgress) => void;
+  'transactions:changed': (payload: TransactionsChanged) => void;
 }
 
 /** Events between API instances through the Redis adapter (none yet). */

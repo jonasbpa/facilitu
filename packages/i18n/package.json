@@ -28,6 +28,7 @@
   "devDependencies": {
     "@facilitoo/config": "workspace:*",
     "@facilitoo/contracts": "workspace:*",
+    "@facilitoo/domain": "workspace:*",
     "@types/node": "catalog:",
     "eslint": "catalog:",
     "typescript": "catalog:",

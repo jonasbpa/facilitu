@@ -1,4 +1,5 @@
 import { errorCodes, validationIssueCodes } from '@facilitoo/contracts';
+import { systemCategoryKeys } from '@facilitoo/domain';
 import { describe, expect, it } from 'vitest';
 
 import { createI18n, errorKey, resources, validationKey } from './index.js';
@@ -51,6 +52,14 @@ describe('errors catalog', () => {
     for (const code of validationIssueCodes) {
       expect(validation[code], code).toEqual(expect.any(String));
     }
+  });
+
+  it('names every system category of @facilitoo/domain', () => {
+    const categories: Record<string, unknown> = resources['pt-BR'].categories;
+    for (const key of systemCategoryKeys) {
+      expect(categories[key], key).toEqual(expect.any(String));
+    }
+    expect(Object.keys(categories).sort()).toEqual([...systemCategoryKeys].sort());
   });
 
   it('follows the copy rules: no exclamation marks', () => {

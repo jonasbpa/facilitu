@@ -585,6 +585,9 @@ importers:
       '@facilitoo/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@facilitoo/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.2
