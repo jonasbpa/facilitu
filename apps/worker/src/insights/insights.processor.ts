@@ -1,5 +1,6 @@
 import {
   alertsJobId,
+  type CategorizeWithLlmJob,
   type EvaluateAlertsJob,
   INSIGHTS_QUEUE,
   insightsJobs,
@@ -10,6 +11,7 @@ import type { Job, Queue } from 'bullmq';
 
 import { throttledErrorLog } from '../system/throttled-error-log.js';
 import { AlertsService } from './alerts.service.js';
+import { CategorizeService } from './categorize.service.js';
 import { MonthlyReportService } from './monthly-report.service.js';
 import { SnapshotService } from './snapshot.service.js';
 
@@ -26,6 +28,7 @@ export class InsightsProcessor extends WorkerHost {
     private readonly snapshots: SnapshotService,
     private readonly alerts: AlertsService,
     private readonly reports: MonthlyReportService,
+    private readonly categorizer: CategorizeService,
     @InjectQueue(INSIGHTS_QUEUE) private readonly queue: Queue,
   ) {
     super();
@@ -51,6 +54,20 @@ export class InsightsProcessor extends WorkerHost {
       }
       case insightsJobs.monthlyReports:
         return this.reports.sendAll();
+      case insightsJobs.categorizeWithLlm: {
+        const { workspaceId } = job.data as CategorizeWithLlmJob;
+        const categorized = await this.categorizer.categorize(workspaceId);
+        // New categories can cross a budget.
+        if (categorized > 0) {
+          const data: EvaluateAlertsJob = { workspaceId };
+          await this.queue.add(insightsJobs.evaluateAlerts, data, {
+            deduplication: { id: alertsJobId(workspaceId) },
+            removeOnComplete: 100,
+            removeOnFail: 100,
+          });
+        }
+        return categorized;
+      }
       default:
         throw new Error(`Unknown ${INSIGHTS_QUEUE} job: ${job.name}`);
     }

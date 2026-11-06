@@ -1,5 +1,7 @@
 import {
   alertsJobId,
+  categorizeJobId,
+  type CategorizeWithLlmJob,
   type DeleteTransactionsJob,
   type EvaluateAlertsJob,
   INSIGHTS_QUEUE,
@@ -42,7 +44,10 @@ export class SyncProcessor extends WorkerHost {
       case syncJobs.connection: {
         const data = job.data as SyncConnectionJob;
         const outcome = await this.sync.syncConnection(data.connectionId, data.trigger);
-        if (outcome.workspaceId) await this.queueAlerts(outcome.workspaceId);
+        if (outcome.workspaceId) {
+          await this.queueAlerts(outcome.workspaceId);
+          await this.queueCategorization(outcome.workspaceId);
+        }
         return outcome;
       }
       case syncJobs.deleteTransactions: {
@@ -78,6 +83,26 @@ export class SyncProcessor extends WorkerHost {
       })
       .catch((error: unknown) => {
         this.logger.warn(`Could not queue alerts after a sync: ${String(error)}`);
+      });
+  }
+
+  /** Whatever the bank left uncategorized goes to the household's LLM, when it opted in. */
+  private async queueCategorization(workspaceId: string): Promise<void> {
+    const data: CategorizeWithLlmJob = { workspaceId };
+    await this.insights
+      .add(insightsJobs.categorizeWithLlm, data, {
+        delay: 30_000,
+        deduplication: {
+          id: categorizeJobId(workspaceId),
+          ttl: 30_000,
+          extend: true,
+          replace: true,
+        },
+        removeOnComplete: 100,
+        removeOnFail: 100,
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(`Could not queue categorization after a sync: ${String(error)}`);
       });
   }
 

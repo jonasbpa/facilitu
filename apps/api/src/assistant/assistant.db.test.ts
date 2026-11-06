@@ -207,6 +207,26 @@ describe.skipIf(!hasServices)('assistant api (PostgreSQL + Redis)', () => {
       ]);
     });
 
+    it('a new key clears a failed categorization and tries again', async () => {
+      await activate();
+      await ana.request('PATCH', '/api/assistant/settings', { categorizationEnabled: true });
+      await t.prisma.aiSettings.update({
+        where: { workspaceId },
+        data: { categorizationErrorCode: 'AI_INVALID_KEY' },
+      });
+      t.jobs.length = 0;
+      const settings = aiSettingsSchema.parse(
+        (
+          await ana.request('PUT', '/api/assistant/credentials/ANTHROPIC', {
+            apiKey: 'sk-another-key-5678',
+            model: 'model-a',
+          })
+        ).body,
+      );
+      expect(settings.categorizationErrorCode).toBeNull();
+      expect(t.jobs.map((job) => job.name)).toEqual(['categorizeWithLlm']);
+    });
+
     it('turning the provider off stops categorization', async () => {
       await activate();
       await ana.request('PATCH', '/api/assistant/settings', { categorizationEnabled: true });

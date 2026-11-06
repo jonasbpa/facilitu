@@ -48,6 +48,8 @@ export const envSchema = z
     MAILPIT_URL: z.url().default('http://127.0.0.1:8025'),
     MAIL_FROM: z.email().default('nao-responda@facilitu.jonasbpa.dev'),
     RESEND_API_KEY: optionalSecret,
+    /** The api's AI_KEY_SECRET: opens the households' LLM keys. Without it nothing is categorized. */
+    AI_KEY_SECRET: optionalSecret,
   })
   .superRefine((env, context) => {
     if (env.MAIL_TRANSPORT === 'resend' && !env.RESEND_API_KEY) {

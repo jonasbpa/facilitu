@@ -7,6 +7,11 @@ import { WORKER_CONFIG, WorkerConfigModule } from './config/config.module.js';
 import type { Env } from './config/env.js';
 import { DbModule } from './db/db.module.js';
 import { AlertsService } from './insights/alerts.service.js';
+import {
+  CategorizeService,
+  defaultLlmClientFactory,
+  LLM_CLIENT_FACTORY,
+} from './insights/categorize.service.js';
 import { InsightsProcessor } from './insights/insights.processor.js';
 import { InsightsScheduler } from './insights/insights.scheduler.js';
 import { mailerProvider } from './insights/mailer.js';
@@ -53,6 +58,8 @@ export class WorkerModule {
         ReconcileScheduler,
         SnapshotService,
         AlertsService,
+        CategorizeService,
+        { provide: LLM_CLIENT_FACTORY, useValue: defaultLlmClientFactory },
         MonthlyReportService,
         mailerProvider,
         InsightsProcessor,

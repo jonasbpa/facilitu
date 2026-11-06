@@ -40,7 +40,7 @@ export type SyncProgress = z.infer<typeof syncProgressSchema>;
 
 /** Something changed in the workspace's transactions: refetch what is on screen. */
 export const transactionsChangedSchema = z.object({
-  reason: z.enum(['sync', 'import', 'edit']),
+  reason: z.enum(['sync', 'import', 'edit', 'llm']),
 });
 export type TransactionsChanged = z.infer<typeof transactionsChangedSchema>;
 

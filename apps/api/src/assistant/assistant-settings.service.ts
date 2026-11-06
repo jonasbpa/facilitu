@@ -104,7 +104,7 @@ export class AssistantSettingsService {
           keyHint: input.apiKey.slice(-KEY_HINT_LENGTH),
         }
       : null;
-    await this.prisma.tenant(scope, async (tx) => {
+    const inUse = await this.prisma.tenant(scope, async (tx) => {
       if (keyFields) {
         await tx.aiCredential.upsert({
           where: { workspaceId_provider: { workspaceId: scope.workspaceId, provider } },
@@ -117,7 +117,14 @@ export class AssistantSettingsService {
           data: { model: input.model },
         });
       }
+      // A new key or model is the usual fix for a failed run: try again now.
+      const { count } = await tx.aiSettings.updateMany({
+        where: { workspaceId: scope.workspaceId, provider, categorizationEnabled: true },
+        data: { categorizationErrorCode: null },
+      });
+      return count > 0;
     });
+    if (inUse) this.insights.categorizeWithLlm(scope.workspaceId);
     return this.get(auth);
   }
 
