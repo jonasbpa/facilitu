@@ -139,7 +139,7 @@ function CategoriesPage() {
       </div>
 
       {kind ? (
-        <ul className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="columns-1 gap-4 sm:columns-2 xl:columns-3">
           {tops.map((top) => {
             const children = all
               .filter((child) => child.parentId === top.id && visible(child))
@@ -148,7 +148,7 @@ function CategoriesPage() {
               <li
                 key={top.id}
                 className={cx(
-                  'flex flex-col overflow-hidden rounded-md border border-line bg-surface-raised',
+                  'mb-4 flex break-inside-avoid flex-col overflow-hidden rounded-md border border-line bg-surface-raised',
                   top.archived && 'opacity-60',
                 )}
               >
@@ -175,7 +175,7 @@ function CategoriesPage() {
                     <Pencil aria-hidden className="size-4" />
                   </IconButton>
                 </div>
-                <ul className="flex flex-1 flex-col border-t border-line py-1">
+                <ul className="flex flex-col border-t border-line p-1">
                   {children.map((child) => (
                     <li key={child.id}>
                       <button
@@ -183,7 +183,7 @@ function CategoriesPage() {
                         onClick={() => setDraft({ category: child })}
                         aria-label={t('categoriesPage.editNamed', { name: name(child) })}
                         className={cx(
-                          'group flex h-9 w-full items-center gap-2 px-4 text-left text-ink hover:bg-surface-sunken',
+                          'group flex h-9 w-full items-center gap-2 rounded-sm px-3 text-left text-ink hover:bg-surface-sunken',
                           child.archived && 'opacity-60',
                           focusRing,
                         )}
@@ -199,12 +199,12 @@ function CategoriesPage() {
                       </button>
                     </li>
                   ))}
-                  <li className="mt-auto">
+                  <li>
                     <button
                       type="button"
                       onClick={() => setDraft({ kind: top.kind, parentId: top.id })}
                       className={cx(
-                        'flex h-9 w-full items-center gap-2 px-4 text-left text-ink-muted hover:bg-surface-sunken hover:text-ink',
+                        'flex h-9 w-full items-center gap-2 rounded-sm px-3 text-left text-ink-muted hover:bg-surface-sunken hover:text-ink',
                         focusRing,
                       )}
                     >
