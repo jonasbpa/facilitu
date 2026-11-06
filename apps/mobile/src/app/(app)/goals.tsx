@@ -1,11 +1,11 @@
 import { accountsQueryOptions, goalsQueryOptions, queryKeys } from '@facilitu/api-client';
 import type { Account, Goal, GoalKind } from '@facilitu/contracts';
 import { centsToInput, parseMoneyInput } from '@facilitu/domain';
-import { formatDate, formatMoney } from '@facilitu/i18n';
+import { formatDate, formatMoney, formatPercent } from '@facilitu/i18n';
 import { space } from '@facilitu/tokens';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
-import { Pencil, Plus, ShieldCheck } from 'lucide-react-native';
+import { Pencil, Plus, ShieldCheck, Target } from 'lucide-react-native';
 import { useState } from 'react';
 
 import { Meter } from '@/components/charts';
@@ -16,6 +16,7 @@ import {
   EmptyState,
   ErrorNotice,
   IconButton,
+  IconPlate,
   Loading,
   Notice,
   Row,
@@ -161,16 +162,29 @@ function GoalCard({
   const reached = goal.currentCents >= goal.targetCents;
   return (
     <Card>
-      <Row align="flex-start" justify="space-between" gap={space[2]}>
-        <Col gap={space[1]} style={{ flexShrink: 1 }}>
+      <Row gap={space[3]}>
+        <IconPlate
+          icon={goal.kind === 'EMERGENCY_FUND' ? ShieldCheck : Target}
+          tone={reached ? 'positive' : 'brand'}
+        />
+        <Col gap={2} style={{ flex: 1 }}>
           <Text variant="heading" numberOfLines={1}>
             {goal.name}
           </Text>
-          <Text variant="caption" color="inkMuted" upper>
+          <Text variant="caption" color="inkMuted">
             {t(`goals.kinds.${goal.kind}`)}
           </Text>
         </Col>
-        <IconButton icon={Pencil} label={t('common.edit')} onPress={onEdit} />
+        <Text variant="heading" tabular>
+          {formatPercent(
+            Math.min(1, goal.targetCents > 0 ? goal.currentCents / goal.targetCents : 0),
+          )}
+        </Text>
+        <IconButton
+          icon={Pencil}
+          label={t('goals.editNamed', { name: goal.name })}
+          onPress={onEdit}
+        />
       </Row>
       <Meter
         value={goal.currentCents}

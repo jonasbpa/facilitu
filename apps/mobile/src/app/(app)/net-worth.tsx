@@ -2,12 +2,23 @@ import { netWorthQueryOptions } from '@facilitu/api-client';
 import { formatMonth } from '@facilitu/i18n';
 import { space } from '@facilitu/tokens';
 import { useQuery } from '@tanstack/react-query';
+import { ArrowDownLeft, ArrowUpRight } from 'lucide-react-native';
 import { Stack } from 'expo-router';
 import { View } from 'react-native';
 
 import { ChartFrame, LineChart, LineTable } from '@/components/charts';
 import { Amount } from '@/components/money';
-import { Card, Col, Divider, ErrorNotice, Loading, Row, Screen, Text } from '@/components/ui';
+import {
+  Card,
+  Col,
+  Divider,
+  ErrorNotice,
+  Loading,
+  Row,
+  Screen,
+  StatRow,
+  Text,
+} from '@/components/ui';
 import { apiClient } from '@/lib/api';
 import { errorMessage, useT } from '@/lib/i18n';
 
@@ -47,25 +58,23 @@ export default function NetWorthPage() {
       {title}
       <Card gap={space[4]}>
         <Col gap={space[1]}>
-          <Text variant="caption" color="inkMuted" upper>
+          <Text variant="bodyStrong" color="inkMuted">
             {t('netWorth.net')}
           </Text>
           <Amount cents={data.netCents} display />
         </Col>
-        <Row justify="space-between" gap={space[3]} align="flex-start">
-          <Col gap={space[1]}>
-            <Text variant="caption" color="inkMuted" upper>
-              {t('netWorth.assets')}
-            </Text>
-            <Amount cents={data.assetsCents} />
-          </Col>
-          <Col gap={space[1]}>
-            <Text variant="caption" color="inkMuted" upper>
-              {t('netWorth.liabilities')}
-            </Text>
-            <Amount cents={data.liabilitiesCents} />
-          </Col>
-        </Row>
+        <StatRow
+          icon={ArrowDownLeft}
+          tone="positive"
+          label={t('netWorth.assets')}
+          value={<Amount cents={data.assetsCents} />}
+        />
+        <StatRow
+          icon={ArrowUpRight}
+          tone="neutral"
+          label={t('netWorth.liabilities')}
+          value={<Amount cents={data.liabilitiesCents} />}
+        />
         <Text variant="caption" color="inkMuted">
           {t('netWorth.privateNote')}
         </Text>

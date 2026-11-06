@@ -3,7 +3,7 @@ import type { Budget, Category } from '@facilitu/contracts';
 import { formatMoney, formatPercent } from '@facilitu/i18n';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { Pencil, Plus } from 'lucide-react';
+import { ArrowUpRight, CircleDashed, Gauge, Pencil, Plus } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { apiClient } from '../../api';
 import { CategoryOptions } from '../../components/category-options';
 import { Meter } from '../../components/charts';
+import { StatTile } from '../../components/stat-tile';
 import { Amount } from '../../components/money';
 import {
   Button,
@@ -18,9 +19,11 @@ import {
   Dialog,
   EmptyState,
   Loading,
+  MonthPicker,
   Notice,
   PageHeader,
   SelectField,
+  SelectItem,
   StatusPill,
   TextField,
 } from '../../components/ui';
@@ -53,12 +56,11 @@ function BudgetsPage() {
   const [editing, setEditing] = useState<Budget | 'new' | null>(null);
 
   const monthInput = (
-    <input
-      type="month"
-      aria-label={t('budgets.month')}
+    <MonthPicker
+      size="md"
+      label={t('budgets.month')}
       value={month}
-      onChange={(event) => void navigate({ search: { month: event.target.value || undefined } })}
-      className={cx('h-10 rounded-sm border border-line-strong bg-surface-raised px-2', focusRing)}
+      onValueChange={(value) => void navigate({ search: { month: value } })}
     />
   );
 
@@ -85,16 +87,31 @@ function BudgetsPage() {
       ) : null}
       {overview.data && overview.data.budgets.length > 0 ? (
         <>
-          <Card className="grid gap-4 sm:grid-cols-3">
-            <Figure label={t('budgets.total')} cents={overview.data.totalBudgetCents} />
-            <Figure label={t('budgets.spent')} cents={overview.data.totalSpentCents} />
-            <Figure label={t('budgets.unbudgeted')} cents={overview.data.unbudgetedSpentCents} />
-            {overview.data.monthElapsed > 0 && overview.data.monthElapsed < 1 ? (
-              <p className="text-ink-muted sm:col-span-3">
-                {t('budgets.pace', { percent: formatPercent(overview.data.monthElapsed) })}
-              </p>
-            ) : null}
-          </Card>
+          <dl className="grid gap-3 sm:grid-cols-3">
+            <StatTile
+              icon={Gauge}
+              tone="brand"
+              label={t('budgets.total')}
+              value={<Amount cents={overview.data.totalBudgetCents} size="heading" />}
+              detail={
+                overview.data.monthElapsed > 0 && overview.data.monthElapsed < 1
+                  ? t('budgets.pace', { percent: formatPercent(overview.data.monthElapsed) })
+                  : undefined
+              }
+            />
+            <StatTile
+              icon={ArrowUpRight}
+              tone="neutral"
+              label={t('budgets.spent')}
+              value={<Amount cents={overview.data.totalSpentCents} size="heading" />}
+            />
+            <StatTile
+              icon={CircleDashed}
+              tone="neutral"
+              label={t('budgets.unbudgeted')}
+              value={<Amount cents={overview.data.unbudgetedSpentCents} size="heading" />}
+            />
+          </dl>
           <Card>
             <ul className="flex flex-col divide-y divide-line">
               {overview.data.budgets.map((budget) => {
@@ -121,15 +138,6 @@ function BudgetsPage() {
         />
       ) : null}
     </>
-  );
-}
-
-function Figure({ label, cents }: { label: string; cents: number }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-caption text-ink-muted uppercase">{label}</span>
-      <Amount cents={cents} />
-    </div>
   );
 }
 
@@ -227,11 +235,11 @@ function BudgetDialog({
           label={t('budgets.category')}
           value={categoryId}
           disabled={budget !== null}
-          onChange={(event) => setCategoryId(event.target.value)}
+          onValueChange={(value) => setCategoryId(value)}
         >
-          <option value="" disabled>
+          <SelectItem value="" disabled>
             {t('categoriesPage.chooseCategory')}
-          </option>
+          </SelectItem>
           <CategoryOptions categories={categories} kind="EXPENSE" />
         </SelectField>
         <TextField

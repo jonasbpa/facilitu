@@ -2,10 +2,12 @@ import { netWorthQueryOptions } from '@facilitu/api-client';
 import { formatMonth } from '@facilitu/i18n';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
+import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { apiClient } from '../../api';
 import { ChartFrame, LineChart, LineTable } from '../../components/charts';
+import { StatTile } from '../../components/stat-tile';
 import { Amount } from '../../components/money';
 import { Card, Loading, Notice, PageHeader } from '../../components/ui';
 import { errorMessage } from '../../lib/errors';
@@ -30,27 +32,27 @@ function NetWorthPage() {
   return (
     <>
       <PageHeader title={t('netWorth.title')} />
-      <Card className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <span className="text-caption text-ink-muted uppercase">{t('netWorth.net')}</span>
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <Card className="flex flex-col justify-center gap-1">
+          <span className="text-body-strong text-ink-muted">{t('netWorth.net')}</span>
           <Amount cents={data.netCents} display />
-        </div>
-        <dl className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1">
-            <dt className="text-caption text-ink-muted uppercase">{t('netWorth.assets')}</dt>
-            <dd>
-              <Amount cents={data.assetsCents} />
-            </dd>
-          </div>
-          <div className="flex flex-col gap-1">
-            <dt className="text-caption text-ink-muted uppercase">{t('netWorth.liabilities')}</dt>
-            <dd>
-              <Amount cents={data.liabilitiesCents} />
-            </dd>
-          </div>
+          <p className="text-caption text-ink-muted normal-case">{t('netWorth.privateNote')}</p>
+        </Card>
+        <dl className="contents">
+          <StatTile
+            icon={ArrowDownLeft}
+            tone="positive"
+            label={t('netWorth.assets')}
+            value={<Amount cents={data.assetsCents} size="heading" />}
+          />
+          <StatTile
+            icon={ArrowUpRight}
+            tone="neutral"
+            label={t('netWorth.liabilities')}
+            value={<Amount cents={data.liabilitiesCents} size="heading" />}
+          />
         </dl>
-        <p className="text-caption text-ink-muted normal-case">{t('netWorth.privateNote')}</p>
-      </Card>
+      </div>
       <Card>
         <ChartFrame
           title={t('netWorth.history')}

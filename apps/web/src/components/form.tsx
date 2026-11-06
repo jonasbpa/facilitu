@@ -1,0 +1,1009 @@
+import { formatDate, formatMonth } from '@facilitu/i18n';
+import * as CheckboxPrimitive from '@radix-ui/react-checkbox';
+import * as Popover from '@radix-ui/react-popover';
+import * as SelectPrimitive from '@radix-ui/react-select';
+import {
+  CalendarDays,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  Minus,
+  Search,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  type InputHTMLAttributes,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  type TextareaHTMLAttributes,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
+import { useTranslation } from 'react-i18next';
+
+import {
+  type ControlSize,
+  controlHeight,
+  controlStyles,
+  monthLabel,
+  parseMonth,
+  shiftMonth,
+  toMonth,
+} from '../lib/controls';
+import { cx, focusRing } from '../lib/cx';
+import { usePortalContainer } from '../lib/portal-container';
+
+/* ---------------------------------------------------------------------------------------------
+ * Shared look. Every control is one of two heights so toolbars line up with buttons:
+ * `md` (40px) in forms and page headers, `sm` (36px) in toolbars and filter bars.
+ * ------------------------------------------------------------------------------------------- */
+
+/** The floating layer of every menu and picker: raised, bordered, with the one big shadow. */
+const floatingStyles = 'z-50 rounded-md border border-line bg-surface-raised text-ink shadow-lg';
+
+interface FieldShellProps {
+  label: string;
+  hint?: string | undefined;
+  error?: string | undefined;
+  children: (ids: { id: string; describedBy: string | undefined }) => ReactNode;
+}
+
+/** Label above, hint or error below, wired with ids for screen readers. */
+export function FieldShell({ label, hint, error, children }: FieldShellProps) {
+  const id = useId();
+  const hintId = hint ? `${id}-hint` : undefined;
+  const errorId = error ? `${id}-error` : undefined;
+  const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-body-strong text-ink">
+        {label}
+      </label>
+      {children({ id, describedBy })}
+      {hint && !error ? (
+        <p id={hintId} className="text-caption text-ink-muted normal-case">
+          {hint}
+        </p>
+      ) : null}
+      {error ? (
+        <p id={errorId} className="text-caption text-danger normal-case">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/* --------------------------------------------- Text --------------------------------------- */
+
+export interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
+  label: string;
+  hint?: string | undefined;
+  error?: string | undefined;
+}
+
+export function TextField({ label, hint, error, className, ...props }: TextFieldProps) {
+  return (
+    <FieldShell label={label} hint={hint} error={error}>
+      {({ id, describedBy }) => (
+        <input
+          id={id}
+          aria-describedby={describedBy}
+          aria-invalid={error ? true : undefined}
+          className={cx(controlStyles, 'h-10 w-full', className)}
+          {...props}
+        />
+      )}
+    </FieldShell>
+  );
+}
+
+/** A bare multi-line input, for when the label is placed by hand. */
+export function TextArea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea className={cx(controlStyles, 'w-full py-2', className)} {...props} />;
+}
+
+export interface SearchInputProps extends Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'size' | 'onChange' | 'value'
+> {
+  label: string;
+  value: string;
+  onValueChange: (value: string) => void;
+  size?: ControlSize;
+}
+
+/** A search box with the magnifier inside and a button to clear it. */
+export function SearchInput({
+  label,
+  value,
+  onValueChange,
+  size = 'sm',
+  className,
+  ...props
+}: SearchInputProps) {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  return (
+    <div className={cx('relative flex min-w-0 items-center', className)}>
+      <Search aria-hidden className="pointer-events-none absolute left-3 size-4 text-ink-muted" />
+      <input
+        type="search"
+        aria-label={label}
+        placeholder={label}
+        value={value}
+        onChange={(event) => onValueChange(event.target.value)}
+        className={cx(
+          controlStyles,
+          controlHeight[size],
+          'w-full pr-9 pl-9 [&::-webkit-search-cancel-button]:hidden',
+        )}
+        {...props}
+      />
+      {value ? (
+        <button
+          type="button"
+          aria-label={t('picker.clear')}
+          title={t('picker.clear')}
+          onClick={() => onValueChange('')}
+          className={cx(
+            'absolute right-1.5 inline-flex size-6 items-center justify-center rounded-sm text-ink-muted hover:bg-surface-sunken hover:text-ink',
+            focusRing,
+          )}
+        >
+          <X aria-hidden className="size-4" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/* --------------------------------------------- Select ------------------------------------- */
+
+/** Radix forbids an empty item value; "" (no choice, "all") travels under this name. */
+const EMPTY = '__empty__';
+const toRadix = (value: string) => (value === '' ? EMPTY : value);
+const fromRadix = (value: string) => (value === EMPTY ? '' : value);
+
+export interface SelectProps {
+  value: string;
+  onValueChange: (value: string) => void;
+  children: ReactNode;
+  /** Accessible name when no visible label points at the trigger. */
+  label?: string | undefined;
+  placeholder?: string | undefined;
+  size?: ControlSize;
+  disabled?: boolean | undefined;
+  invalid?: boolean | undefined;
+  id?: string | undefined;
+  'aria-describedby'?: string | undefined;
+  className?: string | undefined;
+}
+
+/** A themed listbox: same height as buttons, our chevron, a floating menu with a check. */
+export function Select({
+  value,
+  onValueChange,
+  children,
+  label,
+  placeholder,
+  size = 'md',
+  disabled,
+  invalid,
+  id,
+  className,
+  'aria-describedby': describedBy,
+}: SelectProps) {
+  const container = usePortalContainer();
+  return (
+    <SelectPrimitive.Root
+      // With a placeholder, "" means nothing chosen yet; Radix shows the placeholder for "".
+      value={value === '' && placeholder !== undefined ? '' : toRadix(value)}
+      onValueChange={(next) => onValueChange(fromRadix(next))}
+      disabled={disabled}
+    >
+      <SelectPrimitive.Trigger
+        id={id}
+        aria-label={label}
+        aria-describedby={describedBy}
+        aria-invalid={invalid ? true : undefined}
+        className={cx(
+          controlStyles,
+          controlHeight[size],
+          'group inline-flex min-w-0 items-center justify-between gap-2 text-left',
+          'data-[placeholder]:text-ink-muted',
+          className,
+        )}
+      >
+        <span className="truncate">
+          <SelectPrimitive.Value placeholder={placeholder} />
+        </span>
+        <SelectPrimitive.Icon asChild>
+          <ChevronDown
+            aria-hidden
+            className="size-4 shrink-0 text-ink-muted transition-transform group-data-[state=open]:rotate-180"
+          />
+        </SelectPrimitive.Icon>
+      </SelectPrimitive.Trigger>
+      <SelectPrimitive.Portal container={container}>
+        <SelectPrimitive.Content
+          position="popper"
+          sideOffset={4}
+          collisionPadding={8}
+          className={cx(
+            floatingStyles,
+            'max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden',
+          )}
+        >
+          <SelectPrimitive.ScrollUpButton className="flex h-6 items-center justify-center text-ink-muted">
+            <ChevronDown aria-hidden className="size-4 rotate-180" />
+          </SelectPrimitive.ScrollUpButton>
+          <SelectPrimitive.Viewport className="p-1">{children}</SelectPrimitive.Viewport>
+          <SelectPrimitive.ScrollDownButton className="flex h-6 items-center justify-center text-ink-muted">
+            <ChevronDown aria-hidden className="size-4" />
+          </SelectPrimitive.ScrollDownButton>
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
+  );
+}
+
+export function SelectItem({
+  value,
+  children,
+  disabled,
+  indent = false,
+}: {
+  value: string;
+  children: ReactNode;
+  disabled?: boolean | undefined;
+  /** A child entry under a group's parent (subcategories). */
+  indent?: boolean;
+}) {
+  return (
+    <SelectPrimitive.Item
+      value={toRadix(value)}
+      disabled={disabled}
+      className={cx(
+        'relative flex min-h-9 items-center gap-2 rounded-sm py-1.5 pr-8 text-body text-ink outline-none select-none',
+        indent ? 'pl-6' : 'pl-2',
+        'data-[highlighted]:bg-surface-sunken data-[state=checked]:font-medium data-[state=checked]:text-brand',
+        'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+      )}
+    >
+      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      <SelectPrimitive.ItemIndicator className="absolute right-2 inline-flex">
+        <Check aria-hidden className="size-4" />
+      </SelectPrimitive.ItemIndicator>
+    </SelectPrimitive.Item>
+  );
+}
+
+export function SelectGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <SelectPrimitive.Group className="pt-1 not-first:mt-1 not-first:border-t not-first:border-line">
+      <SelectPrimitive.Label className="px-2 pt-1.5 pb-1 text-caption text-ink-muted uppercase">
+        {label}
+      </SelectPrimitive.Label>
+      {children}
+    </SelectPrimitive.Group>
+  );
+}
+
+export interface SelectFieldProps extends Omit<SelectProps, 'label' | 'id' | 'invalid'> {
+  label: string;
+  hint?: string | undefined;
+  error?: string | undefined;
+}
+
+export function SelectField({ label, hint, error, className, ...props }: SelectFieldProps) {
+  return (
+    <FieldShell label={label} hint={hint} error={error}>
+      {({ id, describedBy }) => (
+        <Select
+          id={id}
+          aria-describedby={describedBy}
+          invalid={Boolean(error)}
+          className={cx('w-full', className)}
+          {...props}
+        />
+      )}
+    </FieldShell>
+  );
+}
+
+/* --------------------------------------------- Checkbox ----------------------------------- */
+
+export interface CheckboxProps {
+  checked: boolean | 'indeterminate';
+  onCheckedChange: (checked: boolean) => void;
+  /** Accessible name when there is no visible label. */
+  label?: string | undefined;
+  id?: string | undefined;
+  disabled?: boolean | undefined;
+  /** Raw click, for range selection with Shift. Runs before onCheckedChange. */
+  onClick?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
+  className?: string | undefined;
+}
+
+export function Checkbox({
+  checked,
+  onCheckedChange,
+  label,
+  id,
+  disabled,
+  onClick,
+  className,
+}: CheckboxProps) {
+  return (
+    <CheckboxPrimitive.Root
+      id={id}
+      checked={checked}
+      onCheckedChange={(next) => onCheckedChange(next === true)}
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      className={cx(
+        'peer inline-flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border border-line-strong bg-surface-raised transition-colors',
+        'hover:border-brand data-[state=checked]:border-brand data-[state=checked]:bg-brand',
+        'data-[state=indeterminate]:border-brand data-[state=indeterminate]:bg-brand',
+        'text-on-brand disabled:cursor-not-allowed disabled:opacity-60',
+        focusRing,
+        className,
+      )}
+    >
+      <CheckboxPrimitive.Indicator>
+        {checked === 'indeterminate' ? (
+          <Minus aria-hidden className="size-3.5" strokeWidth={3} />
+        ) : (
+          <Check aria-hidden className="size-3.5" strokeWidth={3} />
+        )}
+      </CheckboxPrimitive.Indicator>
+    </CheckboxPrimitive.Root>
+  );
+}
+
+/** A checkbox with its label on the right; the whole line is clickable. */
+export function CheckboxField({
+  label,
+  hint,
+  checked,
+  onCheckedChange,
+  disabled,
+}: {
+  label: string;
+  hint?: string | undefined;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  disabled?: boolean | undefined;
+}) {
+  const id = useId();
+  return (
+    <div className="flex items-start gap-3">
+      <Checkbox
+        id={id}
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+        disabled={disabled}
+        className="mt-0.5"
+      />
+      <div className="flex flex-col gap-0.5">
+        <label htmlFor={id} className="text-body text-ink select-none">
+          {label}
+        </label>
+        {hint ? <p className="text-caption text-ink-muted normal-case">{hint}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------------------------- Segmented control -------------------------- */
+
+export interface Segment<Value extends string> {
+  value: Value;
+  label: string;
+  icon?: ReactNode;
+}
+
+/** Two to four mutually exclusive choices shown side by side (a radio group). */
+export function SegmentedControl<Value extends string>({
+  label,
+  value,
+  onValueChange,
+  options,
+  size = 'sm',
+  className,
+}: {
+  label: string;
+  value: Value;
+  onValueChange: (value: Value) => void;
+  options: readonly Segment<Value>[];
+  size?: ControlSize;
+  className?: string | undefined;
+}) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const move = (event: KeyboardEvent, index: number) => {
+    const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1;
+    if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    const next = (index + step + options.length) % options.length;
+    const option = options[next];
+    if (!option) return;
+    onValueChange(option.value);
+    refs.current[next]?.focus();
+  };
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={cx(
+        'inline-flex items-center gap-0.5 rounded-sm border border-line-strong bg-surface-sunken p-0.5',
+        controlHeight[size],
+        className,
+      )}
+    >
+      {options.map((option, index) => {
+        const active = option.value === value;
+        return (
+          <button
+            key={option.value}
+            ref={(element) => {
+              refs.current[index] = element;
+            }}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            tabIndex={active ? 0 : -1}
+            onClick={() => onValueChange(option.value)}
+            onKeyDown={(event) => move(event, index)}
+            className={cx(
+              'inline-flex h-full items-center gap-1.5 rounded-[4px] px-3 text-body whitespace-nowrap transition-colors',
+              active
+                ? 'bg-surface-raised font-medium text-ink shadow-sm'
+                : 'text-ink-muted hover:text-ink',
+              focusRing,
+            )}
+          >
+            {option.icon}
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* --------------------------------------------- Month picker ------------------------------- */
+
+function MonthGrid({ value, onSelect }: { value: string; onSelect: (month: string) => void }) {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const selected = parseMonth(value);
+  const [year, setYear] = useState(selected.year);
+  const now = new Date();
+  const current = toMonth(now.getFullYear(), now.getMonth() + 1);
+  return (
+    <div className="flex w-64 flex-col gap-2 p-3">
+      <div className="flex items-center justify-between">
+        <PickerNav label={t('picker.previousYear')} onClick={() => setYear(year - 1)} back />
+        <span className="text-body-strong tabular-nums">{year}</span>
+        <PickerNav label={t('picker.nextYear')} onClick={() => setYear(year + 1)} />
+      </div>
+      <div className="grid grid-cols-3 gap-1">
+        {Array.from({ length: 12 }, (_, index) => {
+          const month = toMonth(year, index + 1);
+          const active = month === value;
+          return (
+            <button
+              key={month}
+              type="button"
+              aria-pressed={active}
+              aria-label={monthLabel(month)}
+              onClick={() => onSelect(month)}
+              className={cx(
+                'h-9 rounded-sm text-body capitalize transition-colors',
+                active ? 'bg-brand font-medium text-on-brand' : 'text-ink hover:bg-surface-sunken',
+                !active && month === current && 'ring-1 ring-brand ring-inset',
+                focusRing,
+              )}
+            >
+              {formatMonth(month, 'short').split(' ')[0]}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function PickerNav({
+  label,
+  onClick,
+  back = false,
+}: {
+  label: string;
+  onClick: () => void;
+  back?: boolean;
+}) {
+  const Icon = back ? ChevronLeft : ChevronRight;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={cx(
+        'inline-flex size-8 items-center justify-center rounded-sm text-ink-muted hover:bg-surface-sunken hover:text-ink',
+        focusRing,
+      )}
+    >
+      <Icon aria-hidden className="size-4" />
+    </button>
+  );
+}
+
+const triggerStyles = (size: ControlSize, className?: string) =>
+  cx(
+    controlStyles,
+    controlHeight[size],
+    'inline-flex min-w-0 items-center gap-2 text-left',
+    'data-[state=open]:border-brand',
+    className,
+  );
+
+/**
+ * A month chooser for page headers and filter bars: arrows step one month, the middle opens
+ * a year grid. Values are `YYYY-MM`.
+ */
+export function MonthPicker({
+  value,
+  onValueChange,
+  label,
+  size = 'sm',
+  className,
+}: {
+  value: string;
+  onValueChange: (month: string) => void;
+  label: string;
+  size?: ControlSize;
+  className?: string | undefined;
+}) {
+  const container = usePortalContainer();
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const [open, setOpen] = useState(false);
+  const step = cx(
+    'inline-flex shrink-0 items-center justify-center rounded-sm border border-line-strong bg-surface-raised text-ink-muted transition-colors',
+    'hover:border-ink-muted hover:text-ink',
+    size === 'md' ? 'size-10' : 'size-9',
+    focusRing,
+  );
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className={cx('inline-flex items-center gap-1', className)}
+    >
+      <button
+        type="button"
+        aria-label={t('picker.previousMonth')}
+        title={t('picker.previousMonth')}
+        onClick={() => onValueChange(shiftMonth(value, -1))}
+        className={step}
+      >
+        <ChevronLeft aria-hidden className="size-4" />
+      </button>
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger className={triggerStyles(size, 'min-w-44 justify-center')}>
+          <CalendarDays aria-hidden className="size-4 shrink-0 text-ink-muted" />
+          <span className="truncate font-medium">{monthLabel(value)}</span>
+        </Popover.Trigger>
+        <Popover.Portal container={container}>
+          <Popover.Content sideOffset={4} collisionPadding={8} className={floatingStyles}>
+            <MonthGrid
+              value={value}
+              onSelect={(month) => {
+                onValueChange(month);
+                setOpen(false);
+              }}
+            />
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      <button
+        type="button"
+        aria-label={t('picker.nextMonth')}
+        title={t('picker.nextMonth')}
+        onClick={() => onValueChange(shiftMonth(value, 1))}
+        className={step}
+      >
+        <ChevronRight aria-hidden className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+/** A month in a form: label above, the year grid in a popover. */
+export function MonthField({
+  label,
+  hint,
+  error,
+  value,
+  onValueChange,
+}: {
+  label: string;
+  hint?: string | undefined;
+  error?: string | undefined;
+  value: string;
+  onValueChange: (month: string) => void;
+}) {
+  const container = usePortalContainer();
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const [open, setOpen] = useState(false);
+  return (
+    <FieldShell label={label} hint={hint} error={error}>
+      {({ id, describedBy }) => (
+        <Popover.Root open={open} onOpenChange={setOpen}>
+          <Popover.Trigger
+            id={id}
+            aria-describedby={describedBy}
+            aria-invalid={error ? true : undefined}
+            className={triggerStyles('md', 'w-full justify-between')}
+          >
+            <span className={cx('truncate', !value && 'text-ink-muted')}>
+              {value ? monthLabel(value) : t('picker.chooseMonth')}
+            </span>
+            <CalendarDays aria-hidden className="size-4 shrink-0 text-ink-muted" />
+          </Popover.Trigger>
+          <Popover.Portal container={container}>
+            <Popover.Content
+              sideOffset={4}
+              align="start"
+              collisionPadding={8}
+              className={floatingStyles}
+            >
+              <MonthGrid
+                value={value}
+                onSelect={(month) => {
+                  onValueChange(month);
+                  setOpen(false);
+                }}
+              />
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
+    </FieldShell>
+  );
+}
+
+/* --------------------------------------------- Date picker -------------------------------- */
+
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function isoDate(year: number, month: number, day: number): string {
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function addDays(date: string, days: number): string {
+  const match = DATE_RE.exec(date);
+  const value = new Date(
+    Date.UTC(Number(match?.[1] ?? 1970), Number(match?.[2] ?? 1) - 1, Number(match?.[3] ?? 1)),
+  );
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+function todayIso(): string {
+  const now = new Date();
+  return isoDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
+}
+
+/** Sunday-first weekday initials in pt-BR: D S T Q Q S S. */
+function weekdayInitials(): string[] {
+  const format = new Intl.DateTimeFormat('pt-BR', { weekday: 'narrow', timeZone: 'UTC' });
+  // 2026-11-01 is a Sunday.
+  return Array.from({ length: 7 }, (_, index) =>
+    format.format(new Date(Date.UTC(2026, 10, 1 + index))).toUpperCase(),
+  );
+}
+
+function Calendar({ value, onSelect }: { value: string; onSelect: (date: string) => void }) {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const today = todayIso();
+  const [focused, setFocused] = useState(DATE_RE.test(value) ? value : today);
+  const month = focused.slice(0, 7);
+  const grid = useRef<HTMLDivElement>(null);
+  const shouldFocus = useRef(false);
+
+  useEffect(() => {
+    if (!shouldFocus.current) return;
+    shouldFocus.current = false;
+    grid.current?.querySelector<HTMLButtonElement>(`[data-date="${focused}"]`)?.focus();
+  }, [focused]);
+
+  const { year, month: monthNumber } = parseMonth(month);
+  const first = new Date(Date.UTC(year, monthNumber - 1, 1)).getUTCDay();
+  const days = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const cells: (string | null)[] = [
+    ...Array.from({ length: first }, () => null),
+    ...Array.from({ length: days }, (_, index) => isoDate(year, monthNumber, index + 1)),
+  ];
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const moves: Record<string, number> = {
+      ArrowLeft: -1,
+      ArrowRight: 1,
+      ArrowUp: -7,
+      ArrowDown: 7,
+    };
+    const delta = moves[event.key];
+    if (delta === undefined) return;
+    event.preventDefault();
+    shouldFocus.current = true;
+    setFocused(addDays(focused, delta));
+  };
+
+  const goMonth = (delta: number) => setFocused(`${shiftMonth(month, delta)}-01`);
+
+  return (
+    <div className="flex w-72 flex-col gap-2 p-3">
+      <div className="flex items-center justify-between">
+        <PickerNav label={t('picker.previousMonth')} onClick={() => goMonth(-1)} back />
+        <span className="text-body-strong" aria-live="polite">
+          {monthLabel(month)}
+        </span>
+        <PickerNav label={t('picker.nextMonth')} onClick={() => goMonth(1)} />
+      </div>
+      <div className="grid grid-cols-7 gap-0.5 text-center" aria-hidden>
+        {weekdayInitials().map((day, index) => (
+          <span key={index} className="py-1 text-caption text-ink-muted">
+            {day}
+          </span>
+        ))}
+      </div>
+      <div ref={grid} role="grid" className="grid grid-cols-7 gap-0.5" onKeyDown={onKeyDown}>
+        {cells.map((date, index) =>
+          date ? (
+            <button
+              key={date}
+              type="button"
+              data-date={date}
+              tabIndex={date === focused ? 0 : -1}
+              aria-pressed={date === value}
+              aria-label={formatDate(date, 'sentence')}
+              onClick={() => onSelect(date)}
+              className={cx(
+                'h-9 rounded-sm text-body tabular-nums transition-colors',
+                date === value
+                  ? 'bg-brand font-medium text-on-brand'
+                  : 'text-ink hover:bg-surface-sunken',
+                date !== value && date === today && 'ring-1 ring-brand ring-inset',
+                focusRing,
+              )}
+            >
+              {Number(date.slice(8))}
+            </button>
+          ) : (
+            <span key={`blank-${index}`} />
+          ),
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A calendar date in a form. Values are `YYYY-MM-DD`; the trigger reads "04/11/2026". */
+export function DateField({
+  label,
+  hint,
+  error,
+  value,
+  onValueChange,
+  clearable = false,
+}: {
+  label: string;
+  hint?: string | undefined;
+  error?: string | undefined;
+  value: string;
+  onValueChange: (date: string) => void;
+  /** Optional dates get a "Limpar data" action. */
+  clearable?: boolean;
+}) {
+  const container = usePortalContainer();
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const [open, setOpen] = useState(false);
+  return (
+    <FieldShell label={label} hint={hint} error={error}>
+      {({ id, describedBy }) => (
+        <Popover.Root open={open} onOpenChange={setOpen}>
+          <Popover.Trigger
+            id={id}
+            aria-describedby={describedBy}
+            aria-invalid={error ? true : undefined}
+            className={triggerStyles('md', 'w-full justify-between')}
+          >
+            <span className={cx('truncate tabular-nums', !value && 'text-ink-muted')}>
+              {DATE_RE.test(value) ? formatDate(value, 'form') : t('picker.chooseDate')}
+            </span>
+            <CalendarDays aria-hidden className="size-4 shrink-0 text-ink-muted" />
+          </Popover.Trigger>
+          <Popover.Portal container={container}>
+            <Popover.Content
+              sideOffset={4}
+              align="start"
+              collisionPadding={8}
+              className={floatingStyles}
+            >
+              <Calendar
+                value={value}
+                onSelect={(date) => {
+                  onValueChange(date);
+                  setOpen(false);
+                }}
+              />
+              {clearable && value ? (
+                <div className="flex justify-end border-t border-line px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onValueChange('');
+                      setOpen(false);
+                    }}
+                    className={cx(
+                      'rounded-sm text-caption text-ink-muted hover:text-ink',
+                      focusRing,
+                    )}
+                  >
+                    {t('picker.clearDate')}
+                  </button>
+                </div>
+              ) : null}
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
+    </FieldShell>
+  );
+}
+
+/* --------------------------------------------- Switch ------------------------------------- */
+
+/** An on/off setting that applies at once (no save button), as role="switch". */
+export function Switch({
+  checked,
+  onCheckedChange,
+  label,
+  id,
+  disabled,
+}: {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  label?: string | undefined;
+  id?: string | undefined;
+  disabled?: boolean | undefined;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      id={id}
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onCheckedChange(!checked)}
+      className={cx(
+        'relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition-colors',
+        checked ? 'border-brand bg-brand' : 'border-line-strong bg-surface-sunken',
+        'disabled:cursor-not-allowed disabled:opacity-60',
+        focusRing,
+      )}
+    >
+      <span
+        aria-hidden
+        className={cx(
+          'size-4 rounded-full shadow-sm transition-transform',
+          checked ? 'translate-x-[19px] bg-on-brand' : 'translate-x-[3px] bg-ink-muted',
+        )}
+      />
+    </button>
+  );
+}
+
+/* --------------------------------------------- File drop ---------------------------------- */
+
+/** Choose or drop one file; the native input stays hidden so the copy is ours (pt-BR). */
+export function FileDrop({
+  label,
+  hint,
+  accept,
+  file,
+  onFileChange,
+}: {
+  label: string;
+  hint?: string | undefined;
+  accept?: string | undefined;
+  file: File | null;
+  onFileChange: (file: File | null) => void;
+}) {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const size = file
+    ? `${Math.max(1, Math.round(file.size / 1024)).toLocaleString('pt-BR')} KB`
+    : '';
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-body-strong text-ink">{label}</span>
+      <input
+        ref={input}
+        id={id}
+        type="file"
+        accept={accept}
+        className="sr-only"
+        onChange={(event) => onFileChange(event.target.files?.[0] ?? null)}
+      />
+      {file ? (
+        <div className="flex items-center gap-3 rounded-sm border border-line-strong bg-surface-raised px-3 py-2.5">
+          <FileText aria-hidden className="size-5 shrink-0 text-brand" strokeWidth={1.75} />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-body-strong">{file.name}</span>
+            <span className="text-caption text-ink-muted normal-case">{size}</span>
+          </span>
+          <button
+            type="button"
+            aria-label={t('picker.removeFile')}
+            title={t('picker.removeFile')}
+            onClick={() => {
+              onFileChange(null);
+              if (input.current) input.current.value = '';
+            }}
+            className={cx(
+              'inline-flex size-8 items-center justify-center rounded-sm text-ink-muted hover:bg-surface-sunken hover:text-ink',
+              focusRing,
+            )}
+          >
+            <X aria-hidden className="size-4" />
+          </button>
+        </div>
+      ) : (
+        <label
+          htmlFor={id}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            onFileChange(event.dataTransfer.files[0] ?? null);
+          }}
+          className={cx(
+            'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed px-4 py-8 text-center transition-colors',
+            dragging
+              ? 'border-brand bg-brand-soft'
+              : 'border-line-strong bg-surface-sunken/50 hover:border-ink-muted',
+            'has-[:focus-visible]:shadow-focus-ring',
+          )}
+        >
+          <span
+            aria-hidden
+            className="flex size-10 items-center justify-center rounded-full bg-surface-raised text-ink-muted"
+          >
+            <Upload className="size-5" strokeWidth={1.75} />
+          </span>
+          <span>
+            <span className="font-medium text-brand">{t('picker.chooseFile')}</span>{' '}
+            <span className="text-ink-muted">{t('picker.dropHere')}</span>
+          </span>
+          {hint ? <span className="text-caption text-ink-muted normal-case">{hint}</span> : null}
+        </label>
+      )}
+    </div>
+  );
+}

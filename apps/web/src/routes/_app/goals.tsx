@@ -1,9 +1,9 @@
 import { accountsQueryOptions, goalsQueryOptions, queryKeys } from '@facilitu/api-client';
 import type { Account, Goal, GoalKind } from '@facilitu/contracts';
-import { formatDate, formatMoney } from '@facilitu/i18n';
+import { formatDate, formatMoney, formatPercent } from '@facilitu/i18n';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { Pencil, Plus, ShieldCheck } from 'lucide-react';
+import { Pencil, Plus, ShieldCheck, Target } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -12,15 +12,19 @@ import { Meter } from '../../components/charts';
 import {
   Button,
   Card,
+  DateField,
   Dialog,
   EmptyState,
+  IconButton,
   Loading,
   Notice,
   PageHeader,
   SelectField,
+  SelectItem,
   StatusPill,
   TextField,
 } from '../../components/ui';
+import { cx } from '../../lib/cx';
 import { errorMessage, fieldErrors } from '../../lib/errors';
 import { useHideValues } from '../../lib/hide-values-context';
 import { centsToInput, parseMoneyInput } from '@facilitu/domain';
@@ -151,21 +155,34 @@ function GoalCard({
   const reached = goal.currentCents >= goal.targetCents;
   return (
     <Card className="flex flex-col gap-3">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex items-center gap-3">
+        <span
+          aria-hidden
+          className={cx(
+            'flex size-10 shrink-0 items-center justify-center rounded-full',
+            reached ? 'bg-positive-soft text-positive' : 'bg-brand-soft text-brand',
+          )}
+        >
+          {goal.kind === 'EMERGENCY_FUND' ? (
+            <ShieldCheck className="size-5" strokeWidth={1.75} />
+          ) : (
+            <Target className="size-5" strokeWidth={1.75} />
+          )}
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col">
           <h2 className="truncate text-heading">{goal.name}</h2>
-          <span className="text-caption text-ink-muted uppercase">
+          <span className="text-caption text-ink-muted normal-case">
             {t(`goals.kinds.${goal.kind}`)}
           </span>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={<Pencil aria-hidden className="size-4" />}
-          onClick={onEdit}
-        >
-          {t('common.edit')}
-        </Button>
+        <span className="text-heading tabular-nums">
+          {formatPercent(
+            Math.min(1, goal.targetCents > 0 ? goal.currentCents / goal.targetCents : 0),
+          )}
+        </span>
+        <IconButton size="sm" label={t('goals.editNamed', { name: goal.name })} onClick={onEdit}>
+          <Pencil aria-hidden className="size-4" />
+        </IconButton>
       </div>
       <Meter
         value={goal.currentCents}
@@ -284,10 +301,10 @@ function GoalDialog({
           <SelectField
             label={t('goals.fields.kind')}
             value={kind}
-            onChange={(event) => setKind(event.target.value as GoalKind)}
+            onValueChange={(value) => setKind(value as GoalKind)}
           >
-            <option value="SAVINGS">{t('goals.kinds.SAVINGS')}</option>
-            <option value="EMERGENCY_FUND">{t('goals.kinds.EMERGENCY_FUND')}</option>
+            <SelectItem value="SAVINGS">{t('goals.kinds.SAVINGS')}</SelectItem>
+            <SelectItem value="EMERGENCY_FUND">{t('goals.kinds.EMERGENCY_FUND')}</SelectItem>
           </SelectField>
         )}
         <TextField
@@ -297,23 +314,23 @@ function GoalDialog({
           error={fields.targetCents}
           onChange={(event) => setTarget(event.target.value)}
         />
-        <TextField
+        <DateField
           label={t('goals.fields.targetDate')}
-          type="date"
           value={targetDate}
           error={fields.targetDate}
-          onChange={(event) => setTargetDate(event.target.value)}
+          onValueChange={setTargetDate}
+          clearable
         />
         <SelectField
           label={t('goals.fields.account')}
           value={accountId}
-          onChange={(event) => setAccountId(event.target.value)}
+          onValueChange={(value) => setAccountId(value)}
         >
-          <option value="">{t('goals.fields.noAccount')}</option>
+          <SelectItem value="">{t('goals.fields.noAccount')}</SelectItem>
           {savable.map((account) => (
-            <option key={account.id} value={account.id}>
+            <SelectItem key={account.id} value={account.id}>
               {account.name}
-            </option>
+            </SelectItem>
           ))}
         </SelectField>
         {accountId ? null : (

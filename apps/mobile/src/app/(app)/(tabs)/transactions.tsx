@@ -8,21 +8,26 @@ import {
 import type { Account, Category, Member, Transaction, TransactionQuery } from '@facilitu/contracts';
 import { centsToInput, monthRange, parseMoneyInput, thisMonth } from '@facilitu/domain';
 import { formatDate } from '@facilitu/i18n';
-import { space } from '@facilitu/tokens';
+import { radius, space } from '@facilitu/tokens';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
+  ArrowDownLeft,
   ArrowLeftRight,
+  ArrowUpRight,
+  Check,
   Download,
+  EyeOff,
   Lock,
   Plus,
+  Scale,
   Search,
   SlidersHorizontal,
   Split,
   X,
 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, TextInput, View } from 'react-native';
+import { Pressable, RefreshControl, SectionList, TextInput, View } from 'react-native';
 
 import { Amount, CategoryChip, MonthStepper } from '@/components/money';
 import {
@@ -36,9 +41,11 @@ import {
   Loading,
   Notice,
   Row,
+  SegmentedControl,
   SelectField,
   type SelectOption,
   Sheet,
+  StatRow,
   Text,
   TextField,
 } from '@/components/ui';
@@ -60,6 +67,35 @@ interface Search {
   q?: string;
   direction?: 'in' | 'out';
   tag?: string;
+}
+
+/** "Sexta, 6 de novembro": the day heading of the statement. */
+function dayHeading(date: string): string {
+  const weekday = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', timeZone: 'UTC' })
+    .format(new Date(`${date}T00:00:00Z`))
+    .replace(/-feira$/, '');
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${formatDate(date, 'sentence')}`;
+}
+
+interface DaySection {
+  date: string;
+  /** Net of the day, ignored rows left out like in the totals. */
+  netCents: number;
+  data: Transaction[];
+}
+
+function groupByDay(rows: Transaction[]): DaySection[] {
+  const sections: DaySection[] = [];
+  for (const row of rows) {
+    let section = sections.at(-1);
+    if (!section || section.date !== row.date) {
+      section = { date: row.date, netCents: 0, data: [] };
+      sections.push(section);
+    }
+    section.data.push(row);
+    if (!row.ignored) section.netCents += row.amountCents;
+  }
+  return sections;
 }
 
 function useReferenceData() {
@@ -95,6 +131,7 @@ export default function TransactionsPage() {
   const { limit: _limit, ...exportQuery } = query;
   const list = useInfiniteQuery(transactionsInfiniteOptions(apiClient, query));
   const rows = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
+  const sections = useMemo(() => groupByDay(rows), [rows]);
   const totals = list.data?.pages[0]?.totals;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<Transaction | null>(null);
@@ -132,12 +169,9 @@ export default function TransactionsPage() {
       return next;
     });
   const selecting = selected.size > 0;
-  const activeFilters = [
-    search.accountId,
-    search.categoryId,
-    search.spentById,
-    search.direction,
-  ].filter(Boolean).length;
+  const activeFilters = [search.accountId, search.categoryId, search.spentById].filter(
+    Boolean,
+  ).length;
 
   const header = (
     <Col gap={space[3]} style={{ paddingBottom: space[3] }}>
@@ -156,6 +190,16 @@ export default function TransactionsPage() {
       ) : (
         <MonthStepper month={month} onChange={(next) => setFilter({ month: next })} />
       )}
+      <SegmentedControl
+        label={t('transactions.filters.direction')}
+        value={search.direction ?? 'all'}
+        onChange={(value) => setFilter({ direction: value === 'all' ? undefined : value })}
+        options={[
+          { value: 'all', label: t('transactions.filters.allDirections') },
+          { value: 'out', label: t('transactions.filters.out') },
+          { value: 'in', label: t('transactions.filters.in') },
+        ]}
+      />
       <Row gap={space[2]}>
         <TextInput
           accessibilityLabel={t('transactions.filters.search')}
@@ -196,54 +240,28 @@ export default function TransactionsPage() {
         />
       </Row>
       {totals ? (
-        <Card gap={space[1]}>
-          <Row justify="space-between">
-            <Text variant="caption" color="inkMuted" upper>
-              {t('transactions.totals.in')}
-            </Text>
-            <Amount cents={totals.inCents} signed />
-          </Row>
-          <Row justify="space-between">
-            <Text variant="caption" color="inkMuted" upper>
-              {t('transactions.totals.out')}
-            </Text>
-            <Amount cents={totals.outCents} signed />
-          </Row>
-          <Row justify="space-between">
-            <Text variant="caption" color="inkMuted" upper>
-              {t('transactions.totals.count')}
-            </Text>
-            <Text tabular>{totals.count}</Text>
-          </Row>
-        </Card>
-      ) : null}
-      {selecting ? (
-        <Card>
-          <Text variant="bodyStrong">
-            {t('transactions.bulk.selected', { count: selected.size })}
-          </Text>
-          <SelectField
-            label={t('transactions.bulk.setCategory')}
-            value=""
-            placeholder={t('transactions.bulk.setCategory')}
-            options={categoryOptions}
-            onChange={(categoryId) => bulk.mutate({ categoryId })}
+        <Card gap={space[3]}>
+          <StatRow
+            icon={ArrowDownLeft}
+            tone="positive"
+            label={t('transactions.totals.in')}
+            value={<Amount cents={totals.inCents} signed />}
           />
-          <Row gap={space[2]}>
-            <Button
-              grow
-              variant="secondary"
-              size="sm"
-              loading={bulk.isPending}
-              onPress={() => bulk.mutate({ ignored: true })}
-            >
-              {t('transactions.bulk.ignore')}
-            </Button>
-            <Button grow variant="ghost" size="sm" onPress={() => setSelected(new Set())}>
-              {t('transactions.bulk.clear')}
-            </Button>
-          </Row>
-          {bulk.isError ? <Notice tone="danger">{errorMessage(t, bulk.error)}</Notice> : null}
+          <StatRow
+            icon={ArrowUpRight}
+            tone="neutral"
+            label={t('transactions.totals.out')}
+            value={<Amount cents={totals.outCents} signed />}
+          />
+          <StatRow
+            icon={Scale}
+            tone="brand"
+            label={t('transactions.totals.net')}
+            value={<Amount cents={totals.inCents + totals.outCents} signed />}
+          />
+          <Text variant="caption" color="inkMuted" style={{ textAlign: 'right' }}>
+            {t('transactions.totals.entries', { count: totals.count })}
+          </Text>
         </Card>
       ) : null}
       {list.isPending ? <Loading /> : null}
@@ -258,12 +276,30 @@ export default function TransactionsPage() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <FlatList
-        data={rows}
+      <SectionList
+        sections={sections}
         keyExtractor={(row) => row.id}
         ListHeaderComponent={header}
+        stickySectionHeadersEnabled
+        renderSectionHeader={({ section }) => (
+          <Row
+            justify="space-between"
+            style={{
+              paddingHorizontal: space[2],
+              paddingVertical: space[2],
+              backgroundColor: colors.surface,
+              borderBottomWidth: 1,
+              borderBottomColor: colors.line,
+            }}
+          >
+            <Text variant="caption" color="inkMuted" upper>
+              {dayHeading(section.date)}
+            </Text>
+            <Amount cents={section.netCents} signed size="caption" />
+          </Row>
+        )}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: space[4], paddingBottom: 96 }}
+        contentContainerStyle={{ padding: space[4], paddingBottom: selecting ? 200 : 96 }}
         refreshControl={
           <RefreshControl
             refreshing={list.isRefetching && !list.isFetchingNextPage}
@@ -284,16 +320,64 @@ export default function TransactionsPage() {
             categories={categories}
             members={members}
             selected={selected.has(item.id)}
+            selecting={selecting}
             onPress={() => (selecting ? toggle(item.id) : setEditing(item))}
             onLongPress={() => toggle(item.id)}
           />
         )}
       />
-      <View style={{ position: 'absolute', right: space[4], bottom: space[4] }}>
-        <Button icon={Plus} onPress={() => setCreating(true)}>
-          {t('transactions.add')}
-        </Button>
-      </View>
+      {selecting ? (
+        <View
+          style={{
+            position: 'absolute',
+            left: space[3],
+            right: space[3],
+            bottom: space[3],
+            gap: space[2],
+            padding: space[3],
+            borderRadius: radius.lg,
+            borderWidth: 1,
+            borderColor: colors.lineStrong,
+            backgroundColor: colors.surfaceRaised,
+            boxShadow: '0 12px 32px rgba(0, 0, 0, 0.35)',
+          }}
+        >
+          <Row gap={space[2]}>
+            <Text variant="bodyStrong" style={{ flex: 1 }}>
+              {t('transactions.bulk.selected', { count: selected.size })}
+            </Text>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={EyeOff}
+              loading={bulk.isPending}
+              onPress={() => bulk.mutate({ ignored: true })}
+            >
+              {t('transactions.bulk.ignore')}
+            </Button>
+            <IconButton
+              icon={X}
+              label={t('transactions.bulk.clear')}
+              onPress={() => setSelected(new Set())}
+            />
+          </Row>
+          <SelectField
+            compact
+            label={t('transactions.bulk.setCategory')}
+            value=""
+            placeholder={t('transactions.bulk.setCategory')}
+            options={categoryOptions}
+            onChange={(categoryId) => bulk.mutate({ categoryId })}
+          />
+          {bulk.isError ? <Notice tone="danger">{errorMessage(t, bulk.error)}</Notice> : null}
+        </View>
+      ) : (
+        <View style={{ position: 'absolute', right: space[4], bottom: space[4] }}>
+          <Button icon={Plus} onPress={() => setCreating(true)}>
+            {t('transactions.add')}
+          </Button>
+        </View>
+      )}
 
       {filtering ? (
         <FiltersSheet
@@ -400,16 +484,6 @@ function FiltersSheet({
           onChange={(value) => onChange({ spentById: value || undefined })}
         />
       ) : null}
-      <SelectField
-        label={t('transactions.filters.direction')}
-        value={search.direction ?? ''}
-        options={[
-          { value: '', label: t('transactions.filters.bothDirections') },
-          { value: 'out', label: t('transactions.filters.out') },
-          { value: 'in', label: t('transactions.filters.in') },
-        ]}
-        onChange={(value) => onChange({ direction: (value || undefined) as Search['direction'] })}
-      />
     </Sheet>
   );
 }
@@ -420,6 +494,7 @@ function TransactionRow({
   categories,
   members,
   selected,
+  selecting,
   onPress,
   onLongPress,
 }: {
@@ -428,6 +503,8 @@ function TransactionRow({
   categories: Category[];
   members: Member[];
   selected: boolean;
+  /** Selection mode shows a marker on every row. */
+  selecting: boolean;
   onPress: () => void;
   onLongPress: () => void;
 }) {
@@ -441,19 +518,38 @@ function TransactionRow({
       accessibilityHint={t('mobile.selectHint')}
       onPress={onPress}
       onLongPress={onLongPress}
-      style={{
+      style={({ pressed }) => ({
         flexDirection: 'row',
+        alignItems: 'center',
         gap: space[3],
         paddingVertical: space[3],
         paddingHorizontal: space[2],
         borderBottomWidth: 1,
         borderBottomColor: colors.line,
-        backgroundColor: selected ? colors.brandSoft : 'transparent',
-      }}
+        backgroundColor: selected
+          ? colors.brandSoft
+          : pressed
+            ? colors.surfaceSunken
+            : 'transparent',
+        opacity: row.ignored ? 0.6 : 1,
+      })}
     >
-      <Text variant="caption" color="inkMuted" upper style={{ width: 52 }}>
-        {formatDate(row.date, 'list')}
-      </Text>
+      {selecting ? (
+        <View
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: radius.full,
+            borderWidth: 1.5,
+            borderColor: selected ? colors.brand : colors.lineStrong,
+            backgroundColor: selected ? colors.brand : 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {selected ? <Check size={14} color={colors.onBrand} strokeWidth={3} /> : null}
+        </View>
+      ) : null}
       <Col gap={2} style={{ flex: 1 }}>
         <Text variant="bodyStrong" numberOfLines={1}>
           {row.description}
@@ -488,9 +584,7 @@ function TransactionRow({
           ) : null}
         </Row>
       </Col>
-      <View style={row.ignored ? { opacity: 0.5 } : undefined}>
-        <Amount cents={row.amountCents} signed />
-      </View>
+      <Amount cents={row.amountCents} signed />
     </Pressable>
   );
 }

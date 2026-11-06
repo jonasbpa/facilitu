@@ -11,9 +11,18 @@ import { z } from 'zod';
 import { apiClient } from '../../api';
 import { BarList } from '../../components/charts';
 import { Amount, CategoryChip } from '../../components/money';
-import { Button, Card, CompactSelect, Loading, Notice, PageHeader } from '../../components/ui';
+import {
+  Button,
+  Card,
+  Checkbox,
+  Loading,
+  Notice,
+  PageHeader,
+  Select,
+  SelectItem,
+} from '../../components/ui';
 import { useCategoryName } from '../../lib/category-name';
-import { cx, focusRing } from '../../lib/cx';
+import { buttonClass } from '../../lib/controls';
 import { errorMessage } from '../../lib/errors';
 
 export const Route = createFileRoute('/_app/irpf')({
@@ -59,25 +68,18 @@ function IrpfPage() {
         title={t('irpf.title')}
         actions={
           <>
-            <CompactSelect
+            <Select
               label={t('irpf.year')}
               value={String(year)}
-              onChange={(event) => void navigate({ search: { year: Number(event.target.value) } })}
-              className="h-10"
+              onValueChange={(value) => void navigate({ search: { year: Number(value) } })}
             >
               {years.map((value) => (
-                <option key={value} value={value}>
+                <SelectItem key={value} value={String(value)}>
                   {value}
-                </option>
+                </SelectItem>
               ))}
-            </CompactSelect>
-            <a
-              href={apiClient.irpfExportUrl(year)}
-              className={cx(
-                'inline-flex h-10 items-center gap-2 rounded-md border border-line-strong bg-surface-raised px-4 font-medium text-ink hover:bg-surface-sunken',
-                focusRing,
-              )}
-            >
+            </Select>
+            <a href={apiClient.irpfExportUrl(year)} className={buttonClass('secondary')}>
               <Download aria-hidden className="size-4" />
               {t('irpf.export')}
             </a>
@@ -92,7 +94,7 @@ function IrpfPage() {
         <>
           <Card className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
-              <span className="text-caption text-ink-muted uppercase">{t('irpf.total')}</span>
+              <span className="text-body-strong text-ink-muted">{t('irpf.total')}</span>
               <Amount cents={irpf.data.totalCents} display />
             </div>
             {irpf.data.byCategory.length > 0 ? (
@@ -199,12 +201,10 @@ function TransactionRows({
       {rows.map((row) => (
         <li key={row.id} className="flex items-center gap-3 py-2">
           {selected && onToggle ? (
-            <input
-              type="checkbox"
-              className={cx('size-4 accent-brand', focusRing)}
-              aria-label={t('irpf.select', { description: row.description })}
+            <Checkbox
+              label={t('irpf.select', { description: row.description })}
               checked={selected.has(row.id)}
-              onChange={() => onToggle(row.id)}
+              onCheckedChange={() => onToggle(row.id)}
             />
           ) : null}
           <span className="w-14 shrink-0 text-caption text-ink-muted uppercase">

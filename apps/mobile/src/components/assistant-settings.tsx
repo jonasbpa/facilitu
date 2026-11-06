@@ -21,13 +21,14 @@ import { apiClient } from '../lib/api';
 import { errorMessage, fieldErrors, useT } from '../lib/i18n';
 import {
   Button,
-  Card,
-  CheckRow,
   Col,
   Loading,
   Notice,
   Row,
   SelectField,
+  SettingRow,
+  SettingsSection,
+  Switch,
   Text,
   TextField,
 } from './ui';
@@ -39,9 +40,7 @@ export function AssistantSettings() {
   const settings = useQuery(aiSettingsQueryOptions(apiClient));
   const admin = hasRole(me.data?.workspace?.role ?? null, 'ADMIN');
   return (
-    <Card gap={space[4]}>
-      <Text variant="heading">{t('settings.ai.title')}</Text>
-      <Text color="inkMuted">{t('settings.ai.body')}</Text>
+    <SettingsSection title={t('settings.ai.title')} description={t('settings.ai.body')}>
       {settings.isPending ? <Loading /> : null}
       {settings.isError ? <Notice tone="danger">{errorMessage(t, settings.error)}</Notice> : null}
       {settings.data ? (
@@ -59,7 +58,7 @@ export function AssistantSettings() {
       ) : null}
       {settings.data && !admin ? <Text>{t('settings.ai.askAdmin')}</Text> : null}
       {settings.data?.available && admin ? <Manage settings={settings.data} /> : null}
-    </Card>
+    </SettingsSection>
   );
 }
 
@@ -177,12 +176,17 @@ function Manage({ settings }: { settings: AiSettings }) {
         </Button>
       ) : null}
       {settings.provider ? (
-        <CheckRow
+        <SettingRow
           label={t('settings.ai.categorization')}
           hint={t('settings.ai.categorizationBody')}
-          value={settings.categorizationEnabled}
-          onChange={(categorizationEnabled) => update.mutate({ categorizationEnabled })}
-        />
+        >
+          <Switch
+            label={t('settings.ai.categorization')}
+            value={settings.categorizationEnabled}
+            disabled={update.isPending}
+            onChange={(categorizationEnabled) => update.mutate({ categorizationEnabled })}
+          />
+        </SettingRow>
       ) : null}
       {settings.categorizationEnabled && settings.categorizationErrorCode ? (
         <Notice tone="warning">

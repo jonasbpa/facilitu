@@ -19,7 +19,8 @@ import { useTranslation } from 'react-i18next';
 
 import { apiClient } from '../api';
 import { errorMessage, fieldErrors } from '../lib/errors';
-import { Button, Card, Loading, Notice, SelectField, TextField } from './ui';
+import { SettingsSection } from './settings-layout';
+import { Button, CheckboxField, Loading, Notice, SelectField, SelectItem, TextField } from './ui';
 
 /** The household's AI: everyone sees where data goes, admins pick the provider and the key. */
 export function AssistantSettings() {
@@ -28,9 +29,7 @@ export function AssistantSettings() {
   const settings = useQuery(aiSettingsQueryOptions(apiClient));
   const admin = hasRole(me.workspace?.role ?? null, 'ADMIN');
   return (
-    <Card className="flex flex-col gap-4">
-      <h2 className="text-heading">{t('settings.ai.title')}</h2>
-      <p className="text-ink-muted">{t('settings.ai.body')}</p>
+    <SettingsSection title={t('settings.ai.title')} description={t('settings.ai.body')}>
       {settings.isPending ? <Loading /> : null}
       {settings.isError ? <Notice tone="danger">{errorMessage(t, settings.error)}</Notice> : null}
       {settings.data ? <Status settings={settings.data} /> : null}
@@ -39,7 +38,7 @@ export function AssistantSettings() {
       ) : null}
       {settings.data && !admin ? <p>{t('settings.ai.askAdmin')}</p> : null}
       {settings.data?.available && admin ? <Manage settings={settings.data} /> : null}
-    </Card>
+    </SettingsSection>
   );
 }
 
@@ -112,17 +111,17 @@ function Manage({ settings }: { settings: AiSettings }) {
         <SelectField
           label={t('settings.ai.provider')}
           value={provider}
-          onChange={(event) => {
-            setProvider(event.target.value as AiProvider);
+          onValueChange={(value) => {
+            setProvider(value as AiProvider);
             setApiKey('');
             setModel(null);
             save.reset();
           }}
         >
           {aiProviders.map((name) => (
-            <option key={name} value={name}>
+            <SelectItem key={name} value={name}>
               {t(`settings.ai.providers.${name}`)}
-            </option>
+            </SelectItem>
           ))}
         </SelectField>
         <TextField
@@ -197,19 +196,13 @@ function Manage({ settings }: { settings: AiSettings }) {
       </div>
 
       {settings.provider ? (
-        <label className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            className="mt-1 size-4 accent-brand"
-            checked={settings.categorizationEnabled}
-            disabled={update.isPending}
-            onChange={(event) => update.mutate({ categorizationEnabled: event.target.checked })}
-          />
-          <span className="flex flex-col gap-1">
-            <span>{t('settings.ai.categorization')}</span>
-            <span className="text-ink-muted">{t('settings.ai.categorizationBody')}</span>
-          </span>
-        </label>
+        <CheckboxField
+          label={t('settings.ai.categorization')}
+          hint={t('settings.ai.categorizationBody')}
+          checked={settings.categorizationEnabled}
+          disabled={update.isPending}
+          onCheckedChange={(checked) => update.mutate({ categorizationEnabled: checked })}
+        />
       ) : null}
       {settings.categorizationEnabled && settings.categorizationErrorCode ? (
         <Notice tone="warning">

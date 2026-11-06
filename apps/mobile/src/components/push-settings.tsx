@@ -6,7 +6,7 @@ import { Linking } from 'react-native';
 import { apiClient } from '../lib/api';
 import { errorMessage, useT } from '../lib/i18n';
 import { pushAvailable, registerThisDevice, unregisterThisDevice } from '../lib/push';
-import { Button, Card, CheckRow, Notice, Text } from './ui';
+import { Button, Notice, SettingRow, SettingsSection, Switch } from './ui';
 
 /** The person's choice about alerts on their phones, and this phone's permission state. */
 export function PushSettings() {
@@ -33,15 +33,16 @@ export function PushSettings() {
   if (!me.data) return null;
   const denied = permission.data?.status === Notifications.PermissionStatus.DENIED;
   return (
-    <Card>
-      <Text variant="heading">{t('settings.push.title')}</Text>
-      <Text color="inkMuted">{t('settings.push.body')}</Text>
+    <SettingsSection title={t('settings.push.title')} description={t('settings.push.body')}>
       {available ? (
-        <CheckRow
-          label={t('settings.push.toggle')}
-          value={me.data.user.notifyByPush}
-          onChange={(value) => save.mutate(value)}
-        />
+        <SettingRow label={t('settings.push.toggle')}>
+          <Switch
+            label={t('settings.push.toggle')}
+            value={me.data.user.notifyByPush}
+            disabled={save.isPending}
+            onChange={(value) => save.mutate(value)}
+          />
+        </SettingRow>
       ) : (
         <Notice tone="warning">{t('settings.push.unavailable')}</Notice>
       )}
@@ -58,6 +59,6 @@ export function PushSettings() {
         </Notice>
       ) : null}
       {save.isError ? <Notice tone="danger">{errorMessage(t, save.error)}</Notice> : null}
-    </Card>
+    </SettingsSection>
   );
 }

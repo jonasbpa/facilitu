@@ -9,6 +9,8 @@ import { addMonths } from '@facilitu/domain';
 import { formatMoney, formatMonth } from '@facilitu/i18n';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { ArrowDownLeft, ArrowUpRight, Scale } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { apiClient } from '../api';
@@ -17,56 +19,39 @@ import { cx, focusRing } from '../lib/cx';
 import { useHideValues } from '../lib/hide-values-context';
 import { BarList, type BarListItem, ChartFrame, ColumnChart, ColumnTable } from './charts';
 import { Amount } from './money';
+import { StatTile } from './stat-tile';
 import { Card, Loading } from './ui';
 
 /** At most this many categories by name; the rest fold into "Outros". */
 const TOP_CATEGORIES = 6;
 
-function Tile({
-  label,
-  cents,
-  previous,
-  previousMonth,
-  signed = false,
-}: {
-  label: string;
-  cents: number;
-  previous?: number;
-  previousMonth: string;
-  signed?: boolean;
-}) {
+function useDelta(previousMonth: string) {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const { hidden } = useHideValues();
-  const delta = previous === undefined ? null : cents - previous;
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-caption text-ink-muted uppercase">{label}</span>
-      <Amount cents={cents} signed={signed} />
-      {delta !== null && delta !== 0 ? (
-        <span className="text-caption text-ink-muted normal-case">
-          {t('dashboard.vsPrevious', {
-            amount: formatMoney(delta, { sign: 'always', hidden }),
-            month: formatMonth(previousMonth, 'long'),
-          })}
-        </span>
-      ) : null}
-    </div>
-  );
+  return (cents: number, previous: number) => {
+    const delta = cents - previous;
+    if (delta === 0) return undefined;
+    return t('dashboard.vsPrevious', {
+      amount: formatMoney(delta, { sign: 'always', hidden }),
+      month: formatMonth(previousMonth, 'long'),
+    });
+  };
 }
 
 /** Month dashboard (Phase 7): totals, 12-month trend, and spending by category, person, card. */
-export function MonthDashboard({ month }: { month: string }) {
+export function MonthDashboard({ month, aside }: { month: string; aside?: ReactNode }) {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const summary = useQuery(summaryQueryOptions(apiClient, month));
   const categories = useQuery(categoriesQueryOptions(apiClient));
   const workspace = useQuery(workspaceQueryOptions(apiClient));
   const accounts = useQuery(accountsQueryOptions(apiClient));
   const categoryName = useCategoryName();
+  const previousMonth = addMonths(month, -1);
+  const delta = useDelta(previousMonth);
 
   if (summary.isPending) return <Loading />;
   if (!summary.data) return null;
   const data: MonthSummary = summary.data;
-  const previousMonth = addMonths(month, -1);
 
   const series = [
     { key: 'in', label: t('dashboard.income'), markClass: 'bg-cat-1' },
@@ -126,37 +111,56 @@ export function MonthDashboard({ month }: { month: string }) {
 
   return (
     <>
-      <Card className="grid gap-4 sm:grid-cols-3">
-        <Tile
+      <dl className="grid gap-3 sm:grid-cols-3">
+        <StatTile
+          icon={ArrowDownLeft}
+          tone="positive"
           label={t('dashboard.income')}
-          cents={data.inCents}
-          previous={data.previous.inCents}
-          previousMonth={previousMonth}
+          value={<Amount cents={data.inCents} size="heading" />}
+          detail={delta(data.inCents, data.previous.inCents)}
         />
-        <Tile
+        <StatTile
+          icon={ArrowUpRight}
+          tone="neutral"
           label={t('dashboard.spending')}
-          cents={data.outCents}
-          previous={data.previous.outCents}
-          previousMonth={previousMonth}
+          value={<Amount cents={data.outCents} size="heading" />}
+          detail={delta(data.outCents, data.previous.outCents)}
         />
-        <Tile
+        <StatTile
+          icon={Scale}
+          tone="brand"
           label={t('dashboard.net')}
-          cents={data.inCents - data.outCents}
-          previousMonth={previousMonth}
-          signed
+          value={<Amount cents={data.inCents - data.outCents} signed size="heading" />}
         />
-      </Card>
-      <Card>
-        <ChartFrame
-          title={t('dashboard.trendTitle')}
-          table={<ColumnTable data={trend} series={series} firstColumn={t('charts.month')} />}
-        >
-          <ColumnChart data={trend} series={series} label={t('dashboard.trendTitle')} />
-        </ChartFrame>
-      </Card>
-      <div className="grid gap-6 lg:grid-cols-2">
+      </dl>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <Card>
+          <ChartFrame
+            title={t('dashboard.trendTitle')}
+            table={<ColumnTable data={trend} series={series} firstColumn={t('charts.month')} />}
+          >
+            <ColumnChart
+              data={trend}
+              series={series}
+              label={t('dashboard.trendTitle')}
+              height={264}
+            />
+          </ChartFrame>
+        </Card>
+        {aside}
+      </div>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <Card className="flex flex-col gap-3">
-          <h2 className="text-heading">{t('dashboard.byCategory')}</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-heading">{t('dashboard.byCategory')}</h2>
+            <Link
+              to="/report"
+              search={{ month }}
+              className={cx('rounded-sm text-link hover:underline', focusRing)}
+            >
+              {t('dashboard.seeReport')}
+            </Link>
+          </div>
           {categoryItems.length > 0 ? (
             <BarList items={categoryItems} total={data.outCents} />
           ) : (
@@ -178,13 +182,6 @@ export function MonthDashboard({ month }: { month: string }) {
           ) : null}
         </div>
       </div>
-      <Link
-        to="/report"
-        search={{ month }}
-        className={cx('self-start rounded-sm text-link underline underline-offset-4', focusRing)}
-      >
-        {t('dashboard.seeReport')}
-      </Link>
     </>
   );
 }

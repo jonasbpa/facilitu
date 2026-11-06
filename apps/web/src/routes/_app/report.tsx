@@ -1,15 +1,17 @@
 import { categoriesQueryOptions, reportQueryOptions } from '@facilitu/api-client';
 import { addMonths, thisMonth } from '@facilitu/domain';
-import { formatMoney, formatMonth } from '@facilitu/i18n';
+import { formatMoney } from '@facilitu/i18n';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { ArrowDownLeft, ArrowUpRight, Scale } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
 import { apiClient } from '../../api';
 import { Meter } from '../../components/charts';
+import { StatTile } from '../../components/stat-tile';
 import { Amount } from '../../components/money';
-import { Card, Loading, Notice, PageHeader } from '../../components/ui';
+import { Card, Loading, MonthPicker, Notice, PageHeader } from '../../components/ui';
 import { useCategoryName } from '../../lib/category-name';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
@@ -46,17 +48,11 @@ function ReportPage() {
     <PageHeader
       title={t('report.title')}
       actions={
-        <input
-          type="month"
-          aria-label={t('dashboard.month')}
+        <MonthPicker
+          size="md"
+          label={t('dashboard.month')}
           value={month}
-          onChange={(event) =>
-            void navigate({ search: { month: event.target.value || undefined } })
-          }
-          className={cx(
-            'h-10 rounded-sm border border-line-strong bg-surface-raised px-2',
-            focusRing,
-          )}
+          onValueChange={(value) => void navigate({ search: { month: value } })}
         />
       }
     />
@@ -96,29 +92,26 @@ function ReportPage() {
     <>
       {header}
       <p className="text-ink-muted">{t('report.body')}</p>
-      <Card className="flex flex-col gap-4">
-        <h2 className="text-heading">{formatMonth(month, 'long')}</h2>
-        <dl className="grid gap-4 sm:grid-cols-3">
-          <div className="flex flex-col gap-1">
-            <dt className="text-caption text-ink-muted uppercase">{t('dashboard.income')}</dt>
-            <dd>
-              <Amount cents={summary.inCents} />
-            </dd>
-          </div>
-          <div className="flex flex-col gap-1">
-            <dt className="text-caption text-ink-muted uppercase">{t('dashboard.spending')}</dt>
-            <dd>
-              <Amount cents={summary.outCents} />
-            </dd>
-          </div>
-          <div className="flex flex-col gap-1">
-            <dt className="text-caption text-ink-muted uppercase">{t('dashboard.net')}</dt>
-            <dd>
-              <Amount cents={summary.inCents - summary.outCents} signed />
-            </dd>
-          </div>
-        </dl>
-      </Card>
+      <dl className="grid gap-3 sm:grid-cols-3">
+        <StatTile
+          icon={ArrowDownLeft}
+          tone="positive"
+          label={t('dashboard.income')}
+          value={<Amount cents={summary.inCents} size="heading" />}
+        />
+        <StatTile
+          icon={ArrowUpRight}
+          tone="neutral"
+          label={t('dashboard.spending')}
+          value={<Amount cents={summary.outCents} size="heading" />}
+        />
+        <StatTile
+          icon={Scale}
+          tone="brand"
+          label={t('dashboard.net')}
+          value={<Amount cents={summary.inCents - summary.outCents} signed size="heading" />}
+        />
+      </dl>
 
       <Card className="flex flex-col gap-3">
         <h2 className="text-heading">{t('report.comparison')}</h2>

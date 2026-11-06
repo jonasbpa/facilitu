@@ -14,6 +14,7 @@ export function Amount({
   cents,
   signed = false,
   display = false,
+  size = 'amount',
   className,
 }: {
   cents: number;
@@ -21,6 +22,8 @@ export function Amount({
   signed?: boolean;
   /** The one headline number of a screen. */
   display?: boolean;
+  /** Type step for non-headline values: list amount (default), tile heading or caption. */
+  size?: 'amount' | 'heading' | 'caption';
   className?: string;
 }) {
   const { hidden } = useHideValues();
@@ -29,7 +32,9 @@ export function Amount({
     <span
       className={cx(
         'whitespace-nowrap tabular-nums',
-        display ? 'font-display text-display-balance' : 'text-amount',
+        display
+          ? 'font-display text-display-balance'
+          : { amount: 'text-amount', heading: 'text-heading', caption: 'text-caption' }[size],
         signed && cents > 0 && !hidden ? 'text-positive' : 'text-ink',
         className,
       )}

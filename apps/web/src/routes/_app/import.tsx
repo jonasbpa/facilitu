@@ -12,12 +12,14 @@ import {
   Button,
   Card,
   EmptyState,
+  FileDrop,
   Loading,
   Notice,
   PageHeader,
   SelectField,
+  SelectItem,
 } from '../../components/ui';
-import { cx, focusRing } from '../../lib/cx';
+import { buttonClass } from '../../lib/controls';
 import { errorMessage } from '../../lib/errors';
 
 export const Route = createFileRoute('/_app/import')({
@@ -63,13 +65,7 @@ function ImportPage() {
           title={t('importPage.noAccountTitle')}
           body={t('importPage.noAccountBody')}
           actions={
-            <Link
-              to="/accounts"
-              className={cx(
-                'inline-flex h-10 items-center rounded-md bg-brand px-4 font-medium text-on-brand',
-                focusRing,
-              )}
-            >
+            <Link to="/accounts" className={buttonClass('primary')}>
               {t('importPage.createAccount')}
             </Link>
           }
@@ -80,30 +76,21 @@ function ImportPage() {
             <SelectField
               label={t('importPage.account')}
               value={target}
-              onChange={(event) => setAccountId(event.target.value)}
+              onValueChange={(value) => setAccountId(value)}
             >
               {targets.map((account) => (
-                <option key={account.id} value={account.id}>
+                <SelectItem key={account.id} value={account.id}>
                   {account.name}
-                </option>
+                </SelectItem>
               ))}
             </SelectField>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="statement-file" className="text-body-strong">
-                {t('importPage.file')}
-              </label>
-              <input
-                id="statement-file"
-                type="file"
-                accept=".ofx,.csv,.txt,application/x-ofx,text/csv"
-                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                className={cx(
-                  'rounded-sm border border-line-strong bg-surface-raised p-2 file:mr-3 file:rounded-sm file:border-0 file:bg-surface-sunken file:px-3 file:py-1',
-                  focusRing,
-                )}
-              />
-              <p className="text-caption text-ink-muted normal-case">{t('importPage.fileHint')}</p>
-            </div>
+            <FileDrop
+              label={t('importPage.file')}
+              hint={t('importPage.fileHint')}
+              accept=".ofx,.csv,.txt,application/x-ofx,text/csv"
+              file={file}
+              onFileChange={setFile}
+            />
             {tooBig ? <Notice tone="danger">{t('errors:PAYLOAD_TOO_LARGE')}</Notice> : null}
             {upload.isError ? <Notice tone="danger">{errorMessage(t, upload.error)}</Notice> : null}
             {result ? (

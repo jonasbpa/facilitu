@@ -20,18 +20,21 @@ export function Amount({
   signed = false,
   display = false,
   muted = false,
+  size = 'amount',
 }: {
   cents: number;
   signed?: boolean;
   /** The one headline number of a screen. */
   display?: boolean;
   muted?: boolean;
+  /** Type step for non-headline values: list amount (default), tile heading or caption. */
+  size?: 'amount' | 'heading' | 'caption';
 }) {
   const { hidden } = useHideValues();
   const text = formatMoney(cents, { sign: signed ? 'always' : 'auto', hidden });
   return (
     <Text
-      variant={display ? 'displayBalance' : 'amount'}
+      variant={display ? 'displayBalance' : size}
       color={signed && cents > 0 && !hidden ? 'positive' : muted ? 'inkMuted' : 'ink'}
       tabular
       numberOfLines={1}

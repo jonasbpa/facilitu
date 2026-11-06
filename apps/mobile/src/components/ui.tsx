@@ -244,7 +244,7 @@ export function Card({
   );
 }
 
-type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dangerGhost';
 
 /** A button triggers one action and is labelled with a pt-BR verb (design system). */
 export function Button({
@@ -294,6 +294,12 @@ export function Button({
       pressed: colors.danger,
       ink: 'onDanger',
       line: colors.danger,
+    },
+    dangerGhost: {
+      fill: 'transparent',
+      pressed: colors.dangerSoft,
+      ink: 'danger',
+      line: 'transparent',
     },
   };
   const { fill, pressed, ink, line } = look[variant];
@@ -587,7 +593,7 @@ export function StatusPill({ tone = 'neutral', children }: { tone?: Tone; childr
         paddingVertical: 2,
       }}
     >
-      <Text variant="caption" color={look[tone].ink}>
+      <Text variant="caption" color={look[tone].ink} upper>
         {children}
       </Text>
     </View>
@@ -630,13 +636,17 @@ export function EmptyState({
   title,
   body,
   actions,
+  icon,
 }: {
   title: string;
   body?: string;
   actions?: ReactNode;
+  /** Shown on a brand plate above the title. */
+  icon?: ComponentType<{ size: number; color: string; strokeWidth: number }>;
 }) {
   return (
     <Card gap={space[3]}>
+      {icon ? <IconPlate icon={icon} tone="brand" /> : null}
       <Text variant="heading">{title}</Text>
       {body ? <Text color="inkMuted">{body}</Text> : null}
       {actions ? <Col gap={space[2]}>{actions}</Col> : null}
@@ -795,5 +805,351 @@ export function NavRow({
       {trailing}
       <ChevronRight size={18} color={colors.inkMuted} strokeWidth={1.75} />
     </Pressable>
+  );
+}
+
+type IconType = ComponentType<{ size: number; color: string; strokeWidth: number }>;
+
+/** An icon on a round tinted plate: stat tiles, empty states, goals. */
+export function IconPlate({
+  icon: Icon,
+  tone = 'neutral',
+  size = 40,
+}: {
+  icon: IconType;
+  tone?: Tone;
+  size?: number;
+}) {
+  const { colors } = useTheme();
+  const look: Record<Tone, { fill: string; ink: string }> = {
+    neutral: { fill: colors.surfaceSunken, ink: colors.ink },
+    positive: { fill: colors.positiveSoft, ink: colors.positive },
+    warning: { fill: colors.warningSoft, ink: colors.warning },
+    danger: { fill: colors.dangerSoft, ink: colors.danger },
+    brand: { fill: colors.brandSoft, ink: colors.brand },
+  };
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: radius.full,
+        backgroundColor: look[tone].fill,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Icon size={Math.round(size / 2)} color={look[tone].ink} strokeWidth={1.75} />
+    </View>
+  );
+}
+
+/** One headline figure with its icon plate, as on the web (label, value, optional detail). */
+export function StatTile({
+  icon,
+  tone,
+  label,
+  value,
+  detail,
+}: {
+  icon: IconType;
+  tone: Tone;
+  label: string;
+  value: ReactNode;
+  detail?: string | undefined;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: space[3],
+        padding: space[4],
+        borderRadius: radius.md,
+        borderWidth: 1,
+        borderColor: colors.line,
+        backgroundColor: colors.surfaceRaised,
+      }}
+    >
+      <IconPlate icon={icon} tone={tone} />
+      <Col gap={2} style={{ flex: 1 }}>
+        <Text variant="bodyStrong" color="inkMuted">
+          {label}
+        </Text>
+        {value}
+        {detail ? (
+          <Text variant="caption" color="inkMuted" numberOfLines={2}>
+            {detail}
+          </Text>
+        ) : null}
+      </Col>
+    </View>
+  );
+}
+
+/** A label and a value on one line inside a summary card, led by a small icon plate. */
+export function StatRow({
+  icon,
+  tone,
+  label,
+  value,
+}: {
+  icon: IconType;
+  tone: Tone;
+  label: string;
+  value: ReactNode;
+}) {
+  return (
+    <Row gap={space[3]}>
+      <IconPlate icon={icon} tone={tone} size={32} />
+      <Text variant="bodyStrong" color="inkMuted" style={{ flex: 1 }}>
+        {label}
+      </Text>
+      {value}
+    </Row>
+  );
+}
+
+/** Two to four mutually exclusive choices side by side (a radio group). */
+export function SegmentedControl<Value extends string>({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: Value;
+  onChange: (value: Value) => void;
+  options: readonly { value: Value; label: string }[];
+}) {
+  const { colors } = useTheme();
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
+      style={{
+        flexDirection: 'row',
+        padding: 3,
+        gap: 2,
+        borderRadius: radius.sm,
+        borderWidth: 1,
+        borderColor: colors.lineStrong,
+        backgroundColor: colors.surfaceSunken,
+      }}
+    >
+      {options.map((option) => {
+        const active = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: active }}
+            onPress={() => onChange(option.value)}
+            style={{
+              flex: 1,
+              minHeight: 34,
+              paddingHorizontal: space[2],
+              borderRadius: 4,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: active ? colors.surfaceRaised : 'transparent',
+            }}
+          >
+            <Text
+              variant={active ? 'bodyStrong' : 'body'}
+              color={active ? 'ink' : 'inkMuted'}
+              numberOfLines={1}
+            >
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** An on/off setting that applies at once. */
+export function Switch({
+  value,
+  onChange,
+  label,
+  disabled = false,
+}: {
+  value: boolean;
+  onChange: (value: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value, disabled }}
+      disabled={disabled}
+      hitSlop={8}
+      onPress={() => onChange(!value)}
+      style={{
+        width: 44,
+        height: 26,
+        borderRadius: radius.full,
+        borderWidth: 1,
+        borderColor: value ? colors.brand : colors.lineStrong,
+        backgroundColor: value ? colors.brand : colors.surfaceSunken,
+        justifyContent: 'center',
+        paddingHorizontal: 3,
+        opacity: disabled ? 0.5 : 1,
+      }}
+    >
+      <View
+        style={{
+          width: 18,
+          height: 18,
+          borderRadius: radius.full,
+          backgroundColor: value ? colors.onBrand : colors.inkMuted,
+          alignSelf: value ? 'flex-end' : 'flex-start',
+        }}
+      />
+    </Pressable>
+  );
+}
+
+/** A setting on one line: what it is on the left, its switch or control on the right. */
+export function SettingRow({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <Row gap={space[4]} style={{ minHeight: 44 }}>
+      <Col gap={2} style={{ flex: 1 }}>
+        <Text variant="bodyStrong">{label}</Text>
+        {hint ? (
+          <Text variant="caption" color="inkMuted">
+            {hint}
+          </Text>
+        ) : null}
+      </Col>
+      {children}
+    </Row>
+  );
+}
+
+/** One block of settings: title and why it matters on top, then its controls. */
+export function SettingsSection({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string | undefined;
+  children?: ReactNode;
+}) {
+  return (
+    <Card gap={space[4]}>
+      <Col gap={space[1]}>
+        <Text variant="heading">{title}</Text>
+        {description ? <Text color="inkMuted">{description}</Text> : null}
+      </Col>
+      {children}
+    </Card>
+  );
+}
+
+/** Initials on a round plate: people and households. */
+export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
+  const { colors } = useTheme();
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const text = (words[0]?.[0] ?? '') + (words.length > 1 ? (words.at(-1)?.[0] ?? '') : '');
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: radius.full,
+        backgroundColor: colors.brandSoft,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Text variant="caption" color="brand" upper>
+        {text || '?'}
+      </Text>
+    </View>
+  );
+}
+
+/** A caption heading above a group of rows ("DINHEIRO", "SEXTA, 6 DE NOVEMBRO"). */
+export function SectionLabel({
+  children,
+  trailing,
+}: {
+  children: ReactNode;
+  trailing?: ReactNode;
+}) {
+  return (
+    <Row justify="space-between" style={{ paddingHorizontal: space[1] }}>
+      <Text variant="caption" color="inkMuted" upper>
+        {children}
+      </Text>
+      {trailing}
+    </Row>
+  );
+}
+
+/** Tabs as chips that scroll sideways: settings sections, category kinds. */
+export function ChipTabs<Value extends string>({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: Value;
+  onChange: (value: Value) => void;
+  options: readonly { value: Value; label: string }[];
+}) {
+  const { colors } = useTheme();
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={{ gap: space[2] }}
+      accessibilityRole="tablist"
+      accessibilityLabel={label}
+    >
+      {options.map((option) => {
+        const active = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            onPress={() => onChange(option.value)}
+            style={{
+              minHeight: 36,
+              paddingHorizontal: space[3],
+              justifyContent: 'center',
+              borderRadius: radius.full,
+              borderWidth: 1,
+              borderColor: active ? colors.ink : colors.lineStrong,
+              backgroundColor: active ? colors.ink : colors.surfaceRaised,
+            }}
+          >
+            <Text variant="bodyStrong" color={active ? 'surface' : 'inkMuted'}>
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
   );
 }

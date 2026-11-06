@@ -3,12 +3,6 @@
     "name": "Facilitu",
     "tagline": "O planejamento financeiro da sua casa, em um só lugar."
   },
-  "apiStatus": {
-    "label": "Status da API",
-    "checking": "Verificando",
-    "online": "Online",
-    "unavailable": "Indisponível"
-  },
   "notFound": {
     "title": "Página não encontrada",
     "description": "O endereço pode estar errado ou a página pode ter sido removida.",
@@ -26,6 +20,19 @@
     "delete": "Excluir",
     "edit": "Editar",
     "loadMore": "Carregar mais"
+  },
+  "picker": {
+    "clear": "Limpar busca",
+    "previousMonth": "Mês anterior",
+    "nextMonth": "Próximo mês",
+    "previousYear": "Ano anterior",
+    "nextYear": "Próximo ano",
+    "chooseMonth": "Escolha um mês",
+    "chooseDate": "Escolha uma data",
+    "clearDate": "Limpar data",
+    "chooseFile": "Escolha um arquivo",
+    "dropHere": "ou arraste para cá",
+    "removeFile": "Remover arquivo"
   },
   "nav": {
     "menu": "Menu principal",
@@ -47,7 +54,17 @@
     "showValues": "Mostrar valores",
     "household": "Casa",
     "notifications": "Alertas",
-    "assistant": "Assistente"
+    "assistant": "Assistente",
+    "households": "Casas",
+    "account": "Sua conta",
+    "collapse": "Recolher menu",
+    "expand": "Expandir menu",
+    "groups": {
+      "money": "Dinheiro",
+      "planning": "Planejamento",
+      "insights": "Análises",
+      "setup": "Ajustes"
+    }
   },
   "roles": {
     "OWNER": "Dono",
@@ -130,7 +147,8 @@
     "uncategorized_other": "{{count}} lançamentos deste mês estão sem categoria.",
     "review": "Revisar",
     "recent": "Últimos lançamentos",
-    "seeAll": "Ver todos"
+    "seeAll": "Ver todos",
+    "seeAccounts": "Ver todas as contas"
   },
   "accounts": {
     "title": "Contas",
@@ -229,6 +247,15 @@
     "addTitle": "Adicionar lançamento",
     "needsManualAccount": "Lançamentos manuais vão para contas manuais. Crie uma em Contas.",
     "addSubmit": "Adicionar lançamento",
+    "ignored": "Ignorado nos totais",
+    "selectAll": "Selecionar todos os lançamentos carregados",
+    "exportMenu": "Exportar",
+    "columns": {
+      "description": "Descrição",
+      "category": "Categoria",
+      "account": "Conta",
+      "amount": "Valor"
+    },
     "filters": {
       "month": "Mês",
       "account": "Conta",
@@ -239,6 +266,8 @@
       "everyone": "Todas as pessoas",
       "direction": "Tipo",
       "bothDirections": "Entradas e saídas",
+      "allDirections": "Todos",
+      "clear": "Limpar filtros",
       "out": "Saídas",
       "in": "Entradas",
       "search": "Buscar por descrição ou observação",
@@ -248,11 +277,15 @@
     "totals": {
       "in": "Entradas",
       "out": "Saídas",
-      "count": "Lançamentos"
+      "net": "Resultado",
+      "count": "Lançamentos",
+      "entries_one": "{{count}} lançamento",
+      "entries_other": "{{count}} lançamentos"
     },
     "bulk": {
       "selected_one": "{{count}} selecionado",
       "selected_other": "{{count}} selecionados",
+      "label": "Ações em lote",
       "setCategory": "Mudar categoria",
       "ignore": "Ignorar nos totais",
       "clear": "Limpar seleção"
@@ -304,7 +337,18 @@
       "matchText": "A descrição contém",
       "category": "Categoria",
       "account": "Só nesta conta"
-    }
+    },
+    "tabsLabel": "Tipos de categoria e regras",
+    "tabCount": "{{label}} · {{count}}",
+    "showArchived_one": "Mostrar {{count}} arquivada",
+    "showArchived_other": "Mostrar {{count}} arquivadas",
+    "subcategories_zero": "Sem subcategorias",
+    "subcategories_one": "{{count}} subcategoria",
+    "subcategories_other": "{{count}} subcategorias",
+    "editNamed": "Editar {{name}}",
+    "addChild": "Adicionar subcategoria",
+    "contains": "Contém",
+    "noRulesBody": "Crie uma regra para categorizar sozinho os lançamentos de um estabelecimento."
   },
   "importPage": {
     "title": "Importar extrato",
@@ -323,14 +367,30 @@
   },
   "settings": {
     "title": "Configurações",
+    "sectionsLabel": "Seções das configurações",
+    "sections": {
+      "household": "Casa",
+      "members": "Pessoas",
+      "assistant": "Assistente de IA",
+      "notifications": "Notificações",
+      "security": "Segurança"
+    },
+    "householdName": "Nome da casa",
+    "householdNameBody": "Aparece no menu, nos convites e nos e-mails.",
+    "saved": "Salvo.",
+    "adminOnly": "Só administradores mudam o nome da casa.",
     "household": "Casa",
     "members": "Pessoas",
+    "membersBody": "Quem participa das finanças desta casa e o que cada pessoa pode fazer.",
     "you": "você",
     "roleOf": "Papel de {{name}}",
     "role": "Papel",
     "leave": "Sair da casa",
     "remove": "Remover",
     "invite": "Convidar pessoa",
+    "inviteBody": "A pessoa recebe um e-mail com o link para entrar na casa.",
+    "pendingInvites": "Convites pendentes",
+    "pending": "Pendente",
     "inviteSubmit": "Enviar convite",
     "inviteLink": "Convite criado. Se o e-mail não chegar, envie este link:",
     "copy": "Copiar link",
@@ -342,6 +402,7 @@
     "createHousehold": "Criar casa",
     "householdCreated": "Casa criada. Troque para ela no menu.",
     "password": "Senha",
+    "passwordBody": "Ao trocar a senha, os outros aparelhos são desconectados.",
     "changePassword": "Alterar senha",
     "passwordChanged": "Senha alterada. Os outros aparelhos foram desconectados.",
     "sessions": "Aparelhos conectados",
@@ -352,9 +413,6 @@
     "signOutDevice": "Desconectar",
     "emails": "E-mails",
     "emailsBody": "Os alertas sempre aparecem no Facilitu. Escolha o que também quer receber por e-mail.",
-    "notifyByEmail": "Alertas importantes por e-mail (orçamento estourado, cobrança duplicada, fatura para vencer)",
-    "monthlyReportEmail": "Resumo do mês por e-mail no dia 1º",
-    "preferencesSaved": "Preferências salvas.",
     "ai": {
       "title": "Assistente de IA",
       "body": "Cada casa usa a própria chave de API e paga direto ao provedor. Com o assistente ligado, as perguntas e os dados necessários para respondê-las (lançamentos, comerciantes, saldos e nomes das pessoas da casa) vão para o provedor escolhido. Números de conta e suas anotações não vão, e CPFs e e-mails nas descrições são mascarados.",
@@ -382,6 +440,12 @@
         "DEEPSEEK": "DeepSeek"
       }
     },
+    "notifyByEmail": "Alertas importantes por e-mail (orçamento estourado, cobrança duplicada, fatura para vencer)",
+    "monthlyReportEmail": "Resumo do mês por e-mail no dia 1º",
+    "notifyByEmailTitle": "Alertas importantes",
+    "notifyByEmailBody": "Orçamento estourado, cobrança duplicada e fatura para vencer.",
+    "monthlyReportEmailTitle": "Resumo do mês",
+    "monthlyReportEmailBody": "Um e-mail no dia 1º com o resultado do mês anterior.",
     "push": {
       "title": "Avisos no celular",
       "body": "Fatura perto do vencimento, orçamento em 80% e gastos fora do comum. O texto do aviso não traz valores nem nomes: os detalhes ficam dentro do app.",
@@ -509,7 +573,8 @@
       "account": "Conta que guarda o dinheiro (opcional)",
       "noAccount": "Nenhuma: informo o valor guardado",
       "saved": "Valor já guardado"
-    }
+    },
+    "editNamed": "Editar {{name}}"
   },
   "forecast": {
     "title": "Previsão",
@@ -674,7 +739,8 @@
       "list_recurring": "Lendo os lançamentos recorrentes",
       "get_net_worth": "Lendo o patrimônio",
       "get_irpf": "Lendo as despesas do imposto de renda"
-    }
+    },
+    "offBody": "Ligue com a chave de API da casa para fazer perguntas sobre gastos, faturas e metas."
   },
   "mobile": {
     "retry": "Tentar de novo",
