@@ -239,6 +239,15 @@
     "addTitle": "Adicionar lançamento",
     "needsManualAccount": "Lançamentos manuais vão para contas manuais. Crie uma em Contas.",
     "addSubmit": "Adicionar lançamento",
+    "ignored": "Ignorado nos totais",
+    "selectAll": "Selecionar todos os lançamentos carregados",
+    "exportMenu": "Exportar",
+    "columns": {
+      "description": "Descrição",
+      "category": "Categoria",
+      "account": "Conta",
+      "amount": "Valor"
+    },
     "filters": {
       "month": "Mês",
       "account": "Conta",
@@ -249,6 +258,8 @@
       "everyone": "Todas as pessoas",
       "direction": "Tipo",
       "bothDirections": "Entradas e saídas",
+      "allDirections": "Todos",
+      "clear": "Limpar filtros",
       "out": "Saídas",
       "in": "Entradas",
       "search": "Buscar por descrição ou observação",
@@ -258,11 +269,14 @@
     "totals": {
       "in": "Entradas",
       "out": "Saídas",
-      "count": "Lançamentos"
+      "net": "Resultado",
+      "count_one": "{{count}} lançamento",
+      "count_other": "{{count}} lançamentos"
     },
     "bulk": {
       "selected_one": "{{count}} selecionado",
       "selected_other": "{{count}} selecionados",
+      "label": "Ações em lote",
       "setCategory": "Mudar categoria",
       "ignore": "Ignorar nos totais",
       "clear": "Limpar seleção"
