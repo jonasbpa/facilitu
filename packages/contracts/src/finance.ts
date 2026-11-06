@@ -207,7 +207,21 @@ export const transactionQuerySchema = z.object({
   cursor: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
-export type TransactionQuery = z.input<typeof transactionQuerySchema>;
+/** What clients pass to list or export transactions; serialized into the query string. */
+export interface TransactionQuery {
+  from?: string | undefined;
+  to?: string | undefined;
+  accountId?: string | undefined;
+  categoryId?: string | undefined;
+  spentById?: string | undefined;
+  tag?: string | undefined;
+  q?: string | undefined;
+  direction?: 'in' | 'out' | undefined;
+  includeIgnored?: boolean | undefined;
+  includeTransfers?: boolean | undefined;
+  cursor?: string | undefined;
+  limit?: number | undefined;
+}
 
 export const transactionPageSchema = z.object({
   items: z.array(transactionSchema),

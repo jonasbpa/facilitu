@@ -108,6 +108,67 @@ describe('createApiClient', () => {
   });
 });
 
+describe('session refresh', () => {
+  const me = {
+    user: {
+      id: '01890a5d-ac96-774b-bcce-b302099a8057',
+      name: 'Ana',
+      email: 'a@x.com',
+      emailVerified: true,
+    },
+    workspace: null,
+    workspaces: [],
+  };
+  const unauthorized = () => jsonResponse(401, { statusCode: 401, code: 'UNAUTHORIZED' });
+
+  it('refreshes once on a 401 and retries, sharing the refresh between requests', async () => {
+    let refreshed = false;
+    const fetch = vi.fn<typeof globalThis.fetch>((input) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url.endsWith('/auth/refresh')) {
+        refreshed = true;
+        return Promise.resolve(jsonResponse(200, me));
+      }
+      return Promise.resolve(refreshed ? jsonResponse(200, me) : unauthorized());
+    });
+    const client = createApiClient({ fetch });
+    await Promise.all([client.getMe(), client.getMe()]);
+    const refreshCalls = fetch.mock.calls.filter(([input]) =>
+      (input instanceof Request ? input.url : input.toString()).endsWith('/auth/refresh'),
+    );
+    expect(refreshCalls).toHaveLength(1);
+  });
+
+  it('reports an expired session when the refresh fails', async () => {
+    const onSessionExpired = vi.fn();
+    const client = createApiClient({
+      fetch: () => Promise.resolve(unauthorized()),
+      onSessionExpired,
+    });
+    const error = await captureError(client.getMe());
+    expect(error.code).toBe('UNAUTHORIZED');
+    expect(onSessionExpired).toHaveBeenCalledOnce();
+  });
+
+  it('never refreshes on login: a 401 there is a wrong password', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(jsonResponse(401, { statusCode: 401, code: 'INVALID_CREDENTIALS' })),
+    );
+    const error = await captureError(
+      createApiClient({ fetch }).login({ email: 'a@x.com', password: 'x' }),
+    );
+    expect(error.code).toBe('INVALID_CREDENTIALS');
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it('builds export links and query strings from defined values only', () => {
+    const client = createApiClient();
+    expect(
+      client.exportTransactionsUrl({ from: '2026-11-01', q: undefined, includeIgnored: true }),
+    ).toBe('/api/transactions/export.csv?from=2026-11-01&includeIgnored=true');
+  });
+});
+
 describe('query factories', () => {
   it('uses stable keys and the client', async () => {
     const { client } = clientReturning(jsonResponse(200, { status: 'ok', timestamp }));

@@ -1,4 +1,5 @@
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import type { TransactionQuery } from '@facilitoo/contracts';
+import { infiniteQueryOptions, queryOptions, useQuery } from '@tanstack/react-query';
 
 import type { ApiClient } from './client.js';
 
@@ -6,6 +7,19 @@ import type { ApiClient } from './client.js';
 export const queryKeys = {
   health: () => ['health'] as const,
   readiness: () => ['health', 'ready'] as const,
+  me: () => ['me'] as const,
+  sessions: () => ['sessions'] as const,
+  workspace: () => ['workspace'] as const,
+  invitePreview: (token: string) => ['invite', token] as const,
+  /** Everything scoped to the active workspace; invalidate it when the workspace changes. */
+  finance: () => ['finance'] as const,
+  connections: () => ['finance', 'connections'] as const,
+  accounts: () => ['finance', 'accounts'] as const,
+  categories: () => ['finance', 'categories'] as const,
+  rules: () => ['finance', 'rules'] as const,
+  imports: () => ['finance', 'imports'] as const,
+  transactions: (query?: Omit<TransactionQuery, 'cursor'>) =>
+    query ? (['finance', 'transactions', query] as const) : (['finance', 'transactions'] as const),
 };
 
 /** How often the status indicator re-checks the API. */
@@ -31,4 +45,77 @@ export function readinessQueryOptions(client: ApiClient) {
 
 export function useHealthQuery(client: ApiClient) {
   return useQuery(healthQueryOptions(client));
+}
+
+export function meQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.me(),
+    queryFn: ({ signal }) => client.getMe(signal),
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
+export function workspaceQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.workspace(),
+    queryFn: ({ signal }) => client.getWorkspace(signal),
+  });
+}
+
+export function sessionsQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.sessions(),
+    queryFn: ({ signal }) => client.listSessions(signal),
+  });
+}
+
+export function connectionsQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.connections(),
+    queryFn: ({ signal }) => client.listConnections(signal),
+  });
+}
+
+export function accountsQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.accounts(),
+    queryFn: ({ signal }) => client.listAccounts(signal),
+  });
+}
+
+export function categoriesQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.categories(),
+    queryFn: ({ signal }) => client.listCategories(signal),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function rulesQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.rules(),
+    queryFn: ({ signal }) => client.listRules(signal),
+  });
+}
+
+export function importsQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.imports(),
+    queryFn: ({ signal }) => client.listImports(signal),
+  });
+}
+
+/** Statement pages, newest first, loaded with a cursor. */
+export function transactionsInfiniteOptions(
+  client: ApiClient,
+  query: Omit<TransactionQuery, 'cursor'>,
+) {
+  return infiniteQueryOptions({
+    queryKey: queryKeys.transactions(query),
+    queryFn: ({ signal, pageParam }) =>
+      client.listTransactions({ ...query, ...(pageParam ? { cursor: pageParam } : {}) }, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+  });
 }

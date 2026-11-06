@@ -1,15 +1,57 @@
 import {
+  type Account,
+  accountSchema,
   API_PREFIX,
   apiErrorSchema,
+  type AuthResponse,
+  authResponseSchema,
+  type BulkUpdateTransactionsRequest,
+  bulkUpdateResponseSchema,
+  type Category,
+  type CategoryKind,
+  type CategoryRule,
+  categoryRuleSchema,
+  categorySchema,
+  type Connection,
+  connectionSchema,
+  type CreateAccountRequest,
+  type CreateCategoryRuleRequest,
+  createCategoryRuleResponseSchema,
+  type CreateInviteResponse,
+  createInviteResponseSchema,
+  type CreateTransactionRequest,
   type ErrorCode,
   type ErrorParams,
   healthResponseSchema,
   type HealthResponse,
+  type ImportBatch,
+  importBatchSchema,
+  type ImportResult,
+  importResultSchema,
+  type InvitePreview,
+  invitePreviewSchema,
+  type MeResponse,
+  meResponseSchema,
   readinessResponseSchema,
   type ReadinessResponse,
+  type Role,
+  type SessionInfo,
+  sessionListSchema,
+  type SplitTransactionRequest,
+  type Transaction,
+  type TransactionPage,
+  transactionPageSchema,
+  type TransactionQuery,
+  transactionSchema,
+  type UpdateAccountRequest,
+  type UpdateTransactionRequest,
   type ValidationIssue,
+  type WorkspaceDetail,
+  workspaceDetailSchema,
+  type WorkspaceSummary,
+  workspaceSummarySchema,
 } from '@facilitoo/contracts';
-import type { z } from 'zod';
+import { z } from 'zod';
 
 /**
  * Error thrown for every failed call. It carries a code and params from the contracts; the UI
@@ -47,11 +89,13 @@ export interface ApiClientOptions {
   fetch?: typeof fetch;
   /** Extra headers on every request (later: authorization on mobile). */
   headers?: Record<string, string>;
+  /** Called when a refresh fails: the session is over and the app should show the login. */
+  onSessionExpired?: () => void;
 }
 
 export interface RequestOptions<Schema extends z.ZodType> {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-  /** JSON-serializable body. */
+  /** JSON-serializable body, or FormData for uploads. */
   body?: unknown;
   /** Schema that validates the response body. */
   schema: Schema;
@@ -70,35 +114,78 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
+/** Routes where a 401 is an answer (wrong password, expired link), not an expired session. */
+const NO_REFRESH = /^\/auth\/(login|signup|refresh|logout|password\/(forgot|reset)|verify-email$)/;
+
+const empty = z.unknown().transform(() => undefined);
+
+/** Query string from defined values only. */
+export function toQueryString(
+  params: Record<string, string | number | boolean | undefined>,
+): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') search.set(key, String(value));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : '';
+}
+
 export function createApiClient({
   baseUrl = API_PREFIX,
   fetch: fetchImpl = (...args) => globalThis.fetch(...args),
   headers = {},
+  onSessionExpired,
 }: ApiClientOptions = {}) {
   const root = baseUrl.replace(/\/+$/, '');
+  let refreshing: Promise<boolean> | null = null;
+
+  async function send(path: string, init: RequestInit): Promise<Response> {
+    try {
+      return await fetchImpl(`${root}${path.startsWith('/') ? path : `/${path}`}`, init);
+    } catch (cause) {
+      if (init.signal?.aborted) throw cause;
+      throw new ApiError('NETWORK_ERROR', 0, { cause });
+    }
+  }
+
+  /** One refresh at a time, shared by every request that hit a 401 meanwhile. */
+  function refreshSession(): Promise<boolean> {
+    refreshing ??= send('/auth/refresh', {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json', ...headers },
+      body: '{}',
+      credentials: 'same-origin',
+    })
+      .then((response) => response.ok)
+      .catch(() => false)
+      .finally(() => {
+        refreshing = null;
+      });
+    return refreshing;
+  }
 
   async function request<Schema extends z.ZodType>(
     path: string,
     { method = 'GET', body, schema, acceptStatus = [], signal }: RequestOptions<Schema>,
   ): Promise<z.infer<Schema>> {
+    const form = typeof FormData !== 'undefined' && body instanceof FormData;
     const init: RequestInit = {
       method,
       headers: {
         accept: 'application/json',
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(body === undefined || form ? {} : { 'content-type': 'application/json' }),
         ...headers,
       },
       credentials: 'same-origin',
     };
-    if (body !== undefined) init.body = JSON.stringify(body);
+    if (body !== undefined) init.body = form ? body : JSON.stringify(body);
     if (signal) init.signal = signal;
 
-    let response: Response;
-    try {
-      response = await fetchImpl(`${root}${path.startsWith('/') ? path : `/${path}`}`, init);
-    } catch (cause) {
-      if (signal?.aborted) throw cause;
-      throw new ApiError('NETWORK_ERROR', 0, { cause });
+    let response = await send(path, init);
+    if (response.status === 401 && !NO_REFRESH.test(path)) {
+      if (await refreshSession()) response = await send(path, init);
+      if (response.status === 401) onSessionExpired?.();
     }
 
     const payload = await readJson(response);
@@ -125,6 +212,14 @@ export function createApiClient({
     );
   }
 
+  const get = <Schema extends z.ZodType>(path: string, schema: Schema, signal?: AbortSignal) =>
+    request(path, { schema, ...(signal ? { signal } : {}) });
+  const post = <Schema extends z.ZodType>(path: string, body: unknown, schema: Schema) =>
+    request(path, { method: 'POST', body, schema });
+  const patch = <Schema extends z.ZodType>(path: string, body: unknown, schema: Schema) =>
+    request(path, { method: 'PATCH', body, schema });
+  const del = (path: string) => request(path, { method: 'DELETE', schema: empty });
+
   return {
     request,
     getHealth(signal?: AbortSignal): Promise<HealthResponse> {
@@ -136,6 +231,175 @@ export function createApiClient({
         acceptStatus: [503],
         ...(signal ? { signal } : {}),
       });
+    },
+
+    // --- Auth --------------------------------------------------------------------------------
+    signup(body: {
+      name: string;
+      email: string;
+      password: string;
+      workspaceName?: string;
+      inviteToken?: string;
+    }): Promise<AuthResponse> {
+      return post('/auth/signup', body, authResponseSchema);
+    },
+    login(body: { email: string; password: string }): Promise<AuthResponse> {
+      return post('/auth/login', body, authResponseSchema);
+    },
+    logout(): Promise<void> {
+      return request('/auth/logout', { method: 'POST', body: {}, schema: empty });
+    },
+    getMe(signal?: AbortSignal): Promise<MeResponse> {
+      return get('/auth/me', meResponseSchema, signal);
+    },
+    switchWorkspace(workspaceId: string): Promise<MeResponse> {
+      return post('/auth/workspace', { workspaceId }, meResponseSchema);
+    },
+    listSessions(signal?: AbortSignal): Promise<SessionInfo[]> {
+      return get('/auth/sessions', sessionListSchema, signal).then((body) => body.sessions);
+    },
+    revokeSession(id: string): Promise<void> {
+      return del(`/auth/sessions/${id}`);
+    },
+    verifyEmail(token: string): Promise<void> {
+      return post('/auth/verify-email', { token }, empty);
+    },
+    resendVerification(): Promise<void> {
+      return post('/auth/verify-email/resend', {}, empty);
+    },
+    forgotPassword(email: string): Promise<void> {
+      return post('/auth/password/forgot', { email }, empty);
+    },
+    resetPassword(token: string, password: string): Promise<void> {
+      return post('/auth/password/reset', { token, password }, empty);
+    },
+    changePassword(currentPassword: string, newPassword: string): Promise<void> {
+      return post('/auth/password/change', { currentPassword, newPassword }, empty);
+    },
+
+    // --- Workspace ---------------------------------------------------------------------------
+    getWorkspace(signal?: AbortSignal): Promise<WorkspaceDetail> {
+      return get('/workspace', workspaceDetailSchema, signal);
+    },
+    renameWorkspace(name: string): Promise<WorkspaceDetail> {
+      return patch('/workspace', { name }, workspaceDetailSchema);
+    },
+    createWorkspace(name: string): Promise<WorkspaceSummary> {
+      return post('/workspaces', { name }, workspaceSummarySchema);
+    },
+    updateMember(userId: string, role: Role): Promise<void> {
+      return patch(`/workspace/members/${userId}`, { role }, empty);
+    },
+    removeMember(userId: string): Promise<void> {
+      return del(`/workspace/members/${userId}`);
+    },
+    createInvite(email: string, role: Role): Promise<CreateInviteResponse> {
+      return post('/workspace/invites', { email, role }, createInviteResponseSchema);
+    },
+    revokeInvite(id: string): Promise<void> {
+      return del(`/workspace/invites/${id}`);
+    },
+    previewInvite(token: string, signal?: AbortSignal): Promise<InvitePreview> {
+      return get(`/invites/${encodeURIComponent(token)}`, invitePreviewSchema, signal);
+    },
+    acceptInvite(token: string): Promise<MeResponse> {
+      return post(`/invites/${encodeURIComponent(token)}/accept`, {}, meResponseSchema);
+    },
+
+    // --- Connections and accounts ------------------------------------------------------------
+    listConnections(signal?: AbortSignal): Promise<Connection[]> {
+      return get('/connections', z.array(connectionSchema), signal);
+    },
+    createConnection(itemId: string): Promise<Connection> {
+      return post('/connections', { itemId }, connectionSchema);
+    },
+    syncConnection(id: string): Promise<void> {
+      return post(`/connections/${id}/sync`, {}, empty);
+    },
+    deleteConnection(id: string): Promise<void> {
+      return del(`/connections/${id}`);
+    },
+    listAccounts(signal?: AbortSignal): Promise<Account[]> {
+      return get('/accounts', z.array(accountSchema), signal);
+    },
+    createAccount(body: CreateAccountRequest): Promise<Account> {
+      return post('/accounts', body, accountSchema);
+    },
+    updateAccount(id: string, body: UpdateAccountRequest): Promise<Account> {
+      return patch(`/accounts/${id}`, body, accountSchema);
+    },
+    deleteAccount(id: string): Promise<void> {
+      return del(`/accounts/${id}`);
+    },
+
+    // --- Categories and rules ----------------------------------------------------------------
+    listCategories(signal?: AbortSignal): Promise<Category[]> {
+      return get('/categories', z.array(categorySchema), signal);
+    },
+    createCategory(body: {
+      name: string;
+      kind: CategoryKind;
+      parentId?: string;
+    }): Promise<Category> {
+      return post('/categories', body, categorySchema);
+    },
+    updateCategory(
+      id: string,
+      body: { name?: string | null; archived?: boolean },
+    ): Promise<Category> {
+      return patch(`/categories/${id}`, body, categorySchema);
+    },
+    listRules(signal?: AbortSignal): Promise<CategoryRule[]> {
+      return get('/category-rules', z.array(categoryRuleSchema), signal);
+    },
+    createRule(
+      body: CreateCategoryRuleRequest,
+    ): Promise<{ rule: CategoryRule; updatedTransactions: number }> {
+      return post('/category-rules', body, createCategoryRuleResponseSchema);
+    },
+    deleteRule(id: string): Promise<void> {
+      return del(`/category-rules/${id}`);
+    },
+
+    // --- Transactions ------------------------------------------------------------------------
+    listTransactions(query: TransactionQuery, signal?: AbortSignal): Promise<TransactionPage> {
+      return get(`/transactions${toQueryString({ ...query })}`, transactionPageSchema, signal);
+    },
+    /** Same-origin URL of the CSV export for these filters (a plain link downloads it). */
+    exportTransactionsUrl(query: Omit<TransactionQuery, 'cursor' | 'limit'>): string {
+      return `${root}/transactions/export.csv${toQueryString({ ...query })}`;
+    },
+    createTransaction(body: CreateTransactionRequest): Promise<Transaction> {
+      return post('/transactions', body, transactionSchema);
+    },
+    updateTransaction(id: string, body: UpdateTransactionRequest): Promise<Transaction> {
+      return patch(`/transactions/${id}`, body, transactionSchema);
+    },
+    bulkUpdateTransactions(body: BulkUpdateTransactionsRequest): Promise<number> {
+      return post('/transactions/bulk', body, bulkUpdateResponseSchema).then((r) => r.updated);
+    },
+    splitTransaction(id: string, body: SplitTransactionRequest): Promise<Transaction[]> {
+      return post(`/transactions/${id}/split`, body, z.array(transactionSchema));
+    },
+    unsplitTransaction(id: string): Promise<Transaction> {
+      return request(`/transactions/${id}/split`, { method: 'DELETE', schema: transactionSchema });
+    },
+    unlinkTransfer(id: string): Promise<void> {
+      return del(`/transactions/${id}/transfer`);
+    },
+    deleteTransaction(id: string): Promise<void> {
+      return del(`/transactions/${id}`);
+    },
+
+    // --- Imports -----------------------------------------------------------------------------
+    listImports(signal?: AbortSignal): Promise<ImportBatch[]> {
+      return get('/imports', z.array(importBatchSchema), signal);
+    },
+    importStatement(accountId: string, file: Blob, fileName: string): Promise<ImportResult> {
+      const form = new FormData();
+      form.set('accountId', accountId);
+      form.set('file', file, fileName);
+      return request('/imports', { method: 'POST', body: form, schema: importResultSchema });
     },
   };
 }
