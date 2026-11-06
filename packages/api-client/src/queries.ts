@@ -18,6 +18,8 @@ export const queryKeys = {
   categories: () => ['finance', 'categories'] as const,
   rules: () => ['finance', 'rules'] as const,
   imports: () => ['finance', 'imports'] as const,
+  cards: () => ['finance', 'cards'] as const,
+  card: (accountId: string) => ['finance', 'cards', accountId] as const,
   transactions: (query?: Omit<TransactionQuery, 'cursor'>) =>
     query ? (['finance', 'transactions', query] as const) : (['finance', 'transactions'] as const),
 };
@@ -125,5 +127,19 @@ export function transactionsInfiniteOptions(
       client.listTransactions({ ...query, ...(pageParam ? { cursor: pageParam } : {}) }, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
+  });
+}
+
+export function cardsQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.cards(),
+    queryFn: ({ signal }) => client.getCards(signal),
+  });
+}
+
+export function cardQueryOptions(client: ApiClient, accountId: string) {
+  return queryOptions({
+    queryKey: queryKeys.card(accountId),
+    queryFn: ({ signal }) => client.getCard(accountId, signal),
   });
 }

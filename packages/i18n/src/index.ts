@@ -3,6 +3,7 @@ export {
   defaultTimeZone,
   formatDate,
   formatMoney,
+  formatMonth,
   formatPercent,
   MINUS_SIGN,
   type DateFormatOptions,

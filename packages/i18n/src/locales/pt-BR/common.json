@@ -32,6 +32,7 @@
     "overview": "Visão geral",
     "accounts": "Contas",
     "transactions": "Lançamentos",
+    "cards": "Cartões",
     "categories": "Categorias",
     "import": "Importar extrato",
     "settings": "Configurações",
@@ -233,7 +234,8 @@
       "out": "Saídas",
       "in": "Entradas",
       "search": "Buscar por descrição ou observação",
-      "searchSubmit": "Buscar"
+      "searchSubmit": "Buscar",
+      "period": "{{from}} a {{to}}"
     },
     "totals": {
       "in": "Entradas",
@@ -350,5 +352,58 @@
     "person": "Pessoa",
     "tags": "Tags",
     "notes": "Observações"
+  },
+  "cards": {
+    "title": "Cartões",
+    "emptyTitle": "Nenhum cartão de crédito",
+    "emptyBody": "Conecte um banco com cartão ou cadastre um cartão manual em Contas.",
+    "goToAccounts": "Ir para Contas",
+    "notConfigured": "Informe o dia de fechamento e o de vencimento deste cartão em Contas para ver as faturas.",
+    "openBill": "Fatura aberta",
+    "lastBill": "Última fatura",
+    "closesOn": "Fecha em {{date}}",
+    "dueOn": "Vence em {{date}}",
+    "bestDay": "Melhor dia de compra: dia {{day}}.",
+    "bestDayHint": "Comprando hoje, você paga em {{count}} dias.",
+    "committed": "Parcelas a vencer",
+    "limitUsed": "Limite usado",
+    "limitOf": "de {{limit}}",
+    "commitmentsTitle": "Comprometido nos próximos meses",
+    "commitmentsBody": "Parcelas de compras já feitas que ainda vão entrar nas faturas.",
+    "noCommitments": "Nenhuma parcela futura.",
+    "details": "Ver faturas",
+    "back": "Voltar para cartões",
+    "billsTitle": "Faturas",
+    "bill": "Fatura de {{month}}",
+    "period": "Compras de {{from}} a {{to}}",
+    "total": "Total",
+    "paid": "Pago",
+    "minimum": "Pagamento mínimo",
+    "installmentsInBill": "Parcelas nesta fatura",
+    "charges": "Encargos (IOF, juros, multa)",
+    "byCategory": "Por categoria",
+    "seeTransactions": "Ver lançamentos da fatura",
+    "projected": "Só as parcelas já conhecidas. Novas compras entram até o fechamento.",
+    "fromBank": "Total informado pelo banco",
+    "derived": "Calculada pelos lançamentos",
+    "installmentsTitle": "Parcelamentos em andamento",
+    "noInstallments": "Nenhum parcelamento em andamento.",
+    "installmentProgress": "{{paid}} de {{total}}",
+    "installmentEach": "{{amount}} por mês",
+    "remaining": "Falta {{amount}}",
+    "endsIn": "Última em {{month}}",
+    "status": {
+      "OPEN": "Aberta",
+      "CLOSED": "Fechada",
+      "PAID": "Paga",
+      "OVERDUE": "Atrasada",
+      "FUTURE": "Futura"
+    }
+  },
+  "charts": {
+    "showTable": "Ver como tabela",
+    "showChart": "Ver como gráfico",
+    "month": "Mês",
+    "other": "Outros"
   }
 }

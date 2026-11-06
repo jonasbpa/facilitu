@@ -35,6 +35,9 @@ export function useRealtime(workspaceId: string | null): Record<string, SyncProg
     socket.on('transactions:changed', () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.finance() });
     });
+    socket.on('bill:updated', () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.cards() });
+    });
     // The server drops sockets whose access token expired: refresh it through any API call.
     socket.on('disconnect', (reason) => {
       if (reason === 'io server disconnect') {

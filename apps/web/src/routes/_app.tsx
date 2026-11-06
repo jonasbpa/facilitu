@@ -3,6 +3,7 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import { createFileRoute, Link, Outlet, redirect, useNavigate } from '@tanstack/react-router';
 import {
   ArrowLeftRight,
+  CreditCard,
   Eye,
   EyeOff,
   FileUp,
@@ -42,6 +43,7 @@ const navItems = [
   { to: '/', key: 'overview', icon: LayoutDashboard },
   { to: '/accounts', key: 'accounts', icon: Landmark },
   { to: '/transactions', key: 'transactions', icon: ArrowLeftRight },
+  { to: '/cards', key: 'cards', icon: CreditCard },
   { to: '/categories', key: 'categories', icon: Tags },
   { to: '/import', key: 'import', icon: FileUp },
   { to: '/settings', key: 'settings', icon: Settings },

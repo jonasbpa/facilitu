@@ -7,6 +7,10 @@ import {
   authResponseSchema,
   type BulkUpdateTransactionsRequest,
   bulkUpdateResponseSchema,
+  type CardDetail,
+  cardDetailSchema,
+  type CardsOverview,
+  cardsOverviewSchema,
   type Category,
   type CategoryKind,
   type CategoryRule,
@@ -392,6 +396,14 @@ export function createApiClient({
     },
     deleteTransaction(id: string): Promise<void> {
       return del(`/transactions/${id}`);
+    },
+
+    // --- Credit cards ------------------------------------------------------------------------
+    getCards(signal?: AbortSignal): Promise<CardsOverview> {
+      return get('/cards', cardsOverviewSchema, signal);
+    },
+    getCard(accountId: string, signal?: AbortSignal): Promise<CardDetail> {
+      return get(`/cards/${accountId}`, cardDetailSchema, signal);
     },
 
     // --- Imports -----------------------------------------------------------------------------

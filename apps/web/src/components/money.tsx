@@ -2,6 +2,7 @@ import type { Category } from '@facilitu/contracts';
 import { formatMoney } from '@facilitu/i18n';
 
 import { useCategoryName } from '../lib/category-name';
+import { categoryMark } from '../lib/chart-colors';
 import { useHideValues } from '../lib/hide-values-context';
 import { cx } from '../lib/cx';
 
@@ -38,19 +39,6 @@ export function Amount({
   );
 }
 
-const categoryColors = ['bg-cat-1', 'bg-cat-2', 'bg-cat-3', 'bg-cat-4', 'bg-cat-5', 'bg-cat-6'];
-
-/** Stable color per top-level category, from the six category tokens. */
-function colorFor(category: Category, categories: readonly Category[]): string {
-  const topId = category.parentId ?? category.id;
-  const tops = categories.filter((candidate) => !candidate.parentId);
-  const index = Math.max(
-    0,
-    tops.findIndex((candidate) => candidate.id === topId),
-  );
-  return categoryColors[index % categoryColors.length] ?? 'bg-cat-1';
-}
-
 /** A transaction's category as a colored dot followed by its name. */
 export function CategoryChip({
   category,
@@ -66,7 +54,7 @@ export function CategoryChip({
         aria-hidden
         className={cx(
           'size-2 shrink-0 rounded-full',
-          category ? colorFor(category, categories) : 'border border-line-strong',
+          category ? categoryMark(category, categories) : 'border border-line-strong',
         )}
       />
       <span className="truncate">{name(category)}</span>

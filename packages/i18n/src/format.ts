@@ -120,3 +120,28 @@ export function formatPercent(
 ): string {
   return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits }).format(ratio);
 }
+
+/**
+ * Formats a `YYYY-MM` month: `long` is "novembro de 2026", `short` is "nov 2026" (chart axes and
+ * bill names).
+ */
+export function formatMonth(
+  month: string,
+  style: 'long' | 'short',
+  { locale = defaultLocale } = {},
+): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  if (!match) throw new RangeError(`invalid month: ${month}`);
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1));
+  if (style === 'long') {
+    return new Intl.DateTimeFormat(locale, {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(date);
+  }
+  const name = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' })
+    .format(date)
+    .replace(/\.$/, '');
+  return `${name} ${match[1] ?? ''}`;
+}

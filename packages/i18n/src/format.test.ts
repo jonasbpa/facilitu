@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatDate, formatMoney, formatPercent, MINUS_SIGN } from './format.js';
+import { formatDate, formatMoney, formatMonth, formatPercent, MINUS_SIGN } from './format.js';
 
 const NBSP = ' ';
 
@@ -56,5 +56,13 @@ describe('formatPercent', () => {
   it('formats ratios', () => {
     expect(formatPercent(0.82)).toBe('82%');
     expect(formatPercent(0.825, { maximumFractionDigits: 1 })).toBe('82,5%');
+  });
+});
+
+describe('formatMonth', () => {
+  it('formats months long and short', () => {
+    expect(formatMonth('2026-11', 'long')).toBe('novembro de 2026');
+    expect(formatMonth('2027-02', 'short')).toBe('fev 2027');
+    expect(() => formatMonth('2026-13-01', 'long')).toThrow(RangeError);
   });
 });

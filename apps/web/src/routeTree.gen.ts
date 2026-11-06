@@ -22,6 +22,8 @@ import { Route as AuthLoginRouteImport } from './routes/_auth/login'
 import { Route as AuthResetPasswordRouteImport } from './routes/_auth/reset-password'
 import { Route as AuthSignupRouteImport } from './routes/_auth/signup'
 import { Route as AuthVerifyEmailRouteImport } from './routes/_auth/verify-email'
+import { Route as AppCardsIndexRouteImport } from './routes/_app/cards.index'
+import { Route as AppCardsAccountIdRouteImport } from './routes/_app/cards.$accountId'
 import { Route as AuthInviteTokenRouteImport } from './routes/_auth/invite.$token'
 
 const AppRoute = AppRouteImport.update({
@@ -87,6 +89,16 @@ const AuthVerifyEmailRoute = AuthVerifyEmailRouteImport.update({
   path: '/verify-email',
   getParentRoute: () => AuthRoute,
 } as any)
+const AppCardsIndexRoute = AppCardsIndexRouteImport.update({
+  id: '/cards/',
+  path: '/cards/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCardsAccountIdRoute = AppCardsAccountIdRouteImport.update({
+  id: '/cards/$accountId',
+  path: '/cards/$accountId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AuthInviteTokenRoute = AuthInviteTokenRouteImport.update({
   id: '/invite/$token',
   path: '/invite/$token',
@@ -105,7 +117,9 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof AuthResetPasswordRoute
   '/signup': typeof AuthSignupRoute
   '/verify-email': typeof AuthVerifyEmailRoute
+  '/cards/$accountId': typeof AppCardsAccountIdRoute
   '/invite/$token': typeof AuthInviteTokenRoute
+  '/cards/': typeof AppCardsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
@@ -119,7 +133,9 @@ export interface FileRoutesByTo {
   '/reset-password': typeof AuthResetPasswordRoute
   '/signup': typeof AuthSignupRoute
   '/verify-email': typeof AuthVerifyEmailRoute
+  '/cards/$accountId': typeof AppCardsAccountIdRoute
   '/invite/$token': typeof AuthInviteTokenRoute
+  '/cards': typeof AppCardsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -136,7 +152,9 @@ export interface FileRoutesById {
   '/_auth/signup': typeof AuthSignupRoute
   '/_auth/verify-email': typeof AuthVerifyEmailRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/cards/$accountId': typeof AppCardsAccountIdRoute
   '/_auth/invite/$token': typeof AuthInviteTokenRoute
+  '/_app/cards/': typeof AppCardsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -152,7 +170,9 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/verify-email'
+    | '/cards/$accountId'
     | '/invite/$token'
+    | '/cards/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -166,7 +186,9 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signup'
     | '/verify-email'
+    | '/cards/$accountId'
     | '/invite/$token'
+    | '/cards'
   id:
     | '__root__'
     | '/_app'
@@ -182,7 +204,9 @@ export interface FileRouteTypes {
     | '/_auth/signup'
     | '/_auth/verify-email'
     | '/_app/'
+    | '/_app/cards/$accountId'
     | '/_auth/invite/$token'
+    | '/_app/cards/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -283,6 +307,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthVerifyEmailRouteImport
       parentRoute: typeof AuthRoute
     }
+    '/_app/cards/': {
+      id: '/_app/cards/'
+      path: '/cards'
+      fullPath: '/cards/'
+      preLoaderRoute: typeof AppCardsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/cards/$accountId': {
+      id: '/_app/cards/$accountId'
+      path: '/cards/$accountId'
+      fullPath: '/cards/$accountId'
+      preLoaderRoute: typeof AppCardsAccountIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_auth/invite/$token': {
       id: '/_auth/invite/$token'
       path: '/invite/$token'
@@ -300,6 +338,8 @@ interface AppRouteChildren {
   AppSettingsRoute: typeof AppSettingsRoute
   AppTransactionsRoute: typeof AppTransactionsRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppCardsAccountIdRoute: typeof AppCardsAccountIdRoute
+  AppCardsIndexRoute: typeof AppCardsIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -309,6 +349,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsRoute: AppSettingsRoute,
   AppTransactionsRoute: AppTransactionsRoute,
   AppIndexRoute: AppIndexRoute,
+  AppCardsAccountIdRoute: AppCardsAccountIdRoute,
+  AppCardsIndexRoute: AppCardsIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

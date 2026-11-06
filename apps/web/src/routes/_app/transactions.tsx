@@ -9,7 +9,7 @@ import type { Account, Category, Member, Transaction, TransactionQuery } from '@
 import { formatDate } from '@facilitu/i18n';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { ArrowLeftRight, Download, Lock, Plus, Search, Split } from 'lucide-react';
+import { ArrowLeftRight, Download, Lock, Plus, Search, Split, X } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -39,6 +39,9 @@ const searchSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}$/)
     .optional(),
+  /** A custom period (a card bill's cycle) replaces the month. */
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
   accountId: z.string().optional(),
   categoryId: z.string().optional(),
   spentById: z.string().optional(),
@@ -97,8 +100,9 @@ function TransactionsPage() {
   const queryClient = useQueryClient();
   const { accounts, categories, members } = useReferenceData();
   const month = search.month ?? thisMonth();
+  const period = search.from && search.to ? { from: search.from, to: search.to } : null;
   const query: Omit<TransactionQuery, 'cursor'> = {
-    ...monthRange(month),
+    ...(period ?? monthRange(month)),
     accountId: search.accountId,
     categoryId: search.categoryId,
     spentById: search.spentById,
@@ -175,16 +179,30 @@ function TransactionsPage() {
 
       <Card className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="month"
-            aria-label={t('transactions.filters.month')}
-            value={month}
-            onChange={(event) => setFilter({ month: event.target.value || undefined })}
-            className={cx(
-              'h-9 rounded-sm border border-line-strong bg-surface-raised px-2',
-              focusRing,
-            )}
-          />
+          {period ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<X aria-hidden className="size-4" />}
+              onClick={() => setFilter({ from: undefined, to: undefined })}
+            >
+              {t('transactions.filters.period', {
+                from: formatDate(period.from, 'list'),
+                to: formatDate(period.to, 'list'),
+              })}
+            </Button>
+          ) : (
+            <input
+              type="month"
+              aria-label={t('transactions.filters.month')}
+              value={month}
+              onChange={(event) => setFilter({ month: event.target.value || undefined })}
+              className={cx(
+                'h-9 rounded-sm border border-line-strong bg-surface-raised px-2',
+                focusRing,
+              )}
+            />
+          )}
           <CompactSelect
             label={t('transactions.filters.account')}
             value={search.accountId ?? ''}
