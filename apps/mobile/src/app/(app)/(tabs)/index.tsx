@@ -41,6 +41,7 @@ import {
   Text,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
+import { HouseholdHeader } from '@/components/photo';
 import { useCategoryName } from '@/lib/category';
 import { useHideValues } from '@/lib/hide-values-context';
 import { errorMessage, useT } from '@/lib/i18n';
@@ -48,6 +49,20 @@ import { useTheme } from '@/lib/theme';
 
 /** At most this many categories by name; the rest fold into "Outros". */
 const TOP_CATEGORIES = 6;
+
+/** The household's banner, once it has a banner or a photo. */
+function HouseholdBanner() {
+  const me = useQuery(meQueryOptions(apiClient));
+  const workspace = me.data?.workspace;
+  if (!workspace || (!workspace.coverId && !workspace.avatarId)) return null;
+  return (
+    <HouseholdHeader
+      name={workspace.name}
+      avatarId={workspace.avatarId}
+      coverId={workspace.coverId}
+    />
+  );
+}
 
 function VerifyBanner() {
   const t = useT();
@@ -248,6 +263,7 @@ export default function Overview() {
   if (active.length === 0) {
     return (
       <Screen>
+        <HouseholdBanner />
         <VerifyBanner />
         <EmptyState
           title={t('overview.emptyTitle')}
@@ -349,6 +365,7 @@ export default function Overview() {
 
   return (
     <Screen>
+      <HouseholdBanner />
       <VerifyBanner />
       {attention.map((connection) => (
         <Notice key={connection.id} tone={connectionAttention(connection) ?? 'warning'}>

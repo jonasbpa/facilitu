@@ -4,7 +4,13 @@ import {
   sessionsQueryOptions,
   workspaceQueryOptions,
 } from '@facilitu/api-client';
-import { hasRole, PASSWORD_MIN_LENGTH, type Role, roles } from '@facilitu/contracts';
+import {
+  hasRole,
+  PASSWORD_MIN_LENGTH,
+  type Role,
+  roles,
+  type WorkspacePhotoSlot,
+} from '@facilitu/contracts';
 import { formatDate } from '@facilitu/i18n';
 import { radius, space } from '@facilitu/tokens';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,9 +20,9 @@ import { useState } from 'react';
 import { Share, View } from 'react-native';
 
 import { AssistantSettings } from '@/components/assistant-settings';
+import { HouseholdHeader, PhotoActions, PhotoAvatar, type PickedPhoto } from '@/components/photo';
 import { PushSettings } from '@/components/push-settings';
 import {
-  Avatar,
   Button,
   ChipTabs,
   Col,
@@ -69,6 +75,7 @@ export default function SettingsPage() {
       ) : null}
       {section === 'household' ? (
         <>
+          <HouseholdPhotosSection />
           <HouseholdNameSection />
         </>
       ) : null}
@@ -102,23 +109,36 @@ function ProfileSection() {
       queryClient.setQueryData(queryKeys.me(), next);
     },
   });
+  const photo = useMutation({
+    mutationFn: (picked: PickedPhoto | null) =>
+      picked ? apiClient.uploadAvatar(picked.file, picked.name) : apiClient.removeAvatar(),
+    onSuccess: (next) => queryClient.setQueryData(queryKeys.me(), next),
+  });
   if (!me.data) return <Loading />;
   const { user } = me.data;
   const fieldError = fieldErrors(t, save.error).name;
   return (
     <SettingsSection title={t('settings.profile.title')} description={t('settings.profile.body')}>
-      <Row gap={space[3]}>
-        <Avatar name={name ?? user.name} />
+      <Row gap={space[4]}>
+        <PhotoAvatar name={name ?? user.name} imageId={user.avatarId} size={72} />
         <View style={{ flex: 1 }}>
-          <TextField
-            label={t('auth.fields.name')}
-            value={name ?? user.name}
-            onChangeText={setName}
-            autoComplete="name"
-            error={fieldError}
+          <PhotoActions
+            shape="avatar"
+            hasPhoto={user.avatarId !== null}
+            pending={photo.isPending}
+            onPick={(picked) => photo.mutate(picked)}
+            onRemove={() => photo.mutate(null)}
           />
         </View>
       </Row>
+      {photo.isError ? <Notice tone="danger">{errorMessage(t, photo.error)}</Notice> : null}
+      <TextField
+        label={t('auth.fields.name')}
+        value={name ?? user.name}
+        onChangeText={setName}
+        autoComplete="name"
+        error={fieldError}
+      />
       {save.isSuccess ? <Notice tone="positive">{t('settings.saved')}</Notice> : null}
       {save.isError && !fieldError ? (
         <Notice tone="danger">{errorMessage(t, save.error)}</Notice>
@@ -216,6 +236,66 @@ function useHousehold() {
     await queryClient.invalidateQueries({ queryKey: queryKeys.me() });
   };
   return { me: me.data, workspace, role, admin: hasRole(role, 'ADMIN'), refresh };
+}
+
+function HouseholdPhotosSection() {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const { workspace, admin, refresh } = useHousehold();
+  const photo = useMutation({
+    mutationFn: ({ slot, picked }: { slot: WorkspacePhotoSlot; picked: PickedPhoto | null }) =>
+      picked
+        ? apiClient.uploadWorkspacePhoto(slot, picked.file, picked.name)
+        : apiClient.removeWorkspacePhoto(slot),
+    onSuccess: async (next) => {
+      queryClient.setQueryData(queryKeys.workspace(), next);
+      await refresh();
+    },
+  });
+  if (workspace.isPending) return <Loading />;
+  const detail = workspace.data;
+  if (!detail) return null;
+  const pending = (slot: WorkspacePhotoSlot) => photo.isPending && photo.variables.slot === slot;
+  return (
+    <SettingsSection
+      title={t('settings.photos.title')}
+      description={admin ? t('settings.photos.body') : t('settings.photos.adminOnly')}
+    >
+      <HouseholdHeader name={detail.name} avatarId={detail.avatarId} coverId={detail.coverId} />
+      {admin ? (
+        <>
+          <Col gap={space[2]}>
+            <Text variant="bodyStrong">{t('settings.photos.cover')}</Text>
+            <Text variant="caption" color="inkMuted">
+              {t('settings.photos.coverHint')}
+            </Text>
+            <PhotoActions
+              shape="cover"
+              hasPhoto={detail.coverId !== null}
+              pending={pending('cover')}
+              onPick={(picked) => photo.mutate({ slot: 'cover', picked })}
+              onRemove={() => photo.mutate({ slot: 'cover', picked: null })}
+            />
+          </Col>
+          <Divider />
+          <Col gap={space[2]}>
+            <Text variant="bodyStrong">{t('settings.photos.avatar')}</Text>
+            <Text variant="caption" color="inkMuted">
+              {t('settings.photos.avatarHint')}
+            </Text>
+            <PhotoActions
+              shape="avatar"
+              hasPhoto={detail.avatarId !== null}
+              pending={pending('avatar')}
+              onPick={(picked) => photo.mutate({ slot: 'avatar', picked })}
+              onRemove={() => photo.mutate({ slot: 'avatar', picked: null })}
+            />
+          </Col>
+        </>
+      ) : null}
+      {photo.isError ? <Notice tone="danger">{errorMessage(t, photo.error)}</Notice> : null}
+    </SettingsSection>
+  );
 }
 
 function HouseholdNameSection() {
@@ -327,7 +407,7 @@ function MembersSection() {
               {index > 0 ? <Divider /> : null}
               <Col gap={space[2]} style={{ paddingTop: index > 0 ? space[3] : 0 }}>
                 <Row gap={space[3]}>
-                  <Avatar name={member.name} />
+                  <PhotoAvatar name={member.name} imageId={member.avatarId} />
                   <Col gap={2} style={{ flex: 1 }}>
                     <Row gap={space[2]}>
                       <Text variant="bodyStrong" numberOfLines={1} style={{ flexShrink: 1 }}>

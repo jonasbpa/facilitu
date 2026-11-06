@@ -1,13 +1,14 @@
 import { meQueryOptions, queryKeys } from '@facilitu/api-client';
-import { space } from '@facilitu/tokens';
+import { radius, space } from '@facilitu/tokens';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { FileUp, Landmark, LogOut, Plus, Settings, Tags } from 'lucide-react-native';
+import { Check, FileUp, Landmark, LogOut, Plus, Settings, Tags } from 'lucide-react-native';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
+
+import { Cover, PhotoAvatar } from '@/components/photo';
 
 import {
-  Avatar,
   Button,
   Card,
   Col,
@@ -17,13 +18,13 @@ import {
   Row,
   Screen,
   SectionLabel,
-  SelectField,
   Sheet,
   Text,
   TextField,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
 import { errorMessage, useT } from '@/lib/i18n';
+import { useTheme } from '@/lib/theme';
 
 type Item = { href: string; label: string; icon: typeof Landmark };
 
@@ -95,13 +96,18 @@ export default function More() {
     },
   });
   const [creatingHousehold, setCreatingHousehold] = useState(false);
+  const { colors } = useTheme();
   const workspaces = me.data?.workspaces ?? [];
   const user = me.data?.user;
   return (
     <Screen>
       <Card>
         <Row gap={space[3]}>
-          <Avatar name={user?.name || user?.email || ''} size={44} />
+          <PhotoAvatar
+            name={user?.name || user?.email || ''}
+            imageId={user?.avatarId ?? null}
+            size={44}
+          />
           <Col gap={2} style={{ flex: 1 }}>
             <Text variant="bodyStrong" numberOfLines={1}>
               {user?.name}
@@ -112,24 +118,39 @@ export default function More() {
           </Col>
         </Row>
         <Divider />
-        {workspaces.length > 1 ? (
-          <SelectField
-            label={t('nav.household')}
-            value={me.data?.workspace?.id ?? ''}
-            options={workspaces.map((workspace) => ({
-              value: workspace.id,
-              label: workspace.name,
-            }))}
-            onChange={(value) => switchWorkspace.mutate(value)}
-          />
-        ) : (
-          <Row gap={space[3]}>
-            <Avatar name={me.data?.workspace?.name ?? ''} size={28} />
-            <Text style={{ flex: 1 }} numberOfLines={1}>
-              {me.data?.workspace?.name}
-            </Text>
-          </Row>
-        )}
+        <SectionLabel>{t('nav.households')}</SectionLabel>
+        {workspaces.map((workspace) => {
+          const active = workspace.id === me.data?.workspace?.id;
+          return (
+            <Pressable
+              key={workspace.id}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              disabled={active || switchWorkspace.isPending}
+              onPress={() => switchWorkspace.mutate(workspace.id)}
+            >
+              <Row gap={space[3]}>
+                {/* The banner as a thumbnail, the household photo on top of it. */}
+                <Cover
+                  imageId={workspace.coverId}
+                  style={{
+                    width: 72,
+                    height: 44,
+                    borderRadius: radius.sm,
+                    justifyContent: 'flex-end',
+                    padding: 4,
+                  }}
+                >
+                  <PhotoAvatar name={workspace.name} imageId={workspace.avatarId} size={26} ring />
+                </Cover>
+                <Text style={{ flex: 1 }} numberOfLines={1}>
+                  {workspace.name}
+                </Text>
+                {active ? <Check size={18} color={colors.brand} /> : null}
+              </Row>
+            </Pressable>
+          );
+        })}
         <Row>
           <Button variant="ghost" size="sm" icon={Plus} onPress={() => setCreatingHousehold(true)}>
             {t('nav.createHousehold')}

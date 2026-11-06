@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { AuthFrame } from '@/components/auth-frame';
+import { HouseholdHeader } from '@/components/photo';
 import { Button, LinkText, Loading, Notice, Text } from '@/components/ui';
 import { apiClient, useSignedIn } from '@/lib/api';
 import { errorMessage, useT } from '@/lib/i18n';
@@ -42,6 +43,11 @@ export default function InvitePage() {
 
   return (
     <AuthFrame title={t('auth.invite.title')}>
+      <HouseholdHeader
+        name={invite.workspaceName}
+        avatarId={invite.workspaceAvatarId}
+        coverId={invite.workspaceCoverId}
+      />
       <Text>
         {t('auth.invite.body', {
           inviter: invite.invitedByName,
