@@ -8,7 +8,7 @@ import {
   goalsResponseSchema,
   netWorthSchema,
 } from '@facilitu/contracts';
-import { addMonths, monthOf, todayIn } from '@facilitu/domain';
+import { addMonths, billOfMonth, monthOf, openBill, todayIn } from '@facilitu/domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -153,6 +153,19 @@ describe.skipIf(!hasServices)('planning api (PostgreSQL + Redis)', () => {
     expect(forecast.events.length).toBeGreaterThanOrEqual(1);
     expect(forecast.endBalanceCents).toBe(100_000 - 50_000 * forecast.events.length);
     expect((await ana.get('/api/forecast?days=45')).status).toBe(400);
+  });
+
+  it('counts unpaid card bills but assumes old ones paid without payment data', async () => {
+    const days = { closingDay: 3, dueDay: 10 };
+    const card = await account(ana, { type: 'CREDIT_CARD', name: 'Nubank', ...days });
+    const open = openBill(todayIn(), days);
+    const old = billOfMonth(addMonths(open.month, -3), days);
+    await spend(card.id, -10_000, 'groceries', old.startDate);
+    await spend(card.id, -2_500, 'groceries', open.startDate);
+    const forecast = forecastSchema.parse((await ana.get('/api/forecast?days=60')).body);
+    expect(forecast.events.filter((event) => event.kind === 'bill')).toEqual([
+      expect.objectContaining({ date: open.dueDate, amountCents: -2_500, label: 'Nubank' }),
+    ]);
   });
 
   it('leaves other members’ private accounts out of net worth', async () => {

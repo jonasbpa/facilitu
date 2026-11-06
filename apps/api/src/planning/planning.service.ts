@@ -358,7 +358,11 @@ export class PlanningService {
     const names = new Map(cards.accounts.map((account) => [account.id, account.name]));
     const bills: ForecastBill[] = cards.states.flatMap((state) =>
       state.bills
-        .filter((bill) => bill.status !== 'PAID')
+        // Past due bills count only when the card's feed shows they are unpaid (OVERDUE);
+        // without payment data a past bill is assumed paid.
+        .filter(
+          (bill) => bill.status !== 'PAID' && (bill.dueDate >= today || bill.status === 'OVERDUE'),
+        )
         .map((bill) => ({
           accountId: state.accountId,
           dueDate: bill.dueDate,
