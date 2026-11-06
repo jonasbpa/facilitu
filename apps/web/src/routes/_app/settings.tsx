@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  UserRound,
   Users,
 } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
@@ -41,10 +42,18 @@ import {
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage, fieldErrors } from '../../lib/errors';
 
-const sections = ['household', 'members', 'assistant', 'notifications', 'security'] as const;
+const sections = [
+  'profile',
+  'household',
+  'members',
+  'assistant',
+  'notifications',
+  'security',
+] as const;
 type Section = (typeof sections)[number];
 
 const sectionIcons: Record<Section, LucideIcon> = {
+  profile: UserRound,
   household: House,
   members: Users,
   assistant: Sparkles,
@@ -59,7 +68,7 @@ export const Route = createFileRoute('/_app/settings')({
 
 function SettingsPage() {
   const { t } = useTranslation(['common', 'errors', 'categories']);
-  const section = Route.useSearch().section ?? 'household';
+  const section = Route.useSearch().section ?? 'profile';
   return (
     <>
       <PageHeader title={t('settings.title')} />
@@ -90,6 +99,12 @@ function SettingsPage() {
           </ul>
         </nav>
         <div className="flex min-w-0 flex-col gap-6">
+          {section === 'profile' ? (
+            <>
+              <ProfileSection />
+              <EmailSection />
+            </>
+          ) : null}
           {section === 'household' ? (
             <>
               <HouseholdNameSection />
@@ -107,6 +122,146 @@ function SettingsPage() {
         </div>
       </div>
     </>
+  );
+}
+
+function ProfileSection() {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const queryClient = useQueryClient();
+  const { data: me } = useSuspenseQuery(meQueryOptions(apiClient));
+  const [name, setName] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: () => apiClient.updateProfile({ name: name ?? '' }),
+    onSuccess: (next) => {
+      setName(null);
+      queryClient.setQueryData(queryKeys.me(), next);
+    },
+  });
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    save.mutate();
+  }
+  return (
+    <form onSubmit={submit}>
+      <SettingsSection
+        title={t('settings.profile.title')}
+        description={t('settings.profile.body')}
+        footer={
+          <>
+            {save.isSuccess ? (
+              <span className="text-caption text-positive normal-case">{t('settings.saved')}</span>
+            ) : null}
+            <Button
+              type="submit"
+              size="sm"
+              loading={save.isPending}
+              disabled={name === null || !name.trim() || name.trim() === me.user.name}
+            >
+              {t('common.save')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex max-w-md items-end gap-4">
+          <Avatar name={name ?? me.user.name} />
+          <div className="min-w-0 flex-1">
+            <TextField
+              label={t('auth.fields.name')}
+              autoComplete="name"
+              value={name ?? me.user.name}
+              error={fieldErrors(t, save.error).name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </div>
+        </div>
+        {save.isError && !fieldErrors(t, save.error).name ? (
+          <Notice tone="danger">{errorMessage(t, save.error)}</Notice>
+        ) : null}
+      </SettingsSection>
+    </form>
+  );
+}
+
+/** The account moves to the new address only once the link sent there is opened. */
+function EmailSection() {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const queryClient = useQueryClient();
+  const { data: me } = useSuspenseQuery(meQueryOptions(apiClient));
+  const [newEmail, setNewEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const request = useMutation({
+    mutationFn: () => apiClient.requestEmailChange({ newEmail, password }),
+    onSuccess: (next) => {
+      setNewEmail('');
+      setPassword('');
+      queryClient.setQueryData(queryKeys.me(), next);
+    },
+  });
+  const cancel = useMutation({
+    mutationFn: () => apiClient.cancelEmailChange(),
+    onSuccess: (next) => queryClient.setQueryData(queryKeys.me(), next),
+  });
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    request.mutate();
+  }
+  const errors = fieldErrors(t, request.error);
+  return (
+    <form onSubmit={submit} noValidate>
+      <SettingsSection
+        title={t('settings.email.title')}
+        description={t('settings.email.body')}
+        footer={
+          <Button
+            type="submit"
+            size="sm"
+            variant="secondary"
+            loading={request.isPending}
+            disabled={!newEmail.trim() || !password}
+          >
+            {t('settings.email.submit')}
+          </Button>
+        }
+      >
+        <div className="flex max-w-md flex-col gap-4">
+          <TextField label={t('settings.email.current')} value={me.user.email} disabled />
+          {me.user.pendingEmail ? (
+            <Notice tone="warning">
+              <span className="flex flex-col items-start gap-2">
+                {t('settings.email.pending', { email: me.user.pendingEmail })}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={cancel.isPending}
+                  onClick={() => cancel.mutate()}
+                >
+                  {t('settings.email.cancel')}
+                </Button>
+              </span>
+            </Notice>
+          ) : null}
+          <TextField
+            label={t('settings.email.newEmail')}
+            type="email"
+            autoComplete="email"
+            value={newEmail}
+            error={errors.newEmail}
+            onChange={(event) => setNewEmail(event.target.value)}
+          />
+          <TextField
+            label={t('settings.email.password')}
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </div>
+        {request.isError && !errors.newEmail ? (
+          <Notice tone="danger">{errorMessage(t, request.error)}</Notice>
+        ) : null}
+        {cancel.isError ? <Notice tone="danger">{errorMessage(t, cancel.error)}</Notice> : null}
+      </SettingsSection>
+    </form>
   );
 }
 

@@ -30,6 +30,7 @@ const config: ExpoConfig = {
           { scheme: 'https', host: 'facilitu.jonasbpa.dev', pathPrefix: '/invite/' },
           { scheme: 'https', host: 'facilitu.jonasbpa.dev', path: '/reset-password' },
           { scheme: 'https', host: 'facilitu.jonasbpa.dev', path: '/verify-email' },
+          { scheme: 'https', host: 'facilitu.jonasbpa.dev', path: '/confirm-email' },
         ],
       },
     ],

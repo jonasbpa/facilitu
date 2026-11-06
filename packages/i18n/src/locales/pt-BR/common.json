@@ -134,6 +134,11 @@
         "EXPIRED": "Este convite expirou. Peça um novo.",
         "REVOKED": "Este convite foi cancelado."
       }
+    },
+    "confirmEmail": {
+      "title": "Troca de e-mail",
+      "done": "E-mail alterado. Use o novo endereço para entrar daqui em diante.",
+      "continue": "Continuar"
     }
   },
   "overview": {
@@ -376,7 +381,8 @@
       "members": "Pessoas",
       "assistant": "Assistente de IA",
       "notifications": "Notificações",
-      "security": "Segurança"
+      "security": "Segurança",
+      "profile": "Perfil"
     },
     "householdName": "Nome da casa",
     "householdNameBody": "Aparece no menu, nos convites e nos e-mails.",
@@ -463,6 +469,20 @@
       "denied": "As notificações estão desligadas para o Facilitu. Ligue nas configurações do celular.",
       "openSettings": "Abrir configurações",
       "unavailable": "Avisos só funcionam em um celular de verdade, com o app instalado."
+    },
+    "profile": {
+      "title": "Seu perfil",
+      "body": "Seu nome aparece para as pessoas das suas casas."
+    },
+    "email": {
+      "title": "E-mail",
+      "body": "Usado para entrar e para receber os avisos do Facilitu. O endereço só muda depois que você abrir o link que enviamos para ele.",
+      "current": "E-mail atual",
+      "newEmail": "Novo e-mail",
+      "password": "Sua senha",
+      "submit": "Enviar link de confirmação",
+      "pending": "Enviamos um link para {{email}}. O e-mail da conta muda quando você abrir esse link.",
+      "cancel": "Cancelar troca"
     }
   },
   "export": {

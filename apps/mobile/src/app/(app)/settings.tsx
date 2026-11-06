@@ -39,12 +39,19 @@ import { apiClient } from '@/lib/api';
 import { errorMessage, fieldErrors, useT } from '@/lib/i18n';
 import { useTheme } from '@/lib/theme';
 
-const sections = ['household', 'members', 'notifications', 'assistant', 'security'] as const;
+const sections = [
+  'profile',
+  'household',
+  'members',
+  'notifications',
+  'assistant',
+  'security',
+] as const;
 type Section = (typeof sections)[number];
 
 export default function SettingsPage() {
   const t = useT();
-  const [section, setSection] = useState<Section>('household');
+  const [section, setSection] = useState<Section>('profile');
   return (
     <Screen>
       <Stack.Screen options={{ title: t('settings.title') }} />
@@ -54,6 +61,12 @@ export default function SettingsPage() {
         onChange={setSection}
         options={sections.map((key) => ({ value: key, label: t(`settings.sections.${key}`) }))}
       />
+      {section === 'profile' ? (
+        <>
+          <ProfileSection />
+          <EmailSection />
+        </>
+      ) : null}
       {section === 'household' ? (
         <>
           <HouseholdNameSection />
@@ -74,6 +87,122 @@ export default function SettingsPage() {
         </>
       ) : null}
     </Screen>
+  );
+}
+
+function ProfileSection() {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const me = useQuery(meQueryOptions(apiClient));
+  const [name, setName] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: () => apiClient.updateProfile({ name: name ?? '' }),
+    onSuccess: (next) => {
+      setName(null);
+      queryClient.setQueryData(queryKeys.me(), next);
+    },
+  });
+  if (!me.data) return <Loading />;
+  const { user } = me.data;
+  const fieldError = fieldErrors(t, save.error).name;
+  return (
+    <SettingsSection title={t('settings.profile.title')} description={t('settings.profile.body')}>
+      <Row gap={space[3]}>
+        <Avatar name={name ?? user.name} />
+        <View style={{ flex: 1 }}>
+          <TextField
+            label={t('auth.fields.name')}
+            value={name ?? user.name}
+            onChangeText={setName}
+            autoComplete="name"
+            error={fieldError}
+          />
+        </View>
+      </Row>
+      {save.isSuccess ? <Notice tone="positive">{t('settings.saved')}</Notice> : null}
+      {save.isError && !fieldError ? (
+        <Notice tone="danger">{errorMessage(t, save.error)}</Notice>
+      ) : null}
+      <Button
+        loading={save.isPending}
+        disabled={name === null || !name.trim() || name.trim() === user.name}
+        onPress={() => save.mutate()}
+      >
+        {t('common.save')}
+      </Button>
+    </SettingsSection>
+  );
+}
+
+/** The account moves to the new address only once the link sent there is opened. */
+function EmailSection() {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const me = useQuery(meQueryOptions(apiClient));
+  const [newEmail, setNewEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const request = useMutation({
+    mutationFn: () => apiClient.requestEmailChange({ newEmail, password }),
+    onSuccess: (next) => {
+      setNewEmail('');
+      setPassword('');
+      queryClient.setQueryData(queryKeys.me(), next);
+    },
+  });
+  const cancel = useMutation({
+    mutationFn: () => apiClient.cancelEmailChange(),
+    onSuccess: (next) => queryClient.setQueryData(queryKeys.me(), next),
+  });
+  if (!me.data) return null;
+  const { user } = me.data;
+  const fieldError = fieldErrors(t, request.error).newEmail;
+  return (
+    <SettingsSection title={t('settings.email.title')} description={t('settings.email.body')}>
+      <TextField label={t('settings.email.current')} value={user.email} editable={false} />
+      {user.pendingEmail ? (
+        <Col gap={space[2]}>
+          <Notice tone="warning">
+            {t('settings.email.pending', { email: user.pendingEmail })}
+          </Notice>
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={cancel.isPending}
+            onPress={() => cancel.mutate()}
+          >
+            {t('settings.email.cancel')}
+          </Button>
+        </Col>
+      ) : null}
+      <TextField
+        label={t('settings.email.newEmail')}
+        value={newEmail}
+        onChangeText={setNewEmail}
+        autoCapitalize="none"
+        keyboardType="email-address"
+        autoComplete="email"
+        error={fieldError}
+      />
+      <TextField
+        label={t('settings.email.password')}
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
+        autoComplete="current-password"
+      />
+      {request.isError && !fieldError ? (
+        <Notice tone="danger">{errorMessage(t, request.error)}</Notice>
+      ) : null}
+      {cancel.isError ? <Notice tone="danger">{errorMessage(t, cancel.error)}</Notice> : null}
+      <Button
+        variant="secondary"
+        loading={request.isPending}
+        disabled={!newEmail.trim() || !password}
+        onPress={() => request.mutate()}
+      >
+        {t('settings.email.submit')}
+      </Button>
+    </SettingsSection>
   );
 }
 
