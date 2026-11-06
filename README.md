@@ -33,10 +33,11 @@ Phase 1 (foundation) is done: monorepo and tooling, shared packages, API, worker
 
 ```
 apps/
-  api/          NestJS: REST, socket.io gateway, Prisma
+  api/          NestJS: REST, socket.io gateway
   worker/       NestJS standalone: BullMQ consumers
   web/          React web app
 packages/
+  db/           Prisma schema, migrations, tenant-scoped client (api and worker)
   contracts/    zod schemas: REST payloads, error codes, socket events
   domain/       pure TypeScript finance logic (money in integer cents)
   api-client/   typed fetch client and TanStack Query factories
@@ -46,7 +47,7 @@ packages/
 deploy/         Dockerfile, production compose, deploy script, host nginx site, runbook
 ```
 
-Shared packages are platform-neutral (no DOM or Node APIs) so the Expo app can use them later.
+Shared packages are platform-neutral (no DOM or Node APIs) so the Expo app can use them later; `db` is the server-only exception.
 
 ## Prerequisites
 
@@ -60,6 +61,7 @@ Shared packages are platform-neutral (no DOM or Node APIs) so the Expo app can u
 corepack pnpm install
 cp apps/api/.env.example apps/api/.env
 cp apps/worker/.env.example apps/worker/.env
+cp packages/db/.env.example packages/db/.env
 docker compose up -d          # PostgreSQL 18 and Redis 7 on 127.0.0.1
 pnpm db:migrate               # prisma migrate dev
 pnpm dev                      # api :3000, worker, web :5173
@@ -82,7 +84,7 @@ Run from the repository root; Turborepo runs each task in dependency order and c
 | `pnpm test` | Vitest everywhere |
 | `pnpm generate` | Prisma client and design token outputs (also run automatically before other tasks) |
 | `pnpm format` / `pnpm format:check` | Prettier |
-| `pnpm db:migrate` / `db:deploy` / `db:studio` | Prisma migrate dev, migrate deploy, Studio for the API database |
+| `pnpm db:migrate` / `db:deploy` / `db:studio` | Prisma migrate dev, migrate deploy, Studio (`packages/db`) |
 | `pnpm check:workspace` | Only the workspace guard (see below) |
 
 ## Why only pnpm

@@ -53,6 +53,7 @@ apps/
   web/        React + Vite + TanStack Router/Query + Tailwind (+ shadcn/ui from Phase 2)
   mobile/     Expo (React Native) + Expo Router (Phase 8)
 packages/
+  db/         Prisma schema + migrations, tenant-scoped client (server only: api and worker)
   contracts/  zod schemas → DTOs, REST and socket event types (shared by everything)
   domain/     pure TS: money, bill cycles, installment grouping, transfer matching,
               categorization rules, forecast — heavily unit tested

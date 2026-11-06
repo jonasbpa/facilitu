@@ -5,22 +5,28 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
-import { PrismaPg } from '@prisma/adapter-pg';
+import {
+  createDbAdapter,
+  PrismaClient,
+  type TenantScope,
+  type TenantTransactionOptions,
+  type Tx,
+  withTenant,
+} from '@facilitoo/db';
 
 import { APP_CONFIG } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
-import { PrismaClient } from '../generated/prisma/client.js';
 
 /**
- * Prisma client over the node-postgres driver adapter. Phase 2 adds the tenant-scoping client
- * extension here (ADR 0004).
+ * Prisma client over the node-postgres driver adapter. Finance data is only read and written
+ * through `tenant()`, which applies row-level security (ADR 0004).
  */
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PrismaService.name);
 
   constructor(@Inject(APP_CONFIG) config: Env) {
-    super({ adapter: new PrismaPg({ connectionString: config.DATABASE_URL }) });
+    super({ adapter: createDbAdapter(config.DATABASE_URL) });
   }
 
   async onModuleInit(): Promise<void> {
@@ -36,6 +42,15 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   async onModuleDestroy(): Promise<void> {
     await this.$disconnect();
+  }
+
+  /** Runs `run` scoped to one workspace and viewer; see `withTenant` in @facilitoo/db. */
+  tenant<T>(
+    scope: TenantScope,
+    run: (tx: Tx) => Promise<T>,
+    options?: TenantTransactionOptions,
+  ): Promise<T> {
+    return withTenant(this, scope, run, options);
   }
 
   /** Round trip used by readiness. */
