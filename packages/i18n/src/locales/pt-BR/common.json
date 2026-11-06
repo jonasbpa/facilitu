@@ -381,6 +381,14 @@
         "ANTHROPIC": "Claude (Anthropic)",
         "DEEPSEEK": "DeepSeek"
       }
+    },
+    "push": {
+      "title": "Avisos no celular",
+      "body": "Fatura perto do vencimento, orçamento em 80% e gastos fora do comum. O texto do aviso não traz valores nem nomes: os detalhes ficam dentro do app.",
+      "toggle": "Receber avisos neste celular",
+      "denied": "As notificações estão desligadas para o Facilitu. Ligue nas configurações do celular.",
+      "openSettings": "Abrir configurações",
+      "unavailable": "Avisos só funcionam em um celular de verdade, com o app instalado."
     }
   },
   "export": {
@@ -568,6 +576,18 @@
       "LATE_FEE": "Multa por atraso",
       "ANNUAL_FEE": "Anuidade",
       "BANK_FEE": "Tarifa bancária"
+    },
+    "push": {
+      "title": "Facilitu",
+      "many_one": "Você tem {{count}} novo alerta.",
+      "many_other": "Você tem {{count}} novos alertas.",
+      "BUDGET_WARNING": "Um orçamento chegou perto do limite.",
+      "BUDGET_EXCEEDED": "Um orçamento passou do limite.",
+      "DUPLICATE_CHARGE": "Encontramos uma cobrança que parece duplicada.",
+      "PRICE_INCREASE": "Uma assinatura ficou mais cara.",
+      "FEE_CHARGED": "Apareceu uma cobrança de juros ou multa.",
+      "BILL_DUE": "Uma fatura vence nos próximos dias.",
+      "CONSENT_EXPIRING": "A autorização de um banco está para expirar."
     }
   },
   "dashboard": {
@@ -655,5 +675,17 @@
       "get_net_worth": "Lendo o patrimônio",
       "get_irpf": "Lendo as despesas do imposto de renda"
     }
+  },
+  "mobile": {
+    "retry": "Tentar de novo",
+    "previousMonth": "Mês anterior",
+    "nextMonth": "Próximo mês",
+    "plan": "Planejar",
+    "more": "Mais",
+    "share": "Compartilhar link",
+    "filters": "Filtros",
+    "selectHint": "Toque e segure para selecionar",
+    "chooseFile": "Escolher arquivo",
+    "alertsChannel": "Alertas"
   }
 }
