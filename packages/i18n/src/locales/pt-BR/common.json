@@ -41,7 +41,13 @@
     "showValues": "Mostrar valores",
     "household": "Casa",
     "notifications": "Alertas",
-    "assistant": "Assistente"
+    "assistant": "Assistente",
+    "groups": {
+      "money": "Dinheiro",
+      "planning": "Planejamento",
+      "insights": "Análises",
+      "setup": "Ajustes"
+    }
   },
   "roles": {
     "OWNER": "Dono",

@@ -25,12 +25,13 @@ import {
   Settings,
   Tags,
   Target,
+  type LucideIcon,
 } from 'lucide-react';
-import { useEffect } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { apiClient, onSessionExpired } from '../api';
-import { Button, CompactSelect, Notice } from '../components/ui';
+import { CompactSelect, IconButton, Notice } from '../components/ui';
 import { cx, focusRing } from '../lib/cx';
 import { HideValuesProvider } from '../lib/hide-values';
 import { useHideValues } from '../lib/hide-values-context';
@@ -52,22 +53,119 @@ export const Route = createFileRoute('/_app')({
   component: AppLayout,
 });
 
-const navItems = [
-  { to: '/', key: 'overview', icon: LayoutDashboard },
-  { to: '/accounts', key: 'accounts', icon: Landmark },
-  { to: '/transactions', key: 'transactions', icon: ArrowLeftRight },
-  { to: '/cards', key: 'cards', icon: CreditCard },
-  { to: '/budgets', key: 'budgets', icon: Gauge },
-  { to: '/goals', key: 'goals', icon: Target },
-  { to: '/forecast', key: 'forecast', icon: ChartLine },
-  { to: '/net-worth', key: 'netWorth', icon: Scale },
-  { to: '/report', key: 'report', icon: FileText },
-  { to: '/irpf', key: 'irpf', icon: Receipt },
-  { to: '/assistant', key: 'assistant', icon: MessageCircle },
-  { to: '/categories', key: 'categories', icon: Tags },
-  { to: '/import', key: 'import', icon: FileUp },
-  { to: '/settings', key: 'settings', icon: Settings },
-] as const;
+type NavTo =
+  | '/'
+  | '/accounts'
+  | '/transactions'
+  | '/cards'
+  | '/budgets'
+  | '/goals'
+  | '/forecast'
+  | '/net-worth'
+  | '/report'
+  | '/irpf'
+  | '/assistant'
+  | '/categories'
+  | '/import'
+  | '/settings'
+  | '/notifications';
+
+type NavKey =
+  | 'overview'
+  | 'accounts'
+  | 'transactions'
+  | 'cards'
+  | 'budgets'
+  | 'goals'
+  | 'forecast'
+  | 'netWorth'
+  | 'report'
+  | 'irpf'
+  | 'assistant'
+  | 'categories'
+  | 'import'
+  | 'settings';
+
+interface NavGroup {
+  key: 'money' | 'planning' | 'insights' | 'setup';
+  items: { to: NavTo; key: NavKey; icon: LucideIcon }[];
+}
+
+const navGroups: NavGroup[] = [
+  {
+    key: 'money',
+    items: [
+      { to: '/', key: 'overview', icon: LayoutDashboard },
+      { to: '/accounts', key: 'accounts', icon: Landmark },
+      { to: '/transactions', key: 'transactions', icon: ArrowLeftRight },
+      { to: '/cards', key: 'cards', icon: CreditCard },
+    ],
+  },
+  {
+    key: 'planning',
+    items: [
+      { to: '/budgets', key: 'budgets', icon: Gauge },
+      { to: '/goals', key: 'goals', icon: Target },
+      { to: '/forecast', key: 'forecast', icon: ChartLine },
+      { to: '/net-worth', key: 'netWorth', icon: Scale },
+    ],
+  },
+  {
+    key: 'insights',
+    items: [
+      { to: '/report', key: 'report', icon: FileText },
+      { to: '/irpf', key: 'irpf', icon: Receipt },
+      { to: '/assistant', key: 'assistant', icon: MessageCircle },
+    ],
+  },
+  {
+    key: 'setup',
+    items: [
+      { to: '/categories', key: 'categories', icon: Tags },
+      { to: '/import', key: 'import', icon: FileUp },
+      { to: '/settings', key: 'settings', icon: Settings },
+    ],
+  },
+];
+
+/** One or two letters for the avatar: first and last word of the name. */
+function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const first = words[0]?.[0] ?? '';
+  const last = words.length > 1 ? (words.at(-1)?.[0] ?? '') : '';
+  return first + last || '?';
+}
+
+function NavLink({
+  to,
+  icon: Icon,
+  label,
+  exact = false,
+  children,
+}: {
+  to: NavTo;
+  icon: LucideIcon;
+  label: string;
+  exact?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <Link
+      to={to}
+      activeOptions={{ exact }}
+      className={cx(
+        'flex h-9 items-center gap-3 rounded-md px-3 whitespace-nowrap text-ink-muted transition-colors',
+        'hover:bg-surface-sunken hover:text-ink',
+        'data-[status=active]:bg-brand-soft data-[status=active]:font-medium data-[status=active]:text-brand',
+        focusRing,
+      )}
+    >
+      <Icon aria-hidden className="size-5 shrink-0" strokeWidth={1.75} />
+      <span className="flex-1">{label}</span>
+      {children}
+    </Link>
+  );
+}
 
 function AppLayout() {
   return (
@@ -118,98 +216,106 @@ function Shell() {
 
   return (
     <RealtimeStatusContext value={syncing}>
-      <div className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col gap-8 px-4 py-6 md:flex-row">
-        <aside className="flex shrink-0 flex-col gap-6 md:w-56">
-          <div className="flex items-center justify-between gap-2">
+      <div className="min-h-dvh md:flex">
+        <aside
+          className={cx(
+            'flex shrink-0 flex-col border-b border-line bg-surface-raised',
+            'md:sticky md:top-0 md:h-dvh md:w-64 md:border-r md:border-b-0',
+          )}
+        >
+          <div className="flex items-center justify-between gap-2 px-4 pt-5 pb-3">
             <Link
               to="/"
               className={cx('rounded-sm font-display text-heading font-bold text-brand', focusRing)}
             >
               {t('app.name')}
             </Link>
-            <Button
-              variant="ghost"
-              size="sm"
+            <IconButton
+              label={hidden ? t('nav.showValues') : t('nav.hideValues')}
               onClick={toggle}
               aria-pressed={hidden}
-              icon={
-                hidden ? (
-                  <EyeOff aria-hidden className="size-4" />
-                ) : (
-                  <Eye aria-hidden className="size-4" />
-                )
-              }
             >
-              {hidden ? t('nav.showValues') : t('nav.hideValues')}
-            </Button>
+              {hidden ? (
+                <EyeOff aria-hidden className="size-5" strokeWidth={1.75} />
+              ) : (
+                <Eye aria-hidden className="size-5" strokeWidth={1.75} />
+              )}
+            </IconButton>
           </div>
-          {me.workspaces.length > 1 ? (
-            <CompactSelect
-              label={t('nav.household')}
-              value={me.workspace?.id ?? ''}
-              onChange={(event) => switchWorkspace.mutate(event.target.value)}
-              className="w-full"
-            >
-              {me.workspaces.map((workspace) => (
-                <option key={workspace.id} value={workspace.id}>
-                  {workspace.name}
-                </option>
-              ))}
-            </CompactSelect>
-          ) : (
-            <p className="text-caption text-ink-muted uppercase">{me.workspace?.name}</p>
-          )}
-          <Link
-            to="/notifications"
-            className={cx(
-              'flex items-center gap-3 rounded-md px-3 py-2 text-ink-muted hover:bg-surface-sunken',
-              'data-[status=active]:bg-brand-soft data-[status=active]:text-brand',
-              focusRing,
+          <div className="px-4 pb-3">
+            {me.workspaces.length > 1 ? (
+              <CompactSelect
+                label={t('nav.household')}
+                value={me.workspace?.id ?? ''}
+                onChange={(event) => switchWorkspace.mutate(event.target.value)}
+                className="w-full"
+              >
+                {me.workspaces.map((workspace) => (
+                  <option key={workspace.id} value={workspace.id}>
+                    {workspace.name}
+                  </option>
+                ))}
+              </CompactSelect>
+            ) : (
+              <p className="truncate text-caption text-ink-muted uppercase">{me.workspace?.name}</p>
             )}
+          </div>
+          <nav
+            aria-label={t('nav.menu')}
+            className="min-h-0 flex-1 overflow-x-auto px-3 pb-3 md:overflow-x-visible md:overflow-y-auto"
           >
-            <Bell aria-hidden className="size-5" strokeWidth={1.75} />
-            <span className="flex-1">{t('nav.notifications')}</span>
-            {unread > 0 ? (
-              <span className="rounded-full bg-danger px-2 text-caption text-on-danger tabular-nums">
-                <span className="sr-only">{t('notifications.unread', { count: unread })}</span>
-                <span aria-hidden>{unread}</span>
-              </span>
-            ) : null}
-          </Link>
-          <nav aria-label={t('nav.menu')}>
-            <ul className="flex gap-1 overflow-x-auto md:flex-col">
-              {navItems.map(({ to, key, icon: Icon }) => (
-                <li key={to}>
-                  <Link
-                    to={to}
-                    activeOptions={{ exact: to === '/' }}
-                    className={cx(
-                      'flex items-center gap-3 rounded-md px-3 py-2 whitespace-nowrap text-ink-muted hover:bg-surface-sunken',
-                      'data-[status=active]:bg-brand-soft data-[status=active]:text-brand',
-                      focusRing,
-                    )}
-                  >
-                    <Icon aria-hidden className="size-5" strokeWidth={1.75} />
-                    {t(`nav.${key}`)}
-                  </Link>
+            <ul className="flex gap-1 md:flex-col">
+              <li>
+                <NavLink to="/notifications" icon={Bell} label={t('nav.notifications')}>
+                  {unread > 0 ? (
+                    <span className="rounded-full bg-danger px-2 text-caption text-on-danger tabular-nums">
+                      <span className="sr-only">
+                        {t('notifications.unread', { count: unread })}
+                      </span>
+                      <span aria-hidden>{unread}</span>
+                    </span>
+                  ) : null}
+                </NavLink>
+              </li>
+              {navGroups.map((group) => (
+                <li key={group.key} className="contents md:block">
+                  <p className="hidden px-3 pt-4 pb-1 text-caption text-ink-muted uppercase md:block">
+                    {t(`nav.groups.${group.key}`)}
+                  </p>
+                  <ul className="contents md:flex md:flex-col md:gap-1">
+                    {group.items.map(({ to, key, icon }) => (
+                      <li key={to}>
+                        <NavLink to={to} icon={icon} label={t(`nav.${key}`)} exact={to === '/'} />
+                      </li>
+                    ))}
+                  </ul>
                 </li>
               ))}
             </ul>
           </nav>
-          <div className="mt-auto flex flex-col gap-2">
-            <p className="truncate text-caption text-ink-muted normal-case">{me.user.email}</p>
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={logout.isPending}
-              onClick={() => logout.mutate()}
-              icon={<LogOut aria-hidden className="size-4" />}
+          <div className="flex items-center gap-3 border-t border-line px-4 py-3">
+            <span
+              aria-hidden
+              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-caption text-brand uppercase"
             >
-              {t('nav.logout')}
-            </Button>
+              {initials(me.user.name || me.user.email)}
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-body-strong text-ink">{me.user.name}</span>
+              <span className="truncate text-caption text-ink-muted normal-case">
+                {me.user.email}
+              </span>
+            </div>
+            <IconButton
+              label={t('nav.logout')}
+              onClick={() => logout.mutate()}
+              disabled={logout.isPending}
+            >
+              <LogOut aria-hidden className="size-5" strokeWidth={1.75} />
+            </IconButton>
           </div>
         </aside>
-        <main className="flex min-w-0 flex-1 flex-col gap-6">
+        <main className="mx-auto flex w-full max-w-6xl min-w-0 flex-1 flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
           {!me.user.emailVerified ? (
             <Notice tone="warning">
               {resend.isSuccess ? t('auth.verifyBanner.sent') : t('auth.verifyBanner.text')}{' '}

@@ -60,6 +60,41 @@ export function Button({
   );
 }
 
+export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+  /** Accessible name, also shown as the tooltip. */
+  label: string;
+  size?: 'md' | 'sm';
+  children: ReactNode;
+}
+
+/** A square button with only an icon: the label goes to screen readers and the tooltip. */
+export function IconButton({
+  label,
+  size = 'md',
+  className,
+  children,
+  type = 'button',
+  ...props
+}: IconButtonProps) {
+  return (
+    <button
+      type={type}
+      aria-label={label}
+      title={label}
+      className={cx(
+        'inline-flex shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors',
+        'hover:bg-surface-sunken hover:text-ink disabled:opacity-60',
+        size === 'md' ? 'size-10' : 'size-9',
+        focusRing,
+        className,
+      )}
+      {...props}
+    >
+      {children}
+    </button>
+  );
+}
+
 const controlStyles = cx(
   'rounded-sm border border-line-strong bg-surface-raised px-3 text-body text-ink',
   'placeholder:text-ink-muted aria-[invalid=true]:border-danger',
