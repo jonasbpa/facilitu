@@ -144,7 +144,8 @@
     "uncategorized_other": "{{count}} lançamentos deste mês estão sem categoria.",
     "review": "Revisar",
     "recent": "Últimos lançamentos",
-    "seeAll": "Ver todos"
+    "seeAll": "Ver todos",
+    "seeAccounts": "Ver todas as contas"
   },
   "accounts": {
     "title": "Contas",

@@ -8,6 +8,7 @@ import { sumCents } from '@facilitu/domain';
 import { formatDate } from '@facilitu/i18n';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { ArrowRight, CreditCard, Lock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
@@ -81,6 +82,65 @@ function Overview() {
   const count = uncategorized.data?.totals.count ?? 0;
   const rows = recent.data?.pages.flatMap((page) => page.items) ?? [];
 
+  const balances = (
+    <Card flush className="flex flex-col">
+      <div className="flex flex-col gap-1 px-4 pt-4 pb-3">
+        <p className="text-body-strong text-ink-muted">{t('overview.balance')}</p>
+        <Amount cents={sumCents(cash.map((account) => account.balanceCents))} display />
+      </div>
+      <ul className="flex flex-col border-t border-line py-1">
+        {cash.map((account) => (
+          <li key={account.id} className="flex items-center justify-between gap-3 px-4 py-2">
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              {account.visibility === 'PRIVATE' ? (
+                <Lock aria-hidden className="size-3.5 shrink-0 text-ink-muted" />
+              ) : null}
+              <span className="truncate">{account.name}</span>
+            </span>
+            <Amount cents={account.balanceCents} />
+          </li>
+        ))}
+      </ul>
+      {cards.length > 0 ? (
+        <>
+          <p className="border-t border-line px-4 pt-3 pb-1 text-caption text-ink-muted uppercase">
+            {t('overview.cards')}
+          </p>
+          <ul className="flex flex-col pb-1">
+            {cards.map((account) => (
+              <li key={account.id}>
+                <Link
+                  to="/cards/$accountId"
+                  params={{ accountId: account.id }}
+                  className={cx(
+                    'flex items-center justify-between gap-3 px-4 py-2 hover:bg-surface-sunken',
+                    focusRing,
+                  )}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <CreditCard aria-hidden className="size-4 shrink-0 text-ink-muted" />
+                    <span className="truncate">{account.name}</span>
+                  </span>
+                  <Amount cents={account.balanceCents} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      <Link
+        to="/accounts"
+        className={cx(
+          'mt-auto flex items-center justify-between border-t border-line px-4 py-3 text-link hover:bg-surface-sunken',
+          focusRing,
+        )}
+      >
+        {t('overview.seeAccounts')}
+        <ArrowRight aria-hidden className="size-4" />
+      </Link>
+    </Card>
+  );
+
   return (
     <>
       <PageHeader
@@ -104,34 +164,6 @@ function Overview() {
           )}
         </Notice>
       ))}
-      <div className="grid gap-6 md:grid-cols-2">
-        <Card>
-          <p className="text-caption text-ink-muted uppercase">{t('overview.balance')}</p>
-          <Amount cents={sumCents(cash.map((account) => account.balanceCents))} display />
-          <ul className="mt-4 flex flex-col divide-y divide-line">
-            {cash.map((account) => (
-              <li key={account.id} className="flex items-center justify-between gap-3 py-2">
-                <span className="truncate">{account.name}</span>
-                <Amount cents={account.balanceCents} />
-              </li>
-            ))}
-          </ul>
-        </Card>
-        {cards.length > 0 ? (
-          <Card>
-            <h2 className="text-heading">{t('overview.cards')}</h2>
-            <ul className="mt-2 flex flex-col divide-y divide-line">
-              {cards.map((account) => (
-                <li key={account.id} className="flex items-center justify-between gap-3 py-2">
-                  <span className="truncate">{account.name}</span>
-                  <Amount cents={account.balanceCents} />
-                </li>
-              ))}
-            </ul>
-          </Card>
-        ) : null}
-      </div>
-      <MonthDashboard month={month} />
       {count > 0 ? (
         <Notice tone="warning">
           {t('overview.uncategorized', { count })}{' '}
@@ -144,30 +176,31 @@ function Overview() {
           </Link>
         </Notice>
       ) : null}
-      <Card>
-        <div className="flex items-center justify-between gap-2">
+      <MonthDashboard month={month} aside={balances} />
+      <Card flush>
+        <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
           <h2 className="text-heading">{t('overview.recent')}</h2>
           <Link
             to="/transactions"
-            className={cx('rounded-sm text-link underline underline-offset-4', focusRing)}
+            className={cx('rounded-sm text-link hover:underline', focusRing)}
           >
             {t('overview.seeAll')}
           </Link>
         </div>
-        <ul className="mt-2 flex flex-col divide-y divide-line">
+        <ul className="flex flex-col divide-y divide-line border-t border-line">
           {rows.map((row) => (
-            <li key={row.id} className="flex items-center gap-3 py-3">
+            <li key={row.id} className="flex items-center gap-3 px-4 py-2.5">
               <span className="w-14 shrink-0 text-caption text-ink-muted uppercase">
                 {formatDate(row.date, 'list')}
               </span>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-body-strong">{row.description}</span>
+              <span className="min-w-0 flex-1 truncate text-body-strong">{row.description}</span>
+              <span className="hidden w-48 md:block">
                 <CategoryChip
                   category={categories.data?.find((category) => category.id === row.categoryId)}
                   categories={categories.data ?? []}
                 />
               </span>
-              <Amount cents={row.amountCents} signed />
+              <Amount cents={row.amountCents} signed className="w-32 text-right" />
             </li>
           ))}
         </ul>
