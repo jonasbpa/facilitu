@@ -483,6 +483,15 @@
       "submit": "Enviar link de confirmação",
       "pending": "Enviamos um link para {{email}}. O e-mail da conta muda quando você abrir esse link.",
       "cancel": "Cancelar troca"
+    },
+    "photos": {
+      "title": "Fotos da casa",
+      "body": "A capa aparece no início, no convite e na troca de casa. A foto aparece ao lado do nome da casa.",
+      "adminOnly": "Só administradores mudam as fotos da casa.",
+      "cover": "Capa",
+      "coverHint": "Uma foto larga funciona melhor. Cortamos no formato 3:1.",
+      "avatar": "Foto da casa",
+      "avatarHint": "Aparece num círculo, ao lado do nome da casa."
     }
   },
   "export": {
@@ -783,5 +792,12 @@
     "selectHint": "Toque e segure para selecionar",
     "chooseFile": "Escolher arquivo",
     "alertsChannel": "Alertas"
+  },
+  "photos": {
+    "add": "Adicionar foto",
+    "change": "Trocar foto",
+    "remove": "Remover",
+    "pick": "Escolher da galeria",
+    "camera": "Tirar foto"
   }
 }

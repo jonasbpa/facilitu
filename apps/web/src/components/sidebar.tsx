@@ -32,6 +32,7 @@ import { useTranslation } from 'react-i18next';
 
 import { cx, focusRing } from '../lib/cx';
 import { useHideValues } from '../lib/hide-values-context';
+import { Avatar, Cover } from './photo';
 import { IconButton } from './ui';
 
 type NavTo =
@@ -109,27 +110,6 @@ const navGroups: NavGroup[] = [
 ];
 
 /** One or two letters for an avatar: first and last word of the name. */
-function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  const first = words[0]?.[0] ?? '';
-  const last = words.length > 1 ? (words.at(-1)?.[0] ?? '') : '';
-  return first + last || '?';
-}
-
-function Avatar({ name, tone = 'brand' }: { name: string; tone?: 'brand' | 'neutral' }) {
-  return (
-    <span
-      aria-hidden
-      className={cx(
-        'flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] leading-none font-semibold uppercase',
-        tone === 'brand' ? 'bg-brand text-on-brand' : 'bg-surface-raised text-ink',
-      )}
-    >
-      {initials(name)}
-    </span>
-  );
-}
-
 const menuStyles =
   'z-50 flex min-w-56 flex-col gap-0.5 rounded-md border border-line bg-surface-raised p-1 text-ink shadow-lg';
 const menuItem = cx(
@@ -288,7 +268,12 @@ export function Sidebar({
             focusRing,
           )}
         >
-          <Avatar name={household} />
+          <Avatar
+            name={household}
+            imageId={me.workspace?.avatarId ?? null}
+            size="xs"
+            tone="brand"
+          />
           {collapsed ? null : (
             <>
               <span className="min-w-0 flex-1 truncate text-body-strong text-ink">{household}</span>
@@ -305,13 +290,25 @@ export function Sidebar({
               <button
                 key={workspace.id}
                 type="button"
-                className={menuItem}
+                className={cx(menuItem, 'h-12')}
                 onClick={() => {
                   setHouseholdOpen(false);
                   if (workspace.id !== me.workspace?.id) onSwitchWorkspace(workspace.id);
                 }}
               >
-                <Avatar name={workspace.name} tone="neutral" />
+                {/* The banner as a thumbnail, the household photo on top of it. */}
+                <Cover
+                  imageId={workspace.coverId}
+                  className="flex h-9 w-14 shrink-0 items-end rounded-sm p-1"
+                >
+                  <Avatar
+                    name={workspace.name}
+                    imageId={workspace.avatarId}
+                    size="xs"
+                    tone="neutral"
+                    className="relative ring-2 ring-surface-raised"
+                  />
+                </Cover>
                 <span className="flex-1 truncate">{workspace.name}</span>
                 {workspace.id === me.workspace?.id ? (
                   <Check aria-hidden className="size-4 text-brand" />
@@ -380,7 +377,12 @@ export function Sidebar({
       {/* Who is signed in, with the account actions behind the kebab. */}
       <Popover.Root open={accountOpen} onOpenChange={setAccountOpen}>
         <div className={cx('flex items-center gap-2', collapsed ? 'md:flex-col' : 'pl-1.5')}>
-          <Avatar name={me.user.name || me.user.email} />
+          <Avatar
+            name={me.user.name || me.user.email}
+            imageId={me.user.avatarId}
+            size="xs"
+            tone="brand"
+          />
           <div className={cx('flex min-w-0 flex-1 flex-col', collapsed && 'md:hidden')}>
             <span className="truncate text-body-strong text-ink">{me.user.name}</span>
             <span className="truncate text-caption text-ink-muted normal-case">

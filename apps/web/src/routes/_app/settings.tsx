@@ -4,7 +4,13 @@ import {
   sessionsQueryOptions,
   workspaceQueryOptions,
 } from '@facilitu/api-client';
-import { hasRole, PASSWORD_MIN_LENGTH, type Role, roles } from '@facilitu/contracts';
+import {
+  hasRole,
+  PASSWORD_MIN_LENGTH,
+  type Role,
+  roles,
+  type WorkspacePhotoSlot,
+} from '@facilitu/contracts';
 import { formatDate } from '@facilitu/i18n';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -26,7 +32,8 @@ import { z } from 'zod';
 
 import { apiClient } from '../../api';
 import { AssistantSettings } from '../../components/assistant-settings';
-import { Avatar, SettingRow, SettingsSection } from '../../components/settings-layout';
+import { Avatar, Cover, PhotoActions } from '../../components/photo';
+import { SettingRow, SettingsSection } from '../../components/settings-layout';
 import {
   Button,
   Loading,
@@ -107,6 +114,7 @@ function SettingsPage() {
           ) : null}
           {section === 'household' ? (
             <>
+              <HouseholdPhotosSection />
               <HouseholdNameSection />
             </>
           ) : null}
@@ -137,6 +145,11 @@ function ProfileSection() {
       queryClient.setQueryData(queryKeys.me(), next);
     },
   });
+  const photo = useMutation({
+    mutationFn: (file: File | null) =>
+      file ? apiClient.uploadAvatar(file, file.name) : apiClient.removeAvatar(),
+    onSuccess: (next) => queryClient.setQueryData(queryKeys.me(), next),
+  });
   function submit(event: FormEvent) {
     event.preventDefault();
     save.mutate();
@@ -162,17 +175,24 @@ function ProfileSection() {
           </>
         }
       >
-        <div className="flex max-w-md items-end gap-4">
-          <Avatar name={name ?? me.user.name} />
-          <div className="min-w-0 flex-1">
-            <TextField
-              label={t('auth.fields.name')}
-              autoComplete="name"
-              value={name ?? me.user.name}
-              error={fieldErrors(t, save.error).name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
+        <div className="flex items-center gap-4">
+          <Avatar name={name ?? me.user.name} imageId={me.user.avatarId} size="xl" />
+          <PhotoActions
+            hasPhoto={me.user.avatarId !== null}
+            pending={photo.isPending}
+            onPick={(file) => photo.mutate(file)}
+            onRemove={() => photo.mutate(null)}
+          />
+        </div>
+        {photo.isError ? <Notice tone="danger">{errorMessage(t, photo.error)}</Notice> : null}
+        <div className="max-w-md">
+          <TextField
+            label={t('auth.fields.name')}
+            autoComplete="name"
+            value={name ?? me.user.name}
+            error={fieldErrors(t, save.error).name}
+            onChange={(event) => setName(event.target.value)}
+          />
         </div>
         {save.isError && !fieldErrors(t, save.error).name ? (
           <Notice tone="danger">{errorMessage(t, save.error)}</Notice>
@@ -275,6 +295,75 @@ function useHousehold() {
     await queryClient.invalidateQueries({ queryKey: queryKeys.me() });
   };
   return { me, workspace, role, admin: hasRole(role, 'ADMIN'), refresh };
+}
+
+/** The banner and the round photo, previewed together as they appear on the home page. */
+function HouseholdPhotosSection() {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const queryClient = useQueryClient();
+  const { workspace, admin, refresh } = useHousehold();
+  const photo = useMutation({
+    mutationFn: ({ slot, file }: { slot: WorkspacePhotoSlot; file: File | null }) =>
+      file
+        ? apiClient.uploadWorkspacePhoto(slot, file, file.name)
+        : apiClient.removeWorkspacePhoto(slot),
+    onSuccess: async (next) => {
+      queryClient.setQueryData(queryKeys.workspace(), next);
+      await refresh();
+    },
+  });
+  if (workspace.isPending) return <Loading />;
+  const detail = workspace.data;
+  if (!detail) return null;
+  const pending = (slot: WorkspacePhotoSlot) => photo.isPending && photo.variables.slot === slot;
+  return (
+    <SettingsSection
+      title={t('settings.photos.title')}
+      description={admin ? t('settings.photos.body') : t('settings.photos.adminOnly')}
+    >
+      <div className="overflow-hidden rounded-md border border-line">
+        <Cover imageId={detail.coverId} className="aspect-[3/1] w-full" />
+        <div className="flex items-end gap-3 px-4 pb-3">
+          <Avatar
+            name={detail.name}
+            imageId={detail.avatarId}
+            size="xl"
+            className="relative -mt-10 ring-4 ring-surface-raised"
+          />
+          <p className="truncate pb-1 font-display text-heading">{detail.name}</p>
+        </div>
+      </div>
+      {admin ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2">
+            <p className="text-body-strong">{t('settings.photos.cover')}</p>
+            <p className="text-caption text-ink-muted normal-case">
+              {t('settings.photos.coverHint')}
+            </p>
+            <PhotoActions
+              hasPhoto={detail.coverId !== null}
+              pending={pending('cover')}
+              onPick={(file) => photo.mutate({ slot: 'cover', file })}
+              onRemove={() => photo.mutate({ slot: 'cover', file: null })}
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <p className="text-body-strong">{t('settings.photos.avatar')}</p>
+            <p className="text-caption text-ink-muted normal-case">
+              {t('settings.photos.avatarHint')}
+            </p>
+            <PhotoActions
+              hasPhoto={detail.avatarId !== null}
+              pending={pending('avatar')}
+              onPick={(file) => photo.mutate({ slot: 'avatar', file })}
+              onRemove={() => photo.mutate({ slot: 'avatar', file: null })}
+            />
+          </div>
+        </div>
+      ) : null}
+      {photo.isError ? <Notice tone="danger">{errorMessage(t, photo.error)}</Notice> : null}
+    </SettingsSection>
+  );
 }
 
 function HouseholdNameSection() {
@@ -413,7 +502,7 @@ function MembersSection() {
             const canEdit = admin && !self && (member.role !== 'OWNER' || role === 'OWNER');
             return (
               <li key={member.userId} className="flex flex-wrap items-center gap-3 px-5 py-3">
-                <Avatar name={member.name} />
+                <Avatar name={member.name} imageId={member.avatarId} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="flex items-center gap-2 text-body-strong">
                     <span className="truncate">{member.name}</span>

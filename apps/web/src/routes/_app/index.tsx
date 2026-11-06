@@ -14,6 +14,7 @@ import { z } from 'zod';
 
 import { apiClient } from '../../api';
 import { MonthDashboard } from '../../components/dashboard';
+import { HouseholdBanner } from '../../components/household-banner';
 import { Amount, CategoryChip } from '../../components/money';
 import { Card, EmptyState, Loading, MonthPicker, Notice, PageHeader } from '../../components/ui';
 import { buttonClass } from '../../lib/controls';
@@ -53,6 +54,7 @@ function Overview() {
   if (active.length === 0) {
     return (
       <>
+        <HouseholdBanner />
         <PageHeader title={t('overview.title')} />
         <EmptyState
           title={t('overview.emptyTitle')}
@@ -141,6 +143,7 @@ function Overview() {
 
   return (
     <>
+      <HouseholdBanner />
       <PageHeader
         title={t('overview.title')}
         actions={

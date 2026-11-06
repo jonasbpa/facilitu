@@ -64,20 +64,3 @@ export function SettingRow({
     </div>
   );
 }
-
-/** Initials on a round plate: people and households. */
-export function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' }) {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  const text = (words[0]?.[0] ?? '') + (words.length > 1 ? (words.at(-1)?.[0] ?? '') : '');
-  return (
-    <span
-      aria-hidden
-      className={cx(
-        'flex shrink-0 items-center justify-center rounded-full bg-brand-soft font-semibold text-brand uppercase',
-        size === 'md' ? 'size-9 text-caption' : 'size-6 text-[11px]',
-      )}
-    >
-      {text || '?'}
-    </span>
-  );
-}

@@ -4,6 +4,7 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 
 import { apiClient } from '../../api';
+import { Avatar, Cover } from '../../components/photo';
 import { Button, Loading, Notice } from '../../components/ui';
 import { focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
@@ -45,6 +46,19 @@ function InvitePage() {
 
   return (
     <>
+      {/* The household's banner and photo, so the invite feels like it comes from them. */}
+      <div className="-mx-6 -mt-6 flex flex-col">
+        <Cover imageId={invite.workspaceCoverId} className="aspect-[3/1] w-full rounded-t-lg" />
+        <div className="flex items-end gap-3 px-6">
+          <Avatar
+            name={invite.workspaceName}
+            imageId={invite.workspaceAvatarId}
+            size="xl"
+            className="relative -mt-10 ring-4 ring-surface-raised"
+          />
+          <p className="min-w-0 truncate pb-1 font-display text-heading">{invite.workspaceName}</p>
+        </div>
+      </div>
       <h1 className="text-heading">{t('auth.invite.title')}</h1>
       <p>
         {t('auth.invite.body', {
