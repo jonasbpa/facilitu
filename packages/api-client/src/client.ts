@@ -365,9 +365,12 @@ export function createApiClient({
     listTransactions(query: TransactionQuery, signal?: AbortSignal): Promise<TransactionPage> {
       return get(`/transactions${toQueryString({ ...query })}`, transactionPageSchema, signal);
     },
-    /** Same-origin URL of the CSV export for these filters (a plain link downloads it). */
-    exportTransactionsUrl(query: Omit<TransactionQuery, 'cursor' | 'limit'>): string {
-      return `${root}/transactions/export.csv${toQueryString({ ...query })}`;
+    /** Same-origin URL of the CSV or XLSX export for these filters (a plain link downloads it). */
+    exportTransactionsUrl(
+      query: Omit<TransactionQuery, 'cursor' | 'limit'>,
+      format: 'csv' | 'xlsx' = 'csv',
+    ): string {
+      return `${root}/transactions/export.${format}${toQueryString({ ...query })}`;
     },
     createTransaction(body: CreateTransactionRequest): Promise<Transaction> {
       return post('/transactions', body, transactionSchema);

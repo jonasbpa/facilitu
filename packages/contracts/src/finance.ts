@@ -190,7 +190,7 @@ const booleanQuery = z
   .transform((value) => value === 'true')
   .optional();
 
-/** Query string of `GET /transactions` and `GET /transactions/export.csv`. */
+/** Query string of `GET /transactions` and its exports (`export.csv`, `export.xlsx`). */
 export const transactionQuerySchema = z.object({
   from: dateOnlySchema.optional(),
   to: dateOnlySchema.optional(),

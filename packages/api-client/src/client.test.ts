@@ -166,6 +166,9 @@ describe('session refresh', () => {
     expect(
       client.exportTransactionsUrl({ from: '2026-11-01', q: undefined, includeIgnored: true }),
     ).toBe('/api/transactions/export.csv?from=2026-11-01&includeIgnored=true');
+    expect(client.exportTransactionsUrl({ accountId: 'a' }, 'xlsx')).toBe(
+      '/api/transactions/export.xlsx?accountId=a',
+    );
   });
 });
 

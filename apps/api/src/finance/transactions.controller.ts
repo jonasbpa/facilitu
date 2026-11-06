@@ -7,7 +7,6 @@ import {
   transactionQuerySchema,
   updateTransactionRequestSchema,
 } from '@facilitu/contracts';
-import { centsFromDb } from '@facilitu/db';
 import { toDateOnly } from '@facilitu/domain';
 import { createI18n } from '@facilitu/i18n';
 import {
@@ -24,36 +23,36 @@ import {
   Post,
   Query,
   Res,
+  StreamableFile,
 } from '@nestjs/common';
 import type { z } from 'zod';
 
 import { type AuthContext, CurrentAuth, MinRole } from '../auth/auth.context.js';
 import { ZodValidationPipe } from '../errors/zod-validation.pipe.js';
+import { toCsv, toExportRecords, toXlsx } from './export.js';
 import { TransactionsService } from './transactions.service.js';
 
 const uuid = new ParseUUIDPipe();
+
+function attachment(extension: 'csv' | 'xlsx'): string {
+  return `attachment; filename="facilitu-lancamentos-${toDateOnly(new Date())}.${extension}"`;
+}
 type Query = z.output<typeof transactionQuerySchema>;
 
 interface DownloadResponse {
   setHeader(name: string, value: string): unknown;
 }
 
-/** One CSV cell, quoted when needed; formula-looking text is defused for spreadsheets. */
-export function csvCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) && !/^-?\d/.test(value) ? `'${value}` : value;
-  return /[;"\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-}
-
-/** "-1234,56": plain decimal with a comma, which pt-BR spreadsheets read as a number. */
-export function csvAmount(cents: number): string {
-  const sign = cents < 0 ? '-' : '';
-  const magnitude = Math.abs(cents);
-  return `${sign}${String(Math.floor(magnitude / 100))},${String(magnitude % 100).padStart(2, '0')}`;
-}
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 @Controller('transactions')
 export class TransactionsController {
   constructor(private readonly transactions: TransactionsService) {}
+
+  private async records(auth: AuthContext, query: Query) {
+    const { cursor: _cursor, limit: _limit, ...filters } = query;
+    return toExportRecords(await this.transactions.exportRows(auth, filters));
+  }
 
   @Get()
   @MinRole('VIEWER')
@@ -71,48 +70,30 @@ export class TransactionsController {
   @MinRole('VIEWER')
   @Header('Cache-Control', 'no-store')
   @Header('Content-Type', 'text/csv; charset=utf-8')
-  async export(
+  async exportCsv(
     @CurrentAuth() auth: AuthContext,
     @Query(new ZodValidationPipe(transactionQuerySchema)) query: Query,
     @Res({ passthrough: true }) response: DownloadResponse,
   ): Promise<string> {
-    const { cursor: _cursor, limit: _limit, ...filters } = query;
-    const rows = await this.transactions.exportRows(auth, filters);
+    const records = await this.records(auth, query);
+    response.setHeader('Content-Disposition', attachment('csv'));
+    return toCsv(records);
+  }
+
+  /** Same rows as the CSV, as a spreadsheet with real dates and numbers. */
+  @Get('export.xlsx')
+  @MinRole('VIEWER')
+  @Header('Cache-Control', 'no-store')
+  @Header('Content-Type', XLSX_TYPE)
+  async exportXlsx(
+    @CurrentAuth() auth: AuthContext,
+    @Query(new ZodValidationPipe(transactionQuerySchema)) query: Query,
+    @Res({ passthrough: true }) response: DownloadResponse,
+  ): Promise<StreamableFile> {
+    const records = await this.records(auth, query);
     const { t } = createI18n({ escapeValue: false });
-    const header = [
-      t('export.date'),
-      t('export.account'),
-      t('export.description'),
-      t('export.category'),
-      t('export.amount'),
-      t('export.person'),
-      t('export.tags'),
-      t('export.notes'),
-    ];
-    const lines = rows.map((row) => {
-      const [year, month, day] = toDateOnly(row.date).split('-');
-      const category = row.category
-        ? (row.category.name ??
-          (row.category.key ? t(`categories:${row.category.key}` as never) : ''))
-        : '';
-      return [
-        `${day ?? ''}/${month ?? ''}/${year ?? ''}`,
-        row.account.name,
-        row.description,
-        String(category),
-        csvAmount(centsFromDb(row.amountCents)),
-        row.spentBy?.name ?? '',
-        row.tags.join(', '),
-        row.notes ?? '',
-      ]
-        .map(csvCell)
-        .join(';');
-    });
-    response.setHeader(
-      'Content-Disposition',
-      `attachment; filename="facilitu-lancamentos-${toDateOnly(new Date())}.csv"`,
-    );
-    return `\uFEFF${[header.map(csvCell).join(';'), ...lines].join('\r\n')}\r\n`;
+    response.setHeader('Content-Disposition', attachment('xlsx'));
+    return new StreamableFile(await toXlsx(records, t('transactions.title')));
   }
 
   @Post()

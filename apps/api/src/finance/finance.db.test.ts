@@ -276,6 +276,14 @@ describe.skipIf(!hasServices)('finance api (PostgreSQL + Redis)', () => {
     expect(line).toBe(`03/11/2026;"Conta; Nubank";"'=HYPERLINK(""x"")";;-1234,56;Ana;;`);
   });
 
+  it('exports the same list as an xlsx workbook', async () => {
+    await account(ana, { name: 'Conta' });
+    const response = await ana.get('/api/transactions/export.xlsx');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('spreadsheetml');
+    expect(response.headers.get('content-disposition')).toMatch(/\.xlsx"$/);
+  });
+
   it('lets viewers read but not write', async () => {
     const detail = await ana.get('/api/workspace');
     const biaId = (detail.body as { members: { userId: string; email: string }[] }).members.find(

@@ -156,16 +156,19 @@ function TransactionsPage() {
             >
               {t('transactions.add')}
             </Button>
-            <a
-              href={apiClient.exportTransactionsUrl(exportQuery)}
-              className={cx(
-                'inline-flex h-10 items-center gap-2 rounded-md border border-line-strong bg-surface-raised px-4 font-medium text-ink hover:bg-surface-sunken',
-                focusRing,
-              )}
-            >
-              <Download aria-hidden className="size-4" />
-              {t('transactions.export')}
-            </a>
+            {(['csv', 'xlsx'] as const).map((format) => (
+              <a
+                key={format}
+                href={apiClient.exportTransactionsUrl(exportQuery, format)}
+                className={cx(
+                  'inline-flex h-10 items-center gap-2 rounded-md border border-line-strong bg-surface-raised px-4 font-medium text-ink hover:bg-surface-sunken',
+                  focusRing,
+                )}
+              >
+                <Download aria-hidden className="size-4" />
+                {t(format === 'csv' ? 'transactions.export' : 'transactions.exportXlsx')}
+              </a>
+            ))}
           </>
         }
       />

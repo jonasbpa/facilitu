@@ -198,6 +198,7 @@
     "title": "Lançamentos",
     "add": "Adicionar lançamento",
     "export": "Exportar CSV",
+    "exportXlsx": "Exportar XLSX",
     "uncategorized": "Sem categoria",
     "transfer": "Transferência",
     "pending": "Pendente",
