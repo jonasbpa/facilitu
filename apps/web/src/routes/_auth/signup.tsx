@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
 import { apiClient } from '../../api';
+import { OAuthButtons } from '../../components/oauth-buttons';
 import { Button, Notice, TextField } from '../../components/ui';
 import { focusRing } from '../../lib/cx';
 import { errorMessage, fieldErrors } from '../../lib/errors';
@@ -112,6 +113,7 @@ function Signup() {
           {t('auth.signup.submit')}
         </Button>
       </form>
+      <OAuthButtons />
       <p className="text-ink-muted">
         {t('auth.signup.haveAccount')}{' '}
         <Link

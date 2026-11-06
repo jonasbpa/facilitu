@@ -6,6 +6,7 @@ import {
 } from '@facilitu/api-client';
 import {
   hasRole,
+  type OAuthProviderName,
   PASSWORD_MIN_LENGTH,
   type Role,
   roles,
@@ -33,6 +34,7 @@ import { z } from 'zod';
 import { apiClient } from '../../api';
 import { AssistantSettings } from '../../components/assistant-settings';
 import { MfaSettings } from '../../components/mfa-settings';
+import { ProviderMark } from '../../components/oauth-buttons';
 import { Avatar, Cover, PhotoActions } from '../../components/photo';
 import { SettingRow, SettingsSection } from '../../components/settings-layout';
 import {
@@ -124,6 +126,7 @@ function SettingsPage() {
           {section === 'notifications' ? <EmailPreferencesSection /> : null}
           {section === 'security' ? (
             <>
+              <SignInMethodsSection />
               <PasswordSection />
               <MfaSettings />
               <SessionsSection />
@@ -679,15 +682,86 @@ function EmailPreferencesSection() {
   );
 }
 
+/** Google and GitHub accounts that sign in to this one. */
+function SignInMethodsSection() {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const queryClient = useQueryClient();
+  const { data: me } = useSuspenseQuery(meQueryOptions(apiClient));
+  const providers = useQuery({
+    queryKey: ['auth', 'oauth-providers'],
+    queryFn: ({ signal }) => apiClient.getOAuthProviders(signal),
+    staleTime: Infinity,
+  });
+  const link = useMutation({
+    mutationFn: (provider: OAuthProviderName) =>
+      apiClient.oauthUrl(provider, { client: 'web', intent: 'link' }),
+    onSuccess: (url) => window.location.assign(url),
+  });
+  const unlink = useMutation({
+    mutationFn: (provider: OAuthProviderName) => apiClient.unlinkOAuth(provider),
+    onSuccess: (next) => queryClient.setQueryData(queryKeys.me(), next),
+  });
+  const available = providers.data ?? [];
+  const shown = [...new Set([...available, ...me.user.signIn.oauth])];
+  if (shown.length === 0) return null;
+  const error = link.error ?? unlink.error;
+  return (
+    <SettingsSection title={t('settings.signIn.title')} description={t('settings.signIn.body')}>
+      <ul className="-mx-5 -mb-5 flex flex-col divide-y divide-line border-t border-line">
+        {shown.map((provider) => {
+          const linked = me.user.signIn.oauth.includes(provider);
+          return (
+            <li key={provider} className="flex items-center gap-3 px-5 py-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-sunken">
+                <ProviderMark provider={provider} />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-body-strong">{t(`auth.oauth.providers.${provider}`)}</span>
+                <span className="text-caption text-ink-muted normal-case">
+                  {linked ? t('settings.signIn.linked') : t('settings.signIn.notLinked')}
+                </span>
+              </span>
+              {linked ? (
+                <Button
+                  variant="dangerGhost"
+                  size="sm"
+                  loading={unlink.isPending && unlink.variables === provider}
+                  onClick={() => unlink.mutate(provider)}
+                >
+                  {t('settings.signIn.unlink')}
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={link.isPending && link.variables === provider}
+                  onClick={() => link.mutate(provider)}
+                >
+                  {t('settings.signIn.link')}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {error ? <Notice tone="danger">{errorMessage(t, error)}</Notice> : null}
+    </SettingsSection>
+  );
+}
+
 function PasswordSection() {
   const { t } = useTranslation(['common', 'errors', 'categories']);
+  const queryClient = useQueryClient();
+  const { data: me } = useSuspenseQuery(meQueryOptions(apiClient));
+  const hasPassword = me.user.signIn.password;
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const change = useMutation({
-    mutationFn: () => apiClient.changePassword(current, next),
-    onSuccess: () => {
+    mutationFn: () => apiClient.changePassword(hasPassword ? current : undefined, next),
+    onSuccess: async () => {
       setCurrent('');
       setNext('');
+      await queryClient.invalidateQueries({ queryKey: queryKeys.me() });
     },
   });
   function submit(event: FormEvent) {
@@ -698,27 +772,29 @@ function PasswordSection() {
     <form onSubmit={submit} noValidate>
       <SettingsSection
         title={t('settings.password')}
-        description={t('settings.passwordBody')}
+        description={hasPassword ? t('settings.passwordBody') : t('settings.passwordBodyNone')}
         footer={
           <Button
             type="submit"
             size="sm"
             variant="secondary"
             loading={change.isPending}
-            disabled={!current || !next}
+            disabled={(hasPassword && !current) || !next}
           >
-            {t('settings.changePassword')}
+            {hasPassword ? t('settings.changePassword') : t('settings.setPassword')}
           </Button>
         }
       >
         <div className="flex max-w-md flex-col gap-4">
-          <TextField
-            label={t('auth.fields.currentPassword')}
-            type="password"
-            autoComplete="current-password"
-            value={current}
-            onChange={(event) => setCurrent(event.target.value)}
-          />
+          {hasPassword ? (
+            <TextField
+              label={t('auth.fields.currentPassword')}
+              type="password"
+              autoComplete="current-password"
+              value={current}
+              onChange={(event) => setCurrent(event.target.value)}
+            />
+          ) : null}
           <TextField
             label={t('auth.fields.newPassword')}
             type="password"

@@ -448,8 +448,13 @@ export function createApiClient({
     resetPassword(token: string, password: string): Promise<void> {
       return post('/auth/password/reset', { token, password }, empty);
     },
-    changePassword(currentPassword: string, newPassword: string): Promise<void> {
-      return post('/auth/password/change', { currentPassword, newPassword }, empty);
+    /** `currentPassword` is undefined only for an account that has no password yet. */
+    changePassword(currentPassword: string | undefined, newPassword: string): Promise<void> {
+      return post(
+        '/auth/password/change',
+        currentPassword === undefined ? { newPassword } : { currentPassword, newPassword },
+        empty,
+      );
     },
     updateProfile(body: { name: string }): Promise<MeResponse> {
       return patch('/auth/profile', body, meResponseSchema);
