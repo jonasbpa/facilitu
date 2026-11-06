@@ -142,6 +142,16 @@ describe.skipIf(!url)('row-level security (ADR 0004)', () => {
     expect(rows).toEqual([]);
   });
 
+  it('hides the balance history of a private account from other members', async () => {
+    await db.balanceSnapshot.create({
+      data: { workspaceId: houseA, accountId: privateAccount, month: '2026-10', balanceCents: 1n },
+    });
+    const count = (userId: string) =>
+      withTenant(db, { workspaceId: houseA, userId }, (tx) => tx.balanceSnapshot.count());
+    expect(await count(ana)).toBe(1);
+    expect(await count(bia)).toBe(0);
+  });
+
   it('hides the bills of a private card from other members', async () => {
     await db.creditCardBill.create({
       data: {

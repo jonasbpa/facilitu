@@ -70,6 +70,10 @@ model Workspace {
   importBatches    ImportBatch[]
   syncRuns         SyncRun[]
   creditCardBills  CreditCardBill[]
+  budgets          Budget[]
+  goals            Goal[]
+  recurringEntries RecurringEntry[]
+  balanceSnapshots BalanceSnapshot[]
 }
 
 model Membership {
@@ -271,13 +275,16 @@ model Account {
   createdAt            DateTime    @default(now())
   updatedAt            DateTime    @updatedAt
 
-  workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  owner         User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  connection    Connection?      @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  owner         User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  connection    Connection?       @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   transactions  Transaction[]
   importBatches ImportBatch[]
   categoryRules CategoryRule[]
   bills         CreditCardBill[]
+  goals         Goal[]
+  recurring     RecurringEntry[]
+  snapshots     BalanceSnapshot[]
 
   @@unique([connectionId, externalId])
   @@index([workspaceId])
@@ -301,6 +308,8 @@ model Category {
   transactions     Transaction[]
   rules            CategoryRule[]
   merchantMemories MerchantMemory[]
+  budgets          Budget[]
+  recurring        RecurringEntry[]
 
   @@unique([workspaceId, key])
   @@index([workspaceId])
@@ -466,4 +475,89 @@ model WebhookEvent {
   processedAt DateTime?
 
   @@unique([provider, eventId])
+}
+
+// ---------------------------------------------------------------------------------------------
+// Planning (Phase 6). Every table has workspaceId and an RLS policy (migration SQL).
+
+/// Monthly spending limit for a category (its subcategories count toward it).
+model Budget {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @db.Uuid
+  categoryId  String   @db.Uuid
+  /// Positive monthly limit.
+  amountCents BigInt
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  category  Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, categoryId])
+}
+
+enum GoalKind {
+  SAVINGS
+  EMERGENCY_FUND
+}
+
+/// A savings goal. Progress is the linked account's balance, or the amount typed by hand.
+model Goal {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @db.Uuid
+  name        String
+  kind        GoalKind  @default(SAVINGS)
+  targetCents BigInt
+  targetDate  DateTime? @db.Date
+  /// When set, the account's balance is the progress (if the viewer can see it).
+  accountId   String?   @db.Uuid
+  savedCents  BigInt    @default(0)
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account   Account?  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+}
+
+/// Income or expense the household marked as recurring; feeds the cash flow forecast.
+model RecurringEntry {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @db.Uuid
+  name        String
+  /// Signed: positive income, negative expense.
+  amountCents BigInt
+  dayOfMonth  Int
+  categoryId  String?  @db.Uuid
+  accountId   String?  @db.Uuid
+  /// First and last month it happens, `YYYY-MM`; open-ended when null.
+  startMonth  String?
+  endMonth    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  category  Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  account   Account?  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+}
+
+/// An account's balance at the end of a month (the current month is refreshed daily). Kept
+/// per account so net worth history follows each viewer's private accounts (ADR 0004).
+model BalanceSnapshot {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  workspaceId  String   @db.Uuid
+  accountId    String   @db.Uuid
+  month        String
+  balanceCents BigInt
+  takenAt      DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, month])
+  @@index([workspaceId, month])
 }
