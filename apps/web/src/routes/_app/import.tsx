@@ -12,6 +12,7 @@ import {
   Button,
   Card,
   EmptyState,
+  FileDrop,
   Loading,
   Notice,
   PageHeader,
@@ -19,7 +20,6 @@ import {
   SelectItem,
 } from '../../components/ui';
 import { buttonClass } from '../../lib/controls';
-import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
 
 export const Route = createFileRoute('/_app/import')({
@@ -84,23 +84,13 @@ function ImportPage() {
                 </SelectItem>
               ))}
             </SelectField>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="statement-file" className="text-body-strong">
-                {t('importPage.file')}
-              </label>
-              <input
-                id="statement-file"
-                type="file"
-                accept=".ofx,.csv,.txt,application/x-ofx,text/csv"
-                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                className={cx(
-                  'rounded-sm border border-dashed border-line-strong bg-surface-raised p-2 text-ink-muted',
-                  'file:mr-3 file:h-9 file:cursor-pointer file:rounded-md file:border file:border-line-strong file:bg-surface-sunken file:px-3 file:font-medium file:text-ink hover:file:bg-surface',
-                  focusRing,
-                )}
-              />
-              <p className="text-caption text-ink-muted normal-case">{t('importPage.fileHint')}</p>
-            </div>
+            <FileDrop
+              label={t('importPage.file')}
+              hint={t('importPage.fileHint')}
+              accept=".ofx,.csv,.txt,application/x-ofx,text/csv"
+              file={file}
+              onFileChange={setFile}
+            />
             {tooBig ? <Notice tone="danger">{t('errors:PAYLOAD_TOO_LARGE')}</Notice> : null}
             {upload.isError ? <Notice tone="danger">{errorMessage(t, upload.error)}</Notice> : null}
             {result ? (

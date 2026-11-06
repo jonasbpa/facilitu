@@ -8,8 +8,10 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  FileText,
   Minus,
   Search,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -908,5 +910,100 @@ export function Switch({
         )}
       />
     </button>
+  );
+}
+
+/* --------------------------------------------- File drop ---------------------------------- */
+
+/** Choose or drop one file; the native input stays hidden so the copy is ours (pt-BR). */
+export function FileDrop({
+  label,
+  hint,
+  accept,
+  file,
+  onFileChange,
+}: {
+  label: string;
+  hint?: string | undefined;
+  accept?: string | undefined;
+  file: File | null;
+  onFileChange: (file: File | null) => void;
+}) {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const size = file
+    ? `${Math.max(1, Math.round(file.size / 1024)).toLocaleString('pt-BR')} KB`
+    : '';
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-body-strong text-ink">{label}</span>
+      <input
+        ref={input}
+        id={id}
+        type="file"
+        accept={accept}
+        className="sr-only"
+        onChange={(event) => onFileChange(event.target.files?.[0] ?? null)}
+      />
+      {file ? (
+        <div className="flex items-center gap-3 rounded-sm border border-line-strong bg-surface-raised px-3 py-2.5">
+          <FileText aria-hidden className="size-5 shrink-0 text-brand" strokeWidth={1.75} />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-body-strong">{file.name}</span>
+            <span className="text-caption text-ink-muted normal-case">{size}</span>
+          </span>
+          <button
+            type="button"
+            aria-label={t('picker.removeFile')}
+            title={t('picker.removeFile')}
+            onClick={() => {
+              onFileChange(null);
+              if (input.current) input.current.value = '';
+            }}
+            className={cx(
+              'inline-flex size-8 items-center justify-center rounded-sm text-ink-muted hover:bg-surface-sunken hover:text-ink',
+              focusRing,
+            )}
+          >
+            <X aria-hidden className="size-4" />
+          </button>
+        </div>
+      ) : (
+        <label
+          htmlFor={id}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            onFileChange(event.dataTransfer.files[0] ?? null);
+          }}
+          className={cx(
+            'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed px-4 py-8 text-center transition-colors',
+            dragging
+              ? 'border-brand bg-brand-soft'
+              : 'border-line-strong bg-surface-sunken/50 hover:border-ink-muted',
+            'has-[:focus-visible]:shadow-focus-ring',
+          )}
+        >
+          <span
+            aria-hidden
+            className="flex size-10 items-center justify-center rounded-full bg-surface-raised text-ink-muted"
+          >
+            <Upload className="size-5" strokeWidth={1.75} />
+          </span>
+          <span>
+            <span className="font-medium text-brand">{t('picker.chooseFile')}</span>{' '}
+            <span className="text-ink-muted">{t('picker.dropHere')}</span>
+          </span>
+          {hint ? <span className="text-caption text-ink-muted normal-case">{hint}</span> : null}
+        </label>
+      )}
+    </div>
   );
 }

@@ -29,7 +29,10 @@
     "nextYear": "Próximo ano",
     "chooseMonth": "Escolha um mês",
     "chooseDate": "Escolha uma data",
-    "clearDate": "Limpar data"
+    "clearDate": "Limpar data",
+    "chooseFile": "Escolha um arquivo",
+    "dropHere": "ou arraste para cá",
+    "removeFile": "Remover arquivo"
   },
   "nav": {
     "menu": "Menu principal",
@@ -559,7 +562,8 @@
       "account": "Conta que guarda o dinheiro (opcional)",
       "noAccount": "Nenhuma: informo o valor guardado",
       "saved": "Valor já guardado"
-    }
+    },
+    "editNamed": "Editar {{name}}"
   },
   "forecast": {
     "title": "Previsão",
@@ -712,6 +716,7 @@
       "list_recurring": "Lendo os lançamentos recorrentes",
       "get_net_worth": "Lendo o patrimônio",
       "get_irpf": "Lendo as despesas do imposto de renda"
-    }
+    },
+    "offBody": "Ligue com a chave de API da casa para fazer perguntas sobre gastos, faturas e metas."
   }
 }

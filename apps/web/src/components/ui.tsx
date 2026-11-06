@@ -19,6 +19,7 @@ export {
   CheckboxField,
   DateField,
   FieldShell,
+  FileDrop,
   MonthField,
   MonthPicker,
   SearchInput,
@@ -168,13 +169,24 @@ export function EmptyState({
   title,
   body,
   actions,
+  icon,
 }: {
   title: string;
   body?: string;
   actions?: ReactNode;
+  /** A Lucide icon element shown on a plate above the title. */
+  icon?: ReactNode;
 }) {
   return (
     <div className="flex flex-col items-start gap-3 rounded-md border border-dashed border-line-strong p-6">
+      {icon ? (
+        <span
+          aria-hidden
+          className="flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand"
+        >
+          {icon}
+        </span>
+      ) : null}
       <h2 className="text-heading text-ink">{title}</h2>
       {body ? <p className="text-ink-muted">{body}</p> : null}
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}

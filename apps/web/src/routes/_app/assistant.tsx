@@ -9,12 +9,21 @@ import { AI_MESSAGE_MAX_LENGTH, type AiMessage, hasRole } from '@facilitu/contra
 import { errorKey, formatMoney } from '@facilitu/i18n';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Sparkles, Trash2 } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { apiClient } from '../../api';
-import { Button, Card, Loading, Notice, PageHeader, TextArea } from '../../components/ui';
+import {
+  Button,
+  Card,
+  EmptyState,
+  Loading,
+  Notice,
+  PageHeader,
+  TextArea,
+} from '../../components/ui';
+import { buttonClass } from '../../lib/controls';
 import { cx } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
 import { useHideValues } from '../../lib/hide-values-context';
@@ -53,16 +62,22 @@ function AssistantPage() {
       {!hasRole(role, 'MEMBER') ? (
         <Notice tone="warning">{t('assistant.viewer')}</Notice>
       ) : !provider ? (
-        <Card className="flex flex-col items-start gap-3">
-          <p>{t('assistant.off')}</p>
-          {hasRole(role, 'ADMIN') ? (
-            <Link to="/settings" className="text-brand underline">
-              {t('assistant.turnOn')}
-            </Link>
-          ) : (
-            <p className="text-ink-muted">{t('assistant.askAdmin')}</p>
-          )}
-        </Card>
+        <EmptyState
+          icon={<Sparkles className="size-5" strokeWidth={1.75} />}
+          title={t('assistant.off')}
+          body={hasRole(role, 'ADMIN') ? t('assistant.offBody') : t('assistant.askAdmin')}
+          actions={
+            hasRole(role, 'ADMIN') ? (
+              <Link
+                to="/settings"
+                search={{ section: 'assistant' }}
+                className={buttonClass('primary')}
+              >
+                {t('assistant.turnOn')}
+              </Link>
+            ) : undefined
+          }
+        />
       ) : (
         <div className="grid min-w-0 gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
           <Conversations selected={conversationId} onSelect={setConversationId} />
