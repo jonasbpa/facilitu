@@ -79,6 +79,10 @@ services:
       TRUST_PROXY: '1'
       LOG_LEVEL: ${LOG_LEVEL:-log}
       LOG_FORMAT: json
+      AUTH_SECRET: ${AUTH_SECRET:?}
+      SIGNUP_MODE: ${SIGNUP_MODE:-invite}
+      # No email provider yet: emails are logged as due, invites are shared by link.
+      MAIL_TRANSPORT: log
     ports:
       - '127.0.0.1:${API_PORT:-3100}:3000'
     read_only: true
