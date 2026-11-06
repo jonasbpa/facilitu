@@ -332,7 +332,18 @@
       "matchText": "A descrição contém",
       "category": "Categoria",
       "account": "Só nesta conta"
-    }
+    },
+    "tabsLabel": "Tipos de categoria e regras",
+    "tabCount": "{{label}} · {{count}}",
+    "showArchived_one": "Mostrar {{count}} arquivada",
+    "showArchived_other": "Mostrar {{count}} arquivadas",
+    "subcategories_zero": "Sem subcategorias",
+    "subcategories_one": "{{count}} subcategoria",
+    "subcategories_other": "{{count}} subcategorias",
+    "editNamed": "Editar {{name}}",
+    "addChild": "Adicionar subcategoria",
+    "contains": "Contém",
+    "noRulesBody": "Crie uma regra para categorizar sozinho os lançamentos de um estabelecimento."
   },
   "importPage": {
     "title": "Importar extrato",

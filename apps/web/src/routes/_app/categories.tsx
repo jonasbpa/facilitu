@@ -7,9 +7,10 @@ import {
 import type { Category, CategoryKind } from '@facilitu/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { Plus, Trash2 } from 'lucide-react';
+import { ArrowRight, Pencil, Plus, Trash2, Wand2 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { z } from 'zod';
 
 import { apiClient } from '../../api';
 import { CategoryChip } from '../../components/money';
@@ -18,31 +19,49 @@ import {
   Button,
   Card,
   Dialog,
+  EmptyState,
+  IconButton,
   Loading,
   Notice,
   PageHeader,
+  SegmentedControl,
   SelectField,
   SelectItem,
+  StatusPill,
+  Switch,
   TextField,
 } from '../../components/ui';
+import { categoryMark } from '../../lib/chart-colors';
+import { cx, focusRing } from '../../lib/cx';
 import { errorMessage, fieldErrors } from '../../lib/errors';
 
+const kinds: CategoryKind[] = ['EXPENSE', 'INCOME', 'TRANSFER'];
+const tabs = ['EXPENSE', 'INCOME', 'TRANSFER', 'rules'] as const;
+type Tab = (typeof tabs)[number];
+
 export const Route = createFileRoute('/_app/categories')({
+  validateSearch: z.object({ tab: z.enum(tabs).optional() }),
   component: CategoriesPage,
 });
 
-const kinds: CategoryKind[] = ['EXPENSE', 'INCOME', 'TRANSFER'];
+interface Draft {
+  category?: Category;
+  kind?: CategoryKind;
+  parentId?: string;
+}
 
 function CategoriesPage() {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const name = useCategoryName();
+  const navigate = Route.useNavigate();
+  const tab: Tab = Route.useSearch().tab ?? 'EXPENSE';
   const queryClient = useQueryClient();
   const categories = useQuery(categoriesQueryOptions(apiClient));
   const rules = useQuery(rulesQueryOptions(apiClient));
   const accounts = useQuery(accountsQueryOptions(apiClient));
-  const [creating, setCreating] = useState(false);
-  const [editing, setEditing] = useState<Category | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [ruleOpen, setRuleOpen] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const deleteRule = useMutation({
     mutationFn: (id: string) => apiClient.deleteRule(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.rules() }),
@@ -51,6 +70,20 @@ function CategoriesPage() {
   if (categories.isPending) return <Loading />;
   const all = categories.data ?? [];
   const byId = new Map(all.map((category) => [category.id, category]));
+  const ruleList = rules.data ?? [];
+  const byName = (a: Category, b: Category) => name(a).localeCompare(name(b), 'pt-BR');
+  const visible = (category: Category) => showArchived || !category.archived;
+  const kind = tab === 'rules' ? null : tab;
+  const tops = kind
+    ? all
+        .filter((category) => category.kind === kind && !category.parentId && visible(category))
+        .sort(byName)
+    : [];
+  const archivedCount = kind
+    ? all.filter((category) => category.kind === kind && category.archived).length
+    : 0;
+  const activeCount = (value: CategoryKind) =>
+    all.filter((category) => category.kind === value && !category.archived).length;
 
   return (
     <>
@@ -59,76 +92,192 @@ function CategoriesPage() {
         actions={
           <>
             <Button
-              icon={<Plus aria-hidden className="size-4" />}
+              variant="secondary"
+              icon={<Wand2 aria-hidden className="size-4" />}
               onClick={() => setRuleOpen(true)}
             >
               {t('categoriesPage.addRule')}
             </Button>
-            <Button variant="secondary" onClick={() => setCreating(true)}>
+            <Button
+              icon={<Plus aria-hidden className="size-4" />}
+              onClick={() => setDraft({ kind: kind ?? 'EXPENSE' })}
+            >
               {t('categoriesPage.add')}
             </Button>
           </>
         }
       />
-      <Card>
-        <h2 className="text-heading">{t('categoriesPage.rulesTitle')}</h2>
-        <p className="text-ink-muted">{t('categoriesPage.rulesBody')}</p>
-        {(rules.data ?? []).length === 0 ? (
-          <p className="mt-3 text-ink-muted">{t('categoriesPage.noRules')}</p>
-        ) : (
-          <ul className="mt-3 flex flex-col divide-y divide-line">
-            {(rules.data ?? []).map((rule) => (
-              <li key={rule.id} className="flex items-center gap-3 py-2">
-                <span className="min-w-0 flex-1">
-                  {t('categoriesPage.ruleText', { text: rule.matchText })}{' '}
-                  <CategoryChip category={byId.get(rule.categoryId)} categories={all} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedControl
+          label={t('categoriesPage.tabsLabel')}
+          value={tab}
+          onValueChange={(value) => void navigate({ search: { tab: value } })}
+          options={[
+            ...kinds.map((value) => ({
+              value,
+              label: t('categoriesPage.tabCount', {
+                label: t(`categoriesPage.kinds.${value}`),
+                count: activeCount(value),
+              }),
+            })),
+            {
+              value: 'rules' as const,
+              label: t('categoriesPage.tabCount', {
+                label: t('categoriesPage.rulesTitle'),
+                count: ruleList.length,
+              }),
+            },
+          ]}
+          className="max-w-full overflow-x-auto"
+        />
+        {kind && archivedCount > 0 ? (
+          <label className="flex items-center gap-2 text-ink-muted">
+            <Switch checked={showArchived} onCheckedChange={setShowArchived} />
+            {t('categoriesPage.showArchived', { count: archivedCount })}
+          </label>
+        ) : null}
+      </div>
+
+      {kind ? (
+        <ul className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {tops.map((top) => {
+            const children = all
+              .filter((child) => child.parentId === top.id && visible(child))
+              .sort(byName);
+            return (
+              <li
+                key={top.id}
+                className={cx(
+                  'flex flex-col overflow-hidden rounded-md border border-line bg-surface-raised',
+                  top.archived && 'opacity-60',
+                )}
+              >
+                <div className="flex items-center gap-3 px-4 pt-4 pb-3">
+                  <span
+                    aria-hidden
+                    className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-sunken"
+                  >
+                    <span className={cx('size-3 rounded-full', categoryMark(top, all))} />
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-body-strong">{name(top)}</span>
+                    <span className="text-caption text-ink-muted normal-case">
+                      {top.archived
+                        ? t('categoriesPage.archived')
+                        : t('categoriesPage.subcategories', { count: children.length })}
+                    </span>
+                  </span>
+                  <IconButton
+                    size="sm"
+                    label={t('categoriesPage.editNamed', { name: name(top) })}
+                    onClick={() => setDraft({ category: top })}
+                  >
+                    <Pencil aria-hidden className="size-4" />
+                  </IconButton>
+                </div>
+                <ul className="flex flex-1 flex-col border-t border-line py-1">
+                  {children.map((child) => (
+                    <li key={child.id}>
+                      <button
+                        type="button"
+                        onClick={() => setDraft({ category: child })}
+                        aria-label={t('categoriesPage.editNamed', { name: name(child) })}
+                        className={cx(
+                          'group flex h-9 w-full items-center gap-2 px-4 text-left text-ink hover:bg-surface-sunken',
+                          child.archived && 'opacity-60',
+                          focusRing,
+                        )}
+                      >
+                        <span className="flex-1 truncate">{name(child)}</span>
+                        {child.archived ? (
+                          <StatusPill>{t('categoriesPage.archived')}</StatusPill>
+                        ) : null}
+                        <Pencil
+                          aria-hidden
+                          className="size-3.5 text-ink-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                        />
+                      </button>
+                    </li>
+                  ))}
+                  <li className="mt-auto">
+                    <button
+                      type="button"
+                      onClick={() => setDraft({ kind: top.kind, parentId: top.id })}
+                      className={cx(
+                        'flex h-9 w-full items-center gap-2 px-4 text-left text-ink-muted hover:bg-surface-sunken hover:text-ink',
+                        focusRing,
+                      )}
+                    >
+                      <Plus aria-hidden className="size-4" />
+                      {t('categoriesPage.addChild')}
+                    </button>
+                  </li>
+                </ul>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <Card flush>
+          <div className="flex flex-col gap-1 px-4 pt-4 pb-3">
+            <h2 className="text-heading">{t('categoriesPage.rulesTitle')}</h2>
+            <p className="text-ink-muted">{t('categoriesPage.rulesBody')}</p>
+          </div>
+          {ruleList.length === 0 ? (
+            <div className="border-t border-line p-4">
+              <EmptyState
+                title={t('categoriesPage.noRules')}
+                body={t('categoriesPage.noRulesBody')}
+                actions={
+                  <Button size="sm" onClick={() => setRuleOpen(true)}>
+                    {t('categoriesPage.addRule')}
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+            <ul className="flex flex-col divide-y divide-line border-t border-line">
+              {ruleList.map((rule) => (
+                <li key={rule.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <span className="text-caption text-ink-muted uppercase">
+                    {t('categoriesPage.contains')}
+                  </span>
+                  <code className="rounded-sm border border-line bg-surface-sunken px-2 py-0.5 text-body">
+                    {rule.matchText}
+                  </code>
+                  <ArrowRight aria-hidden className="size-4 text-ink-muted" />
+                  <span className="min-w-0 flex-1">
+                    <CategoryChip category={byId.get(rule.categoryId)} categories={all} />
+                  </span>
                   {rule.accountId ? (
                     <span className="text-caption text-ink-muted normal-case">
-                      {' · '}
                       {accounts.data?.find((account) => account.id === rule.accountId)?.name}
                     </span>
                   ) : null}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t('categoriesPage.deleteRule', { text: rule.matchText })}
-                  icon={<Trash2 aria-hidden className="size-4" />}
-                  onClick={() => deleteRule.mutate(rule.id)}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-      {kinds.map((kind) => (
-        <Card key={kind}>
-          <h2 className="text-heading">{t(`categoriesPage.kinds.${kind}`)}</h2>
-          <ul className="mt-2 flex flex-col divide-y divide-line">
-            {all
-              .filter((category) => category.kind === kind && !category.parentId)
-              .sort((a, b) => name(a).localeCompare(name(b), 'pt-BR'))
-              .map((top) => (
-                <li key={top.id} className="py-2">
-                  <CategoryLine category={top} categories={all} onEdit={setEditing} />
-                  <ul className="ml-5 flex flex-col">
-                    {all
-                      .filter((child) => child.parentId === top.id)
-                      .sort((a, b) => name(a).localeCompare(name(b), 'pt-BR'))
-                      .map((child) => (
-                        <li key={child.id} className="py-1">
-                          <CategoryLine category={child} categories={all} onEdit={setEditing} />
-                        </li>
-                      ))}
-                  </ul>
+                  <IconButton
+                    size="sm"
+                    label={t('categoriesPage.deleteRule', { text: rule.matchText })}
+                    onClick={() => deleteRule.mutate(rule.id)}
+                    className="hover:bg-danger-soft hover:text-danger"
+                  >
+                    <Trash2 aria-hidden className="size-4" />
+                  </IconButton>
                 </li>
               ))}
-          </ul>
+            </ul>
+          )}
         </Card>
-      ))}
-      <CategoryDialog open={creating} categories={all} onClose={() => setCreating(false)} />
-      {editing ? (
-        <CategoryDialog open category={editing} categories={all} onClose={() => setEditing(null)} />
+      )}
+
+      {draft ? (
+        <CategoryDialog
+          open
+          {...(draft.category ? { category: draft.category } : {})}
+          initialKind={draft.kind ?? 'EXPENSE'}
+          initialParentId={draft.parentId ?? ''}
+          categories={all}
+          onClose={() => setDraft(null)}
+        />
       ) : null}
       <RuleDialog
         open={ruleOpen}
@@ -140,42 +289,19 @@ function CategoriesPage() {
   );
 }
 
-function CategoryLine({
-  category,
-  categories,
-  onEdit,
-}: {
-  category: Category;
-  categories: Category[];
-  onEdit: (category: Category) => void;
-}) {
-  const { t } = useTranslation(['common', 'errors', 'categories']);
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span className={category.archived ? 'opacity-60' : ''}>
-        <CategoryChip category={category} categories={categories} />
-        {category.archived ? (
-          <span className="text-caption text-ink-muted normal-case">
-            {' '}
-            · {t('categoriesPage.archived')}
-          </span>
-        ) : null}
-      </span>
-      <Button variant="ghost" size="sm" onClick={() => onEdit(category)}>
-        {t('common.edit')}
-      </Button>
-    </div>
-  );
-}
-
 function CategoryDialog({
   open,
   category,
+  initialKind = 'EXPENSE',
+  initialParentId = '',
   categories,
   onClose,
 }: {
   open: boolean;
   category?: Category;
+  /** Where a new category starts: the open tab, or the card's group for a subcategory. */
+  initialKind?: CategoryKind;
+  initialParentId?: string;
   categories: Category[];
   onClose: () => void;
 }) {
@@ -183,8 +309,8 @@ function CategoryDialog({
   const name = useCategoryName();
   const queryClient = useQueryClient();
   const [label, setLabel] = useState(category?.name ?? '');
-  const [kind, setKind] = useState<CategoryKind>(category?.kind ?? 'EXPENSE');
-  const [parentId, setParentId] = useState('');
+  const [kind, setKind] = useState<CategoryKind>(category?.kind ?? initialKind);
+  const [parentId, setParentId] = useState(initialParentId);
   const done = async () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.categories() });
     onClose();
