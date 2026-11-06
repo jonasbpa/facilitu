@@ -593,7 +593,7 @@ export function StatusPill({ tone = 'neutral', children }: { tone?: Tone; childr
         paddingVertical: 2,
       }}
     >
-      <Text variant="caption" color={look[tone].ink}>
+      <Text variant="caption" color={look[tone].ink} upper>
         {children}
       </Text>
     </View>

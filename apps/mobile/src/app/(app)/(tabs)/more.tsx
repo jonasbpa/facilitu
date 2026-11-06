@@ -31,11 +31,7 @@ function Group({ label, items }: { label: string; items: readonly Item[] }) {
         {items.map((item, index) => (
           <View key={item.href}>
             {index > 0 ? <Divider /> : null}
-            <NavRow
-              icon={item.icon}
-              label={item.label}
-              onPress={() => router.push(item.href)}
-            />
+            <NavRow icon={item.icon} label={item.label} onPress={() => router.push(item.href)} />
           </View>
         ))}
       </Card>
