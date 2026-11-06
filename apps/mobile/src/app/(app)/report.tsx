@@ -3,13 +3,24 @@ import { addMonths, thisMonth } from '@facilitu/domain';
 import { formatMoney } from '@facilitu/i18n';
 import { space } from '@facilitu/tokens';
 import { useQuery } from '@tanstack/react-query';
+import { ArrowDownLeft, ArrowUpRight, Scale } from 'lucide-react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Meter } from '@/components/charts';
 import { Amount, MonthStepper } from '@/components/money';
-import { Card, Col, Divider, ErrorNotice, Loading, Row, Screen, Text } from '@/components/ui';
+import {
+  Card,
+  Col,
+  Divider,
+  ErrorNotice,
+  Loading,
+  Row,
+  Screen,
+  StatRow,
+  Text,
+} from '@/components/ui';
 import { apiClient } from '@/lib/api';
 import { useCategoryName } from '@/lib/category';
 import { useHideValues } from '@/lib/hide-values-context';
@@ -71,25 +82,25 @@ export default function ReportPage() {
     <Screen>
       {header}
       <Text color="inkMuted">{t('report.body')}</Text>
-      <Card>
-        <Row justify="space-between">
-          <Text variant="caption" color="inkMuted" upper>
-            {t('dashboard.income')}
-          </Text>
-          <Amount cents={summary.inCents} />
-        </Row>
-        <Row justify="space-between">
-          <Text variant="caption" color="inkMuted" upper>
-            {t('dashboard.spending')}
-          </Text>
-          <Amount cents={summary.outCents} />
-        </Row>
-        <Row justify="space-between">
-          <Text variant="caption" color="inkMuted" upper>
-            {t('dashboard.net')}
-          </Text>
-          <Amount cents={summary.inCents - summary.outCents} signed />
-        </Row>
+      <Card gap={space[3]}>
+        <StatRow
+          icon={ArrowDownLeft}
+          tone="positive"
+          label={t('dashboard.income')}
+          value={<Amount cents={summary.inCents} />}
+        />
+        <StatRow
+          icon={ArrowUpRight}
+          tone="neutral"
+          label={t('dashboard.spending')}
+          value={<Amount cents={summary.outCents} />}
+        />
+        <StatRow
+          icon={Scale}
+          tone="brand"
+          label={t('dashboard.net')}
+          value={<Amount cents={summary.inCents - summary.outCents} signed />}
+        />
       </Card>
 
       <Card gap={0}>

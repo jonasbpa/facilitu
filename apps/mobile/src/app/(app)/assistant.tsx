@@ -11,7 +11,7 @@ import { errorKey, formatMoney } from '@facilitu/i18n';
 import { radius, space } from '@facilitu/tokens';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, Stack } from 'expo-router';
-import { Plus, Send, Square, Trash2 } from 'lucide-react-native';
+import { Plus, Send, Sparkles, Square, Trash2 } from 'lucide-react-native';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -25,11 +25,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   Button,
-  Card,
   Col,
+  EmptyState,
   ErrorNotice,
   IconButton,
-  LinkText,
   Loading,
   Notice,
   Row,
@@ -100,14 +99,16 @@ export default function AssistantPage() {
     return (
       <Screen>
         {title}
-        <Card>
-          <Text>{t('assistant.off')}</Text>
-          {hasRole(role, 'ADMIN') ? (
-            <LinkText onPress={() => router.push('/settings')}>{t('assistant.turnOn')}</LinkText>
-          ) : (
-            <Text color="inkMuted">{t('assistant.askAdmin')}</Text>
-          )}
-        </Card>
+        <EmptyState
+          icon={Sparkles}
+          title={t('assistant.off')}
+          body={hasRole(role, 'ADMIN') ? t('assistant.offBody') : t('assistant.askAdmin')}
+          actions={
+            hasRole(role, 'ADMIN') ? (
+              <Button onPress={() => router.push('/settings')}>{t('assistant.turnOn')}</Button>
+            ) : undefined
+          }
+        />
       </Screen>
     );
   }

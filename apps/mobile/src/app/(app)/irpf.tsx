@@ -91,7 +91,7 @@ export default function IrpfPage() {
         <>
           <Card gap={space[4]}>
             <Col gap={space[1]}>
-              <Text variant="caption" color="inkMuted" upper>
+              <Text variant="bodyStrong" color="inkMuted">
                 {t('irpf.total')}
               </Text>
               <Amount cents={irpf.data.totalCents} display />

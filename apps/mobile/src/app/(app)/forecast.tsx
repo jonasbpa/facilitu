@@ -10,7 +10,7 @@ import { formatDate } from '@facilitu/i18n';
 import { space } from '@facilitu/tokens';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
-import { Pencil, Plus } from 'lucide-react-native';
+import { Flag, Pencil, Plus, TrendingDown, Wallet } from 'lucide-react-native';
 import { useState } from 'react';
 import { View } from 'react-native';
 
@@ -27,8 +27,10 @@ import {
   Notice,
   Row,
   Screen,
+  SegmentedControl,
   SelectField,
   Sheet,
+  StatRow,
   Text,
   TextField,
 } from '@/components/ui';
@@ -57,7 +59,7 @@ export default function ForecastPage() {
   return (
     <Screen>
       <Stack.Screen options={{ title: t('forecast.title') }} />
-      <SelectField
+      <SegmentedControl
         label={t('forecast.horizon')}
         value={String(days)}
         options={horizons.map((value) => ({
@@ -90,30 +92,30 @@ export default function ForecastPage() {
               })}
             </Notice>
           ) : null}
-          <Card>
-            <Col gap={space[1]}>
-              <Text variant="caption" color="inkMuted" upper>
-                {t('forecast.start')}
-              </Text>
-              <Amount cents={forecast.data.startBalanceCents} />
-            </Col>
-            <Col gap={space[1]}>
-              <Text variant="caption" color="inkMuted" upper>
-                {t('forecast.lowest')}
-              </Text>
-              <Amount cents={forecast.data.lowest.balanceCents} />
-              <Text variant="caption" color="inkMuted">
-                {t('forecast.lowestOn', {
-                  date: formatDate(forecast.data.lowest.date, 'sentence'),
-                })}
-              </Text>
-            </Col>
-            <Col gap={space[1]}>
-              <Text variant="caption" color="inkMuted" upper>
-                {t('forecast.end')}
-              </Text>
-              <Amount cents={forecast.data.endBalanceCents} />
-            </Col>
+          <Card gap={space[3]}>
+            <StatRow
+              icon={Wallet}
+              tone="brand"
+              label={t('forecast.start')}
+              value={<Amount cents={forecast.data.startBalanceCents} />}
+            />
+            <StatRow
+              icon={TrendingDown}
+              tone="neutral"
+              label={t('forecast.lowest')}
+              value={<Amount cents={forecast.data.lowest.balanceCents} />}
+            />
+            <Text variant="caption" color="inkMuted" style={{ textAlign: 'right' }}>
+              {t('forecast.lowestOn', {
+                date: formatDate(forecast.data.lowest.date, 'sentence'),
+              })}
+            </Text>
+            <StatRow
+              icon={Flag}
+              tone="neutral"
+              label={t('forecast.end')}
+              value={<Amount cents={forecast.data.endBalanceCents} />}
+            />
           </Card>
           <Card>
             <ChartFrame

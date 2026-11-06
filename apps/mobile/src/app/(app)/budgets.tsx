@@ -5,7 +5,7 @@ import { formatMoney, formatPercent } from '@facilitu/i18n';
 import { space } from '@facilitu/tokens';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { Pencil, Plus } from 'lucide-react-native';
+import { ArrowUpRight, CircleDashed, Gauge, Pencil, Plus } from 'lucide-react-native';
 import { useState } from 'react';
 import { View } from 'react-native';
 
@@ -25,6 +25,7 @@ import {
   Screen,
   SelectField,
   Sheet,
+  StatRow,
   StatusPill,
   Text,
   TextField,
@@ -64,12 +65,27 @@ export default function BudgetsPage() {
       ) : null}
       {overview.data && overview.data.budgets.length > 0 ? (
         <>
-          <Card>
-            <Figure label={t('budgets.total')} cents={overview.data.totalBudgetCents} />
-            <Figure label={t('budgets.spent')} cents={overview.data.totalSpentCents} />
-            <Figure label={t('budgets.unbudgeted')} cents={overview.data.unbudgetedSpentCents} />
+          <Card gap={space[3]}>
+            <StatRow
+              icon={Gauge}
+              tone="brand"
+              label={t('budgets.total')}
+              value={<Amount cents={overview.data.totalBudgetCents} />}
+            />
+            <StatRow
+              icon={ArrowUpRight}
+              tone="neutral"
+              label={t('budgets.spent')}
+              value={<Amount cents={overview.data.totalSpentCents} />}
+            />
+            <StatRow
+              icon={CircleDashed}
+              tone="neutral"
+              label={t('budgets.unbudgeted')}
+              value={<Amount cents={overview.data.unbudgetedSpentCents} />}
+            />
             {overview.data.monthElapsed > 0 && overview.data.monthElapsed < 1 ? (
-              <Text color="inkMuted">
+              <Text variant="caption" color="inkMuted" style={{ textAlign: 'right' }}>
                 {t('budgets.pace', { percent: formatPercent(overview.data.monthElapsed) })}
               </Text>
             ) : null}
@@ -97,17 +113,6 @@ export default function BudgetsPage() {
         />
       ) : null}
     </Screen>
-  );
-}
-
-function Figure({ label, cents }: { label: string; cents: number }) {
-  return (
-    <Row justify="space-between" gap={space[3]}>
-      <Text variant="caption" color="inkMuted" upper>
-        {label}
-      </Text>
-      <Amount cents={cents} />
-    </Row>
   );
 }
 
