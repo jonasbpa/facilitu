@@ -1104,3 +1104,52 @@ export function SectionLabel({
     </Row>
   );
 }
+
+/** Tabs as chips that scroll sideways: settings sections, category kinds. */
+export function ChipTabs<Value extends string>({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: Value;
+  onChange: (value: Value) => void;
+  options: readonly { value: Value; label: string }[];
+}) {
+  const { colors } = useTheme();
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={{ gap: space[2] }}
+      accessibilityRole="tablist"
+      accessibilityLabel={label}
+    >
+      {options.map((option) => {
+        const active = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            onPress={() => onChange(option.value)}
+            style={{
+              minHeight: 36,
+              paddingHorizontal: space[3],
+              justifyContent: 'center',
+              borderRadius: radius.full,
+              borderWidth: 1,
+              borderColor: active ? colors.ink : colors.lineStrong,
+              backgroundColor: active ? colors.ink : colors.surfaceRaised,
+            }}
+          >
+            <Text variant="bodyStrong" color={active ? 'surface' : 'inkMuted'}>
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}

@@ -11,13 +11,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { Monitor, Share2, Smartphone } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, Share, View } from 'react-native';
+import { Share, View } from 'react-native';
 
 import { AssistantSettings } from '@/components/assistant-settings';
 import { PushSettings } from '@/components/push-settings';
 import {
   Avatar,
   Button,
+  ChipTabs,
   Col,
   Divider,
   IconPlate,
@@ -41,53 +42,18 @@ import { useTheme } from '@/lib/theme';
 const sections = ['household', 'members', 'notifications', 'assistant', 'security'] as const;
 type Section = (typeof sections)[number];
 
-/** The web's section menu as a row of chips that scrolls sideways. */
-function SectionChips({ value, onChange }: { value: Section; onChange: (next: Section) => void }) {
-  const t = useT();
-  const { colors } = useTheme();
-  return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{ gap: space[2] }}
-      accessibilityRole="tablist"
-      accessibilityLabel={t('settings.sectionsLabel')}
-    >
-      {sections.map((key) => {
-        const active = key === value;
-        return (
-          <Pressable
-            key={key}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
-            onPress={() => onChange(key)}
-            style={{
-              minHeight: 36,
-              paddingHorizontal: space[3],
-              justifyContent: 'center',
-              borderRadius: radius.full,
-              borderWidth: 1,
-              borderColor: active ? colors.ink : colors.lineStrong,
-              backgroundColor: active ? colors.ink : colors.surfaceRaised,
-            }}
-          >
-            <Text variant="bodyStrong" color={active ? 'surface' : 'inkMuted'}>
-              {t(`settings.sections.${key}`)}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </ScrollView>
-  );
-}
-
 export default function SettingsPage() {
   const t = useT();
   const [section, setSection] = useState<Section>('household');
   return (
     <Screen>
       <Stack.Screen options={{ title: t('settings.title') }} />
-      <SectionChips value={section} onChange={setSection} />
+      <ChipTabs
+        label={t('settings.sectionsLabel')}
+        value={section}
+        onChange={setSection}
+        options={sections.map((key) => ({ value: key, label: t(`settings.sections.${key}`) }))}
+      />
       {section === 'household' ? (
         <>
           <HouseholdNameSection />
