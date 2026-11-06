@@ -14,7 +14,7 @@ import type {
 import {
   centsFromDb,
   centsToDb,
-  flowsByCategory,
+  loadBudgetStatus,
   loadCardStates,
   monthlyFlows,
   type Prisma,
@@ -22,14 +22,12 @@ import {
 } from '@facilitu/db';
 import {
   addMonths,
-  budgetLevel,
   daysInMonth,
   emergencyFundTarget,
   type ForecastBill,
   forecastCashFlow,
   fromDateOnly,
   type Month,
-  monthBounds,
   monthlyNeeded,
   monthOf,
   monthsUntil,
@@ -74,45 +72,9 @@ export class PlanningService {
     const scope = scopeOf(auth);
     const today = todayIn();
     const target = month ?? monthOf(today);
-    const { from, to } = monthBounds(target);
-    const [budgets, categories, flows] = await this.prisma.tenant(scope, (tx) =>
-      Promise.all([
-        tx.budget.findMany({ where: { workspaceId: scope.workspaceId } }),
-        tx.category.findMany({
-          where: { workspaceId: scope.workspaceId },
-          select: { id: true, parentId: true },
-        }),
-        flowsByCategory(tx, scope.workspaceId, from, to),
-      ]),
+    const status = await this.prisma.tenant(scope, (tx) =>
+      loadBudgetStatus(tx, scope.workspaceId, target),
     );
-    const parentOf = new Map(categories.map((category) => [category.id, category.parentId]));
-    const spentIn = (categoryId: string) =>
-      flows
-        .filter(
-          (flow) =>
-            flow.categoryId === categoryId ||
-            (flow.categoryId !== null && parentOf.get(flow.categoryId) === categoryId),
-        )
-        .reduce((sum, flow) => sum + flow.outCents - flow.inCents, 0);
-    const budgeted = new Set(budgets.map((budget) => budget.categoryId));
-    // A subcategory's spending is covered when it or its parent has a budget.
-    const covered = (categoryId: string | null) =>
-      categoryId !== null &&
-      (budgeted.has(categoryId) || budgeted.has(parentOf.get(categoryId) ?? ''));
-    const items = budgets.map((budget) => {
-      const spentCents = Math.max(0, spentIn(budget.categoryId));
-      const amountCents = centsFromDb(budget.amountCents);
-      return {
-        categoryId: budget.categoryId,
-        amountCents,
-        spentCents,
-        level: budgetLevel(spentCents, amountCents),
-      };
-    });
-    const totalOut = flows.reduce((sum, flow) => sum + flow.outCents, 0);
-    const coveredOut = flows
-      .filter((flow) => covered(flow.categoryId))
-      .reduce((sum, flow) => sum + flow.outCents, 0);
     const current = monthOf(today);
     const monthElapsed =
       target < current
@@ -122,10 +84,12 @@ export class PlanningService {
           : Number(today.slice(8, 10)) / daysInMonth(target);
     return {
       month: target,
-      budgets: items.sort((a, b) => b.spentCents / b.amountCents - a.spentCents / a.amountCents),
-      totalBudgetCents: items.reduce((sum, item) => sum + item.amountCents, 0),
-      totalSpentCents: items.reduce((sum, item) => sum + item.spentCents, 0),
-      unbudgetedSpentCents: Math.max(0, totalOut - coveredOut),
+      budgets: status.budgets.sort(
+        (a, b) => b.spentCents / b.amountCents - a.spentCents / a.amountCents,
+      ),
+      totalBudgetCents: status.budgets.reduce((sum, item) => sum + item.amountCents, 0),
+      totalSpentCents: status.budgets.reduce((sum, item) => sum + item.spentCents, 0),
+      unbudgetedSpentCents: status.unbudgetedSpentCents,
       monthElapsed,
     };
   }
