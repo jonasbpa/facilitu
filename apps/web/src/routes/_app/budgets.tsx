@@ -25,13 +25,13 @@ import {
   SelectField,
   SelectItem,
   StatusPill,
-  TextField,
+  MoneyField,
 } from '../../components/ui';
 import { useCategoryName } from '../../lib/category-name';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
 import { useHideValues } from '../../lib/hide-values-context';
-import { centsToInput, parseMoneyInput, thisMonth } from '@facilitu/domain';
+import { thisMonth } from '@facilitu/domain';
 
 export const Route = createFileRoute('/_app/budgets')({
   validateSearch: z.object({
@@ -208,14 +208,13 @@ function BudgetDialog({
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const queryClient = useQueryClient();
   const [categoryId, setCategoryId] = useState(budget?.categoryId ?? '');
-  const [amount, setAmount] = useState(budget ? centsToInput(budget.amountCents) : '');
-  const cents = parseMoneyInput(amount);
+  const [cents, setCents] = useState(budget?.amountCents ?? 0);
   const done = async () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.budgets() });
     onClose();
   };
   const save = useMutation({
-    mutationFn: () => apiClient.setBudget(categoryId, cents ?? 0),
+    mutationFn: () => apiClient.setBudget(categoryId, cents),
     onSuccess: done,
   });
   const remove = useMutation({
@@ -242,15 +241,11 @@ function BudgetDialog({
           </SelectItem>
           <CategoryOptions categories={categories} kind="EXPENSE" />
         </SelectField>
-        <TextField
+        <MoneyField
           label={t('budgets.amount')}
           hint={t('budgets.amountHint')}
-          inputMode="decimal"
-          value={amount}
-          error={
-            amount && (cents === null || cents <= 0) ? t('errors:validation.INVALID') : undefined
-          }
-          onChange={(event) => setAmount(event.target.value)}
+          value={cents}
+          onValueChange={setCents}
         />
         {save.isError ? <Notice tone="danger">{errorMessage(t, save.error)}</Notice> : null}
         <div className="flex flex-wrap justify-between gap-2">
@@ -265,11 +260,7 @@ function BudgetDialog({
             <Button variant="secondary" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button
-              type="submit"
-              loading={save.isPending}
-              disabled={!categoryId || cents === null || cents <= 0}
-            >
+            <Button type="submit" loading={save.isPending} disabled={!categoryId || cents <= 0}>
               {t('common.save')}
             </Button>
           </div>

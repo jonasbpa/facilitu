@@ -29,10 +29,10 @@ import {
   SegmentedControl,
   SelectField,
   SelectItem,
+  MoneyField,
   TextField,
 } from '../../components/ui';
 import { errorMessage, fieldErrors } from '../../lib/errors';
-import { centsToInput, parseMoneyInput } from '@facilitu/domain';
 
 const horizons = [30, 60, 90, 180] as const;
 
@@ -229,14 +229,12 @@ function RecurringDialog({
   const [direction, setDirection] = useState<'in' | 'out'>(
     entry && entry.amountCents > 0 ? 'in' : 'out',
   );
-  const [amount, setAmount] = useState(entry ? centsToInput(Math.abs(entry.amountCents)) : '');
+  const [magnitude, setMagnitude] = useState(entry ? Math.abs(entry.amountCents) : 0);
   const [day, setDay] = useState(entry ? String(entry.dayOfMonth) : '');
   const [categoryId, setCategoryId] = useState(entry?.categoryId ?? '');
   const [startMonth, setStartMonth] = useState(entry?.startMonth ?? '');
   const [endMonth, setEndMonth] = useState(entry?.endMonth ?? '');
-  const magnitude = parseMoneyInput(amount);
-  const amountCents =
-    magnitude === null ? null : Math.abs(magnitude) * (direction === 'in' ? 1 : -1);
+  const amountCents = magnitude * (direction === 'in' ? 1 : -1);
 
   const done = async () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.recurring() });
@@ -247,7 +245,7 @@ function RecurringDialog({
     mutationFn: () => {
       const body = {
         name,
-        amountCents: amountCents ?? 0,
+        amountCents,
         dayOfMonth: Number(day),
       };
       if (entry) {
@@ -296,12 +294,11 @@ function RecurringDialog({
           <SelectItem value="in">{t('forecast.fields.income')}</SelectItem>
         </SelectField>
         <div className="grid gap-4 sm:grid-cols-2">
-          <TextField
+          <MoneyField
             label={t('forecast.fields.amount')}
-            inputMode="decimal"
-            value={amount}
+            value={magnitude}
             error={fields.amountCents}
-            onChange={(event) => setAmount(event.target.value)}
+            onValueChange={setMagnitude}
           />
           <TextField
             label={t('forecast.fields.day')}

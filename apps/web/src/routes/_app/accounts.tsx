@@ -31,15 +31,11 @@ import {
   PageHeader,
   SelectField,
   SelectItem,
+  MoneyField,
   StatusPill,
   TextField,
 } from '../../components/ui';
-import {
-  centsToInput,
-  connectionAttention,
-  connectionTone,
-  parseMoneyInput,
-} from '@facilitu/domain';
+import { connectionAttention, connectionTone } from '@facilitu/domain';
 import { errorMessage, fieldErrors } from '../../lib/errors';
 import { useSyncStatus } from '../../lib/realtime-status';
 
@@ -324,12 +320,11 @@ function AccountDialog({
   const [name, setName] = useState(account?.name ?? '');
   const [type, setType] = useState<AccountType>(account?.type ?? 'CHECKING');
   const [visibility, setVisibility] = useState<Visibility>(account?.visibility ?? 'SHARED');
-  const [balance, setBalance] = useState(account ? centsToInput(account.balanceCents) : '0,00');
+  const [balanceCents, setBalanceCents] = useState(account?.balanceCents ?? 0);
   const [closingDay, setClosingDay] = useState(account?.closingDay?.toString() ?? '');
   const [dueDay, setDueDay] = useState(account?.dueDay?.toString() ?? '');
   const isOwner = !account || account.ownerId === me.data?.user.id;
   const manual = !account || account.source !== 'PROVIDER';
-  const balanceCents = parseMoneyInput(balance);
   const day = (value: string) => (value ? Number(value) : null);
 
   const save = useMutation({
@@ -339,14 +334,14 @@ function AccountDialog({
           name,
           type,
           visibility,
-          balanceCents: balanceCents ?? 0,
+          balanceCents,
           ...(type === 'CREDIT_CARD' && day(closingDay) ? { closingDay: Number(closingDay) } : {}),
           ...(type === 'CREDIT_CARD' && day(dueDay) ? { dueDay: Number(dueDay) } : {}),
         });
       }
       const patch: UpdateAccountRequest = { name };
       if (isOwner) patch.visibility = visibility;
-      if (manual && balanceCents !== null) patch.balanceCents = balanceCents;
+      if (manual) patch.balanceCents = balanceCents;
       if (account.type === 'CREDIT_CARD') {
         patch.closingDay = day(closingDay);
         patch.dueDay = day(dueDay);
@@ -399,12 +394,12 @@ function AccountDialog({
           </SelectField>
         )}
         {manual ? (
-          <TextField
+          <MoneyField
             label={t('accounts.fields.balance')}
-            inputMode="decimal"
-            value={balance}
-            error={balanceCents === null ? t('errors:validation.INVALID') : fields.balanceCents}
-            onChange={(event) => setBalance(event.target.value)}
+            allowNegative
+            value={balanceCents}
+            error={fields.balanceCents}
+            onValueChange={setBalanceCents}
           />
         ) : null}
         {(account?.type ?? type) === 'CREDIT_CARD' ? (
@@ -449,11 +444,7 @@ function AccountDialog({
             <Button variant="secondary" onClick={onClose}>
               {t('common.cancel')}
             </Button>
-            <Button
-              type="submit"
-              loading={save.isPending}
-              disabled={manual && balanceCents === null}
-            >
+            <Button type="submit" loading={save.isPending}>
               {t('common.save')}
             </Button>
           </div>

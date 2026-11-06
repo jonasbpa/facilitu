@@ -22,12 +22,12 @@ import {
   SelectField,
   SelectItem,
   StatusPill,
+  MoneyField,
   TextField,
 } from '../../components/ui';
 import { cx } from '../../lib/cx';
 import { errorMessage, fieldErrors } from '../../lib/errors';
 import { useHideValues } from '../../lib/hide-values-context';
-import { centsToInput, parseMoneyInput } from '@facilitu/domain';
 
 export const Route = createFileRoute('/_app/goals')({
   component: GoalsPage,
@@ -231,18 +231,10 @@ function GoalDialog({
   const queryClient = useQueryClient();
   const [name, setName] = useState(goal?.name ?? draft?.name ?? '');
   const [kind, setKind] = useState<GoalKind>(goal?.kind ?? draft?.kind ?? 'SAVINGS');
-  const [target, setTarget] = useState(
-    goal
-      ? centsToInput(goal.targetCents)
-      : draft?.targetCents
-        ? centsToInput(draft.targetCents)
-        : '',
-  );
+  const [targetCents, setTargetCents] = useState(goal?.targetCents ?? draft?.targetCents ?? 0);
   const [targetDate, setTargetDate] = useState(goal?.targetDate ?? '');
   const [accountId, setAccountId] = useState(goal?.accountId ?? '');
-  const [saved, setSaved] = useState(goal ? centsToInput(goal.savedCents) : '0,00');
-  const targetCents = parseMoneyInput(target);
-  const savedCents = parseMoneyInput(saved);
+  const [savedCents, setSavedCents] = useState(goal?.savedCents ?? 0);
   const savable = accounts.filter(
     (account) => !account.archived && account.type !== 'CREDIT_CARD' && account.type !== 'LOAN',
   );
@@ -256,19 +248,19 @@ function GoalDialog({
       if (goal) {
         return apiClient.updateGoal(goal.id, {
           name,
-          targetCents: targetCents ?? 0,
+          targetCents,
           targetDate: targetDate || null,
           accountId: accountId || null,
-          ...(savedCents !== null ? { savedCents } : {}),
+          savedCents,
         });
       }
       return apiClient.createGoal({
         name,
         kind,
-        targetCents: targetCents ?? 0,
+        targetCents,
         ...(targetDate ? { targetDate } : {}),
         ...(accountId ? { accountId } : {}),
-        savedCents: savedCents ?? 0,
+        savedCents,
       });
     },
     onSuccess: done,
@@ -307,12 +299,11 @@ function GoalDialog({
             <SelectItem value="EMERGENCY_FUND">{t('goals.kinds.EMERGENCY_FUND')}</SelectItem>
           </SelectField>
         )}
-        <TextField
+        <MoneyField
           label={t('goals.fields.target')}
-          inputMode="decimal"
-          value={target}
+          value={targetCents}
           error={fields.targetCents}
-          onChange={(event) => setTarget(event.target.value)}
+          onValueChange={setTargetCents}
         />
         <DateField
           label={t('goals.fields.targetDate')}
@@ -334,12 +325,11 @@ function GoalDialog({
           ))}
         </SelectField>
         {accountId ? null : (
-          <TextField
+          <MoneyField
             label={t('goals.fields.saved')}
-            inputMode="decimal"
-            value={saved}
+            value={savedCents}
             error={fields.savedCents}
-            onChange={(event) => setSaved(event.target.value)}
+            onValueChange={setSavedCents}
           />
         )}
         {save.isError && Object.keys(fields).length === 0 ? (
@@ -369,7 +359,7 @@ function GoalDialog({
             <Button
               type="submit"
               loading={save.isPending}
-              disabled={!name.trim() || targetCents === null || targetCents <= 0}
+              disabled={!name.trim() || targetCents <= 0}
             >
               {t('common.save')}
             </Button>

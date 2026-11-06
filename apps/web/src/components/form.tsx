@@ -1,4 +1,5 @@
 import { formatDate, formatMonth } from '@facilitu/i18n';
+import { formatMoneyInput, maskMoneyInput } from '@facilitu/domain';
 import * as CheckboxPrimitive from '@radix-ui/react-checkbox';
 import * as Popover from '@radix-ui/react-popover';
 import * as SelectPrimitive from '@radix-ui/react-select';
@@ -98,6 +99,82 @@ export function TextField({ label, hint, error, className, ...props }: TextField
           aria-invalid={error ? true : undefined}
           className={cx(controlStyles, 'h-10 w-full', className)}
           {...props}
+        />
+      )}
+    </FieldShell>
+  );
+}
+
+export interface MoneyFieldProps extends Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'value' | 'onChange' | 'type' | 'inputMode'
+> {
+  label: string;
+  hint?: string | undefined;
+  error?: string | undefined;
+  /** Integer cents. */
+  value: number;
+  onValueChange: (cents: number) => void;
+  /** Typing "-" flips the sign (balances); off for amounts whose sign comes from elsewhere. */
+  allowNegative?: boolean;
+}
+
+/**
+ * Money typed like a cash register: starts at "0,00" and each digit pushes in from the right,
+ * so "2324" reads 23,24. The caret always sits at the end, where the digits land.
+ */
+export function MoneyField({
+  label,
+  hint,
+  error,
+  value,
+  onValueChange,
+  allowNegative = false,
+  className,
+  ...props
+}: MoneyFieldProps) {
+  const [pendingMinus, setPendingMinus] = useState(false);
+  const negative = value < 0 || (value === 0 && pendingMinus);
+  const text = formatMoneyInput(value, negative);
+  const toEnd = (input: HTMLInputElement) => {
+    const end = input.value.length;
+    if (input.selectionStart !== end || input.selectionEnd !== end) {
+      input.setSelectionRange(end, end);
+    }
+  };
+  return (
+    <FieldShell label={label} hint={hint} error={error}>
+      {({ id, describedBy }) => (
+        <input
+          id={id}
+          type="text"
+          inputMode={allowNegative ? 'text' : 'numeric'}
+          autoComplete="off"
+          aria-describedby={describedBy}
+          aria-invalid={error ? true : undefined}
+          className={cx(controlStyles, 'h-10 w-full text-right tabular-nums', className)}
+          {...props}
+          value={text}
+          onChange={(event) => {
+            const input = event.currentTarget;
+            const next = maskMoneyInput(input.value, allowNegative);
+            setPendingMinus(next.negative);
+            onValueChange(next.cents);
+            requestAnimationFrame(() => toEnd(input));
+          }}
+          onFocus={(event) => {
+            const input = event.currentTarget;
+            requestAnimationFrame(() => toEnd(input));
+            props.onFocus?.(event);
+          }}
+          onClick={(event) => {
+            toEnd(event.currentTarget);
+            props.onClick?.(event);
+          }}
+          onKeyUp={(event) => {
+            toEnd(event.currentTarget);
+            props.onKeyUp?.(event);
+          }}
         />
       )}
     </FieldShell>
@@ -417,6 +494,7 @@ export function SegmentedControl<Value extends string>({
   onValueChange,
   options,
   size = 'sm',
+  disabled = false,
   className,
 }: {
   label: string;
@@ -424,6 +502,7 @@ export function SegmentedControl<Value extends string>({
   onValueChange: (value: Value) => void;
   options: readonly Segment<Value>[];
   size?: ControlSize;
+  disabled?: boolean;
   className?: string | undefined;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -441,9 +520,11 @@ export function SegmentedControl<Value extends string>({
     <div
       role="radiogroup"
       aria-label={label}
+      aria-disabled={disabled || undefined}
       className={cx(
         'inline-flex items-center gap-0.5 rounded-sm border border-line-strong bg-surface-sunken p-0.5',
         controlHeight[size],
+        disabled && 'cursor-not-allowed opacity-60',
         className,
       )}
     >
@@ -458,6 +539,7 @@ export function SegmentedControl<Value extends string>({
             type="button"
             role="radio"
             aria-checked={active}
+            disabled={disabled}
             tabIndex={active ? 0 : -1}
             onClick={() => onValueChange(option.value)}
             onKeyDown={(event) => move(event, index)}
@@ -804,6 +886,7 @@ export function DateField({
   value,
   onValueChange,
   clearable = false,
+  disabled = false,
 }: {
   label: string;
   hint?: string | undefined;
@@ -812,6 +895,7 @@ export function DateField({
   onValueChange: (date: string) => void;
   /** Optional dates get a "Limpar data" action. */
   clearable?: boolean;
+  disabled?: boolean;
 }) {
   const container = usePortalContainer();
   const { t } = useTranslation(['common', 'errors', 'categories']);
@@ -822,6 +906,7 @@ export function DateField({
         <Popover.Root open={open} onOpenChange={setOpen}>
           <Popover.Trigger
             id={id}
+            disabled={disabled}
             aria-describedby={describedBy}
             aria-invalid={error ? true : undefined}
             className={triggerStyles('md', 'w-full justify-between')}

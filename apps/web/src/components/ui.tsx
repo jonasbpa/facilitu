@@ -19,6 +19,7 @@ export {
   CheckboxField,
   DateField,
   FieldShell,
+  MoneyField,
   FileDrop,
   MonthField,
   MonthPicker,
