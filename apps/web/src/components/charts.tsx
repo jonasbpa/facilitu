@@ -274,7 +274,10 @@ export interface BarListItem {
   href?: string | undefined;
 }
 
-/** Ranked horizontal bars (part of a whole): label, thin bar, value at the tip. */
+/**
+ * Ranked horizontal bars (part of a whole): label, thin bar, value at the tip. Rows carry their
+ * own labels, so one hue is enough; a hue per row would repeat once there are more than six.
+ */
 export function BarList({ items, total }: { items: readonly BarListItem[]; total?: number }) {
   const { hidden } = useHideValues();
   const max = Math.max(1, ...items.map((item) => item.value));

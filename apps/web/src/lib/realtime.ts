@@ -14,7 +14,10 @@ import { io, type Socket } from 'socket.io-client';
  * finance queries whenever transactions change (sync, import or another member's edit).
  * Reconnects on workspace change so the socket joins the right room.
  */
-export function useRealtime(workspaceId: string | null): Record<string, SyncProgress['status']> {
+export function useRealtime(
+  workspaceId: string | null,
+  userId: string,
+): Record<string, SyncProgress['status']> {
   const queryClient = useQueryClient();
   const [syncing, setSyncing] = useState<Record<string, SyncProgress['status']>>({});
 
@@ -35,6 +38,12 @@ export function useRealtime(workspaceId: string | null): Record<string, SyncProg
     socket.on('transactions:changed', () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.finance() });
     });
+    socket.on('notification:new', (payload) => {
+      // The room is the whole household: only the member the alert is for refetches.
+      if (payload.userId === userId) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.notifications() });
+      }
+    });
     socket.on('bill:updated', () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.cards() });
     });
@@ -53,7 +62,7 @@ export function useRealtime(workspaceId: string | null): Record<string, SyncProg
       socket.removeAllListeners();
       socket.close();
     };
-  }, [workspaceId, queryClient]);
+  }, [workspaceId, userId, queryClient]);
 
   return syncing;
 }

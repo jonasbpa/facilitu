@@ -5,6 +5,15 @@ import {
   apiErrorSchema,
   type AuthResponse,
   authResponseSchema,
+  type Irpf,
+  irpfSchema,
+  type MonthlyReport,
+  monthlyReportSchema,
+  type MonthSummary,
+  monthSummarySchema,
+  type NotificationsResponse,
+  notificationsResponseSchema,
+  type Preferences,
   type BudgetOverview,
   budgetOverviewSchema,
   type CreateGoalRequest,
@@ -420,6 +429,31 @@ export function createApiClient({
     },
     getCard(accountId: string, signal?: AbortSignal): Promise<CardDetail> {
       return get(`/cards/${accountId}`, cardDetailSchema, signal);
+    },
+
+    // --- Insights ----------------------------------------------------------------------------
+    getSummary(month: string | undefined, signal?: AbortSignal): Promise<MonthSummary> {
+      return get(`/insights/summary${toQueryString({ month })}`, monthSummarySchema, signal);
+    },
+    getReport(month: string | undefined, signal?: AbortSignal): Promise<MonthlyReport> {
+      return get(`/insights/report${toQueryString({ month })}`, monthlyReportSchema, signal);
+    },
+    getIrpf(year: number, signal?: AbortSignal): Promise<Irpf> {
+      return get(`/insights/irpf?year=${String(year)}`, irpfSchema, signal);
+    },
+    /** Same-origin URL of the year's deductible expenses as CSV. */
+    irpfExportUrl(year: number): string {
+      return `${root}/insights/irpf/export.csv?year=${String(year)}`;
+    },
+    getNotifications(signal?: AbortSignal): Promise<NotificationsResponse> {
+      return get('/notifications', notificationsResponseSchema, signal);
+    },
+    /** Marks these notifications read, or every one when `ids` is omitted. */
+    markNotificationsRead(ids?: string[]): Promise<void> {
+      return post('/notifications/read', ids ? { ids } : {}, empty);
+    },
+    updatePreferences(body: Partial<Preferences>): Promise<MeResponse> {
+      return patch('/auth/preferences', body, meResponseSchema);
     },
 
     // --- Planning ----------------------------------------------------------------------------

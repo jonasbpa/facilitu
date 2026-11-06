@@ -123,7 +123,7 @@ describe.skipIf(!url)('alerts and monthly reports (PostgreSQL)', () => {
     expect(mails.map((mail) => mail.to).sort()).toEqual(['ana@example.com', 'bia@example.com']);
     const anaMail = mails.find((mail) => mail.to === 'ana@example.com');
     expect(anaMail?.subject).toBe('Facilitu: 3 alertas novos');
-    expect(anaMail?.text).toContain('Juros cobrado: Juros do rotativo');
+    expect(anaMail?.text).toContain('Juros: Juros do rotativo');
     expect(anaMail?.text).toContain('https://facilitu.jonasbpa.dev/notifications');
     expect(events.filter((event) => event.event === 'notification:new')).toHaveLength(2);
 

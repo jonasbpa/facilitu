@@ -36,6 +36,7 @@ function SettingsPage() {
     <>
       <PageHeader title={t('settings.title')} />
       <HouseholdSection />
+      <EmailPreferencesSection />
       <PasswordSection />
       <SessionsSection />
       <Card>
@@ -298,6 +299,41 @@ function NewHousehold() {
       {create.isSuccess ? <Notice tone="positive">{t('settings.householdCreated')}</Notice> : null}
       {create.isError ? <Notice tone="danger">{errorMessage(t, create.error)}</Notice> : null}
     </form>
+  );
+}
+
+function EmailPreferencesSection() {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const queryClient = useQueryClient();
+  const { data: me } = useSuspenseQuery(meQueryOptions(apiClient));
+  const save = useMutation({
+    mutationFn: (patch: { notifyByEmail?: boolean; monthlyReportEmail?: boolean }) =>
+      apiClient.updatePreferences(patch),
+    onSuccess: (next) => queryClient.setQueryData(queryKeys.me(), next),
+  });
+  const options = [
+    { key: 'notifyByEmail', label: t('settings.notifyByEmail') },
+    { key: 'monthlyReportEmail', label: t('settings.monthlyReportEmail') },
+  ] as const;
+  return (
+    <Card className="flex flex-col gap-3">
+      <h2 className="text-heading">{t('settings.emails')}</h2>
+      <p className="text-ink-muted">{t('settings.emailsBody')}</p>
+      {options.map((option) => (
+        <label key={option.key} className="flex items-start gap-3">
+          <input
+            type="checkbox"
+            className="mt-1 size-4 accent-brand"
+            checked={me.user[option.key]}
+            disabled={save.isPending}
+            onChange={(event) => save.mutate({ [option.key]: event.target.checked })}
+          />
+          <span>{option.label}</span>
+        </label>
+      ))}
+      {save.isSuccess ? <Notice tone="positive">{t('settings.preferencesSaved')}</Notice> : null}
+      {save.isError ? <Notice tone="danger">{errorMessage(t, save.error)}</Notice> : null}
+    </Card>
   );
 }
 

@@ -14,7 +14,6 @@ import { BarList, Meter } from '../../components/charts';
 import { Amount } from '../../components/money';
 import { Card, Loading, Notice, PageHeader } from '../../components/ui';
 import { useCategoryName } from '../../lib/category-name';
-import { categoryMark } from '../../lib/chart-colors';
 import { cx, focusRing } from '../../lib/cx';
 import { useHideValues } from '../../lib/hide-values-context';
 
@@ -99,7 +98,7 @@ function CardPage() {
                   key: entry.categoryId ?? 'none',
                   label: categoryName(category),
                   value: entry.totalCents,
-                  markClass: categoryMark(category, categories.data ?? []),
+                  markClass: 'bg-brand',
                 };
               })}
           />

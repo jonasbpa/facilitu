@@ -1,8 +1,16 @@
-import { isApiError, meQueryOptions, queryKeys } from '@facilitu/api-client';
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import {
+  isApiError,
+  meQueryOptions,
+  notificationsQueryOptions,
+  queryKeys,
+} from '@facilitu/api-client';
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, Outlet, redirect, useNavigate } from '@tanstack/react-router';
 import {
   ArrowLeftRight,
+  Bell,
+  FileText,
+  Receipt,
   ChartLine,
   CreditCard,
   Gauge,
@@ -52,6 +60,8 @@ const navItems = [
   { to: '/goals', key: 'goals', icon: Target },
   { to: '/forecast', key: 'forecast', icon: ChartLine },
   { to: '/net-worth', key: 'netWorth', icon: Scale },
+  { to: '/report', key: 'report', icon: FileText },
+  { to: '/irpf', key: 'irpf', icon: Receipt },
   { to: '/categories', key: 'categories', icon: Tags },
   { to: '/import', key: 'import', icon: FileUp },
   { to: '/settings', key: 'settings', icon: Settings },
@@ -71,7 +81,12 @@ function Shell() {
   const queryClient = useQueryClient();
   const { data: me } = useSuspenseQuery(meQueryOptions(apiClient));
   const { hidden, toggle } = useHideValues();
-  const syncing = useRealtime(me.workspace?.id ?? null);
+  const syncing = useRealtime(me.workspace?.id ?? null, me.user.id);
+  const notifications = useQuery({
+    ...notificationsQueryOptions(apiClient),
+    enabled: me.workspace !== null,
+  });
+  const unread = notifications.data?.unreadCount ?? 0;
 
   useEffect(
     () =>
@@ -142,6 +157,23 @@ function Shell() {
           ) : (
             <p className="text-caption text-ink-muted uppercase">{me.workspace?.name}</p>
           )}
+          <Link
+            to="/notifications"
+            className={cx(
+              'flex items-center gap-3 rounded-md px-3 py-2 text-ink-muted hover:bg-surface-sunken',
+              'data-[status=active]:bg-brand-soft data-[status=active]:text-brand',
+              focusRing,
+            )}
+          >
+            <Bell aria-hidden className="size-5" strokeWidth={1.75} />
+            <span className="flex-1">{t('nav.notifications')}</span>
+            {unread > 0 ? (
+              <span className="rounded-full bg-danger px-2 text-caption text-on-danger tabular-nums">
+                <span className="sr-only">{t('notifications.unread', { count: unread })}</span>
+                <span aria-hidden>{unread}</span>
+              </span>
+            ) : null}
+          </Link>
           <nav aria-label={t('nav.menu')}>
             <ul className="flex gap-1 overflow-x-auto md:flex-col">
               {navItems.map(({ to, key, icon: Icon }) => (

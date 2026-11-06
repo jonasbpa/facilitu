@@ -22,6 +22,10 @@ export const queryKeys = {
   budgets: (month?: string) =>
     month ? (['finance', 'budgets', month] as const) : (['finance', 'budgets'] as const),
   goals: () => ['finance', 'goals'] as const,
+  summary: (month: string) => ['finance', 'summary', month] as const,
+  report: (month: string) => ['finance', 'report', month] as const,
+  irpf: (year: number) => ['finance', 'irpf', year] as const,
+  notifications: () => ['finance', 'notifications'] as const,
   recurring: () => ['finance', 'recurring'] as const,
   forecast: (days: number) => ['finance', 'forecast', days] as const,
   netWorth: () => ['finance', 'net-worth'] as const,
@@ -182,5 +186,34 @@ export function netWorthQueryOptions(client: ApiClient) {
   return queryOptions({
     queryKey: queryKeys.netWorth(),
     queryFn: ({ signal }) => client.getNetWorth(signal),
+  });
+}
+
+export function summaryQueryOptions(client: ApiClient, month: string) {
+  return queryOptions({
+    queryKey: queryKeys.summary(month),
+    queryFn: ({ signal }) => client.getSummary(month, signal),
+  });
+}
+
+export function reportQueryOptions(client: ApiClient, month: string) {
+  return queryOptions({
+    queryKey: queryKeys.report(month),
+    queryFn: ({ signal }) => client.getReport(month, signal),
+  });
+}
+
+export function irpfQueryOptions(client: ApiClient, year: number) {
+  return queryOptions({
+    queryKey: queryKeys.irpf(year),
+    queryFn: ({ signal }) => client.getIrpf(year, signal),
+  });
+}
+
+export function notificationsQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.notifications(),
+    queryFn: ({ signal }) => client.getNotifications(signal),
+    staleTime: 60_000,
   });
 }

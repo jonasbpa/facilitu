@@ -37,13 +37,16 @@
     "goals": "Metas",
     "forecast": "Previsão",
     "netWorth": "Patrimônio",
+    "report": "Relatório mensal",
+    "irpf": "Imposto de renda",
     "categories": "Categorias",
     "import": "Importar extrato",
     "settings": "Configurações",
     "logout": "Sair",
     "hideValues": "Ocultar valores",
     "showValues": "Mostrar valores",
-    "household": "Casa"
+    "household": "Casa",
+    "notifications": "Alertas"
   },
   "roles": {
     "OWNER": "Dono",
@@ -345,7 +348,12 @@
     "unknownDevice": "Aparelho desconhecido",
     "lastUsed": "Último uso em {{date}}",
     "thisDevice": "Este aparelho",
-    "signOutDevice": "Desconectar"
+    "signOutDevice": "Desconectar",
+    "emails": "E-mails",
+    "emailsBody": "Os alertas sempre aparecem no Facilitu. Escolha o que também quer receber por e-mail.",
+    "notifyByEmail": "Alertas importantes por e-mail (orçamento estourado, cobrança duplicada, fatura para vencer)",
+    "monthlyReportEmail": "Resumo do mês por e-mail no dia 1º",
+    "preferencesSaved": "Preferências salvas."
   },
   "export": {
     "date": "Data",
@@ -522,7 +530,7 @@
       "BUDGET_EXCEEDED": "O orçamento de {{category}} passou do limite: {{spent}} de {{limit}} em {{month}}.",
       "DUPLICATE_CHARGE": "Cobrança possivelmente duplicada: {{description}}, {{amount}}, duas vezes em {{account}} até {{date}}.",
       "PRICE_INCREASE": "{{description}} ficou mais caro: de {{previous}} para {{current}}.",
-      "FEE_CHARGED": "{{feeKind}} cobrado: {{description}}, {{amount}} em {{date}}.",
+      "FEE_CHARGED": "{{feeKind}}: {{description}}, {{amount}} em {{date}}.",
       "BILL_DUE": "A fatura do {{account}} de {{amount}} vence em {{dueDate}}.",
       "CONSENT_EXPIRING": "A autorização do {{institution}} expira em {{expiresDate}}. Renove no MeuPluggy para continuar sincronizando."
     },
@@ -533,5 +541,53 @@
       "ANNUAL_FEE": "Anuidade",
       "BANK_FEE": "Tarifa bancária"
     }
+  },
+  "dashboard": {
+    "month": "Mês",
+    "income": "Entradas",
+    "spending": "Gastos",
+    "net": "Saldo do mês",
+    "vsPrevious": "{{amount}} em relação a {{month}}",
+    "trendTitle": "Entradas e gastos nos últimos 12 meses",
+    "byCategory": "Gastos por categoria",
+    "byPerson": "Gastos por pessoa",
+    "byCard": "Gastos por cartão",
+    "noSpending": "Nenhum gasto neste mês.",
+    "seeReport": "Ver relatório do mês"
+  },
+  "report": {
+    "title": "Relatório mensal",
+    "body": "O resumo do mês da casa, igual ao que chega por e-mail no dia 1º.",
+    "comparison": "Comparado com o mês anterior",
+    "category": "Categoria",
+    "thisMonth": "Este mês",
+    "previousMonth": "Mês anterior",
+    "change": "Variação",
+    "budgets": "Orçamentos",
+    "noBudgets": "Nenhum orçamento definido.",
+    "fees": "Tarifas, juros e IOF",
+    "noFees": "Nenhuma tarifa, juro ou IOF neste mês.",
+    "feeCount_one": "{{count}} cobrança",
+    "feeCount_other": "{{count}} cobranças",
+    "merchants": "Onde você mais gastou",
+    "timesCharged_one": "{{count}} compra",
+    "timesCharged_other": "{{count}} compras"
+  },
+  "irpf": {
+    "title": "Imposto de renda",
+    "body": "Despesas dedutíveis no IRPF (saúde, plano de saúde e educação) marcadas nos lançamentos. Confira os limites e as regras da Receita antes de declarar.",
+    "year": "Ano-calendário",
+    "total": "Total dedutível marcado",
+    "export": "Exportar CSV",
+    "byCategory": "Por categoria",
+    "items": "Despesas marcadas como dedutíveis",
+    "noItems": "Nenhuma despesa marcada neste ano.",
+    "candidates": "Possíveis dedutíveis",
+    "candidatesBody": "Despesas de saúde e educação ainda não marcadas. Farmácia não entra: a Receita não aceita.",
+    "noCandidates": "Nenhuma despesa de saúde ou educação pendente.",
+    "markSelected": "Marcar como dedutíveis",
+    "markAll": "Marcar todas",
+    "unmark": "Desmarcar",
+    "select": "Selecionar {{description}}"
   }
 }

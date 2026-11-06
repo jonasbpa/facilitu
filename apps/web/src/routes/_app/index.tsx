@@ -9,8 +9,10 @@ import { formatDate } from '@facilitu/i18n';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
+import { z } from 'zod';
 
 import { apiClient } from '../../api';
+import { MonthDashboard } from '../../components/dashboard';
 import { Amount, CategoryChip } from '../../components/money';
 import { Card, EmptyState, Loading, Notice, PageHeader } from '../../components/ui';
 import { cx, focusRing } from '../../lib/cx';
@@ -18,6 +20,12 @@ import { connectionAttention } from '../../lib/connections';
 import { monthRange, thisMonth } from '../../lib/months';
 
 export const Route = createFileRoute('/_app/')({
+  validateSearch: z.object({
+    month: z
+      .string()
+      .regex(/^d{4}-d{2}$/)
+      .optional(),
+  }),
   component: Overview,
 });
 
@@ -25,6 +33,9 @@ const linkButton = cx('inline-flex h-10 items-center rounded-md px-4 font-medium
 
 function Overview() {
   const { t } = useTranslation(['common', 'errors', 'categories']);
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const month = search.month ?? thisMonth();
   const accounts = useQuery(accountsQueryOptions(apiClient));
   const connections = useQuery(connectionsQueryOptions(apiClient));
   const categories = useQuery(categoriesQueryOptions(apiClient));
@@ -79,7 +90,23 @@ function Overview() {
 
   return (
     <>
-      <PageHeader title={t('overview.title')} />
+      <PageHeader
+        title={t('overview.title')}
+        actions={
+          <input
+            type="month"
+            aria-label={t('dashboard.month')}
+            value={month}
+            onChange={(event) =>
+              void navigate({ search: { month: event.target.value || undefined } })
+            }
+            className={cx(
+              'h-10 rounded-sm border border-line-strong bg-surface-raised px-2',
+              focusRing,
+            )}
+          />
+        }
+      />
       {attention.map((connection) => (
         <Notice key={connection.id} tone={connectionAttention(connection) ?? 'warning'}>
           {t(
@@ -117,6 +144,7 @@ function Overview() {
           </Card>
         ) : null}
       </div>
+      <MonthDashboard month={month} />
       {count > 0 ? (
         <Notice tone="warning">
           {t('overview.uncategorized', { count })}{' '}

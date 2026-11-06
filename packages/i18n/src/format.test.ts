@@ -89,6 +89,6 @@ describe('notificationMessage', () => {
         amountCents: 380,
         date: '2026-11-03',
       }),
-    ).toBe(`IOF cobrado: IOF compra, R$${NBSP}3,80 em 3 de novembro.`);
+    ).toBe(`IOF: IOF compra, R$${NBSP}3,80 em 3 de novembro.`);
   });
 });

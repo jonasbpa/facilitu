@@ -18,7 +18,10 @@ import { Route as AppCategoriesRouteImport } from './routes/_app/categories'
 import { Route as AppForecastRouteImport } from './routes/_app/forecast'
 import { Route as AppGoalsRouteImport } from './routes/_app/goals'
 import { Route as AppImportRouteImport } from './routes/_app/import'
+import { Route as AppIrpfRouteImport } from './routes/_app/irpf'
 import { Route as AppNetWorthRouteImport } from './routes/_app/net-worth'
+import { Route as AppNotificationsRouteImport } from './routes/_app/notifications'
+import { Route as AppReportRouteImport } from './routes/_app/report'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTransactionsRouteImport } from './routes/_app/transactions'
 import { Route as AuthForgotPasswordRouteImport } from './routes/_auth/forgot-password'
@@ -73,9 +76,24 @@ const AppImportRoute = AppImportRouteImport.update({
   path: '/import',
   getParentRoute: () => AppRoute,
 } as any)
+const AppIrpfRoute = AppIrpfRouteImport.update({
+  id: '/irpf',
+  path: '/irpf',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppNetWorthRoute = AppNetWorthRouteImport.update({
   id: '/net-worth',
   path: '/net-worth',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppNotificationsRoute = AppNotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppReportRoute = AppReportRouteImport.update({
+  id: '/report',
+  path: '/report',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
@@ -137,7 +155,10 @@ export interface FileRoutesByFullPath {
   '/forecast': typeof AppForecastRoute
   '/goals': typeof AppGoalsRoute
   '/import': typeof AppImportRoute
+  '/irpf': typeof AppIrpfRoute
   '/net-worth': typeof AppNetWorthRoute
+  '/notifications': typeof AppNotificationsRoute
+  '/report': typeof AppReportRoute
   '/settings': typeof AppSettingsRoute
   '/transactions': typeof AppTransactionsRoute
   '/forgot-password': typeof AuthForgotPasswordRoute
@@ -157,7 +178,10 @@ export interface FileRoutesByTo {
   '/forecast': typeof AppForecastRoute
   '/goals': typeof AppGoalsRoute
   '/import': typeof AppImportRoute
+  '/irpf': typeof AppIrpfRoute
   '/net-worth': typeof AppNetWorthRoute
+  '/notifications': typeof AppNotificationsRoute
+  '/report': typeof AppReportRoute
   '/settings': typeof AppSettingsRoute
   '/transactions': typeof AppTransactionsRoute
   '/forgot-password': typeof AuthForgotPasswordRoute
@@ -179,7 +203,10 @@ export interface FileRoutesById {
   '/_app/forecast': typeof AppForecastRoute
   '/_app/goals': typeof AppGoalsRoute
   '/_app/import': typeof AppImportRoute
+  '/_app/irpf': typeof AppIrpfRoute
   '/_app/net-worth': typeof AppNetWorthRoute
+  '/_app/notifications': typeof AppNotificationsRoute
+  '/_app/report': typeof AppReportRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/transactions': typeof AppTransactionsRoute
   '/_auth/forgot-password': typeof AuthForgotPasswordRoute
@@ -202,7 +229,10 @@ export interface FileRouteTypes {
     | '/forecast'
     | '/goals'
     | '/import'
+    | '/irpf'
     | '/net-worth'
+    | '/notifications'
+    | '/report'
     | '/settings'
     | '/transactions'
     | '/forgot-password'
@@ -222,7 +252,10 @@ export interface FileRouteTypes {
     | '/forecast'
     | '/goals'
     | '/import'
+    | '/irpf'
     | '/net-worth'
+    | '/notifications'
+    | '/report'
     | '/settings'
     | '/transactions'
     | '/forgot-password'
@@ -243,7 +276,10 @@ export interface FileRouteTypes {
     | '/_app/forecast'
     | '/_app/goals'
     | '/_app/import'
+    | '/_app/irpf'
     | '/_app/net-worth'
+    | '/_app/notifications'
+    | '/_app/report'
     | '/_app/settings'
     | '/_app/transactions'
     | '/_auth/forgot-password'
@@ -327,11 +363,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppImportRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/irpf': {
+      id: '/_app/irpf'
+      path: '/irpf'
+      fullPath: '/irpf'
+      preLoaderRoute: typeof AppIrpfRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/net-worth': {
       id: '/_app/net-worth'
       path: '/net-worth'
       fullPath: '/net-worth'
       preLoaderRoute: typeof AppNetWorthRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/notifications': {
+      id: '/_app/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof AppNotificationsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/report': {
+      id: '/_app/report'
+      path: '/report'
+      fullPath: '/report'
+      preLoaderRoute: typeof AppReportRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/settings': {
@@ -414,7 +471,10 @@ interface AppRouteChildren {
   AppForecastRoute: typeof AppForecastRoute
   AppGoalsRoute: typeof AppGoalsRoute
   AppImportRoute: typeof AppImportRoute
+  AppIrpfRoute: typeof AppIrpfRoute
   AppNetWorthRoute: typeof AppNetWorthRoute
+  AppNotificationsRoute: typeof AppNotificationsRoute
+  AppReportRoute: typeof AppReportRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppTransactionsRoute: typeof AppTransactionsRoute
   AppIndexRoute: typeof AppIndexRoute
@@ -429,7 +489,10 @@ const AppRouteChildren: AppRouteChildren = {
   AppForecastRoute: AppForecastRoute,
   AppGoalsRoute: AppGoalsRoute,
   AppImportRoute: AppImportRoute,
+  AppIrpfRoute: AppIrpfRoute,
   AppNetWorthRoute: AppNetWorthRoute,
+  AppNotificationsRoute: AppNotificationsRoute,
+  AppReportRoute: AppReportRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppTransactionsRoute: AppTransactionsRoute,
   AppIndexRoute: AppIndexRoute,
