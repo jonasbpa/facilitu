@@ -94,6 +94,8 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      # Android app origins for passkeys (android:apk-key-hash:...); empty keeps them web-only.
+      PASSKEY_ANDROID_ORIGINS: ${PASSKEY_ANDROID_ORIGINS:-}
     ports:
       - '127.0.0.1:${API_PORT:-3100}:3000'
     read_only: true

@@ -316,14 +316,15 @@ export class OAuthService {
 
   /** Never leaves the account without a way in. */
   async unlink(userId: string, provider: OAuthProviderName): Promise<void> {
-    const [user, links] = await Promise.all([
+    const [user, links, passkeys] = await Promise.all([
       this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } }),
       this.prisma.oAuthAccount.findMany({ where: { userId }, select: { provider: true } }),
+      this.prisma.passkey.count({ where: { userId } }),
     ]);
     if (!links.some((row) => row.provider === dbProvider[provider])) {
       throw new ApiException('NOT_FOUND');
     }
-    if (!user.passwordHash && links.length === 1) {
+    if (!user.passwordHash && links.length === 1 && passkeys === 0) {
       throw new ApiException('LAST_SIGN_IN_METHOD');
     }
     await this.prisma.oAuthAccount.deleteMany({

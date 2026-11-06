@@ -10,6 +10,7 @@ export * from './insights.js';
 export * from './jobs.js';
 export * from './mfa.js';
 export * from './oauth.js';
+export * from './passkeys.js';
 export * from './planning.js';
 export * from './socket.js';
 export * from './workspace.js';

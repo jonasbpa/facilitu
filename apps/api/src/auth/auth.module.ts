@@ -8,6 +8,8 @@ import { AuthService } from './auth.service.js';
 import { MfaService } from './mfa.service.js';
 import { OAuthController } from './oauth.controller.js';
 import { OAuthService } from './oauth.service.js';
+import { PasskeyController } from './passkey.controller.js';
+import { PasskeyService } from './passkey.service.js';
 import { RateLimiterService } from './rate-limiter.service.js';
 import { SessionCookies } from './session-cookies.service.js';
 import { TokenService } from './token.service.js';
@@ -15,11 +17,12 @@ import { TokenService } from './token.service.js';
 /** Sign-up, sessions and the global AuthGuard. Global so feature modules reuse its services. */
 @Global()
 @Module({
-  controllers: [AuthController, OAuthController],
+  controllers: [AuthController, OAuthController, PasskeyController],
   providers: [
     AuthService,
     MfaService,
     OAuthService,
+    PasskeyService,
     TokenService,
     RateLimiterService,
     SessionCookies,

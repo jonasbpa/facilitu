@@ -155,9 +155,13 @@ export class AuthService {
    * The last step of every sign-in once the person is identified (password, Google, GitHub):
    * a session, or a second-step challenge when the account has an authenticator app.
    */
-  async signIn(userId: string, client: ClientMeta): Promise<IssuedSession | MfaChallenge> {
+  async signIn(
+    userId: string,
+    client: ClientMeta,
+    options: { skipMfa?: boolean } = {},
+  ): Promise<IssuedSession | MfaChallenge> {
     const workspaceId = await this.lastWorkspaceId(userId);
-    if (await this.mfa.isEnabled(userId)) {
+    if (!options.skipMfa && (await this.mfa.isEnabled(userId))) {
       return { mfaRequired: true, mfaToken: this.tokens.issueMfa(userId, workspaceId) };
     }
     return this.createSession(userId, workspaceId, client);
@@ -559,6 +563,7 @@ export class AuthService {
               orderBy: { createdAt: 'asc' },
             })
           ).map((row) => (row.provider === 'GOOGLE' ? 'google' : 'github')),
+          passkeys: await this.prisma.passkey.count({ where: { userId: user.id } }),
         },
         mfa: await this.mfa.status(user.id),
         notifyByEmail: user.notifyByEmail,

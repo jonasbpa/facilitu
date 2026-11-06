@@ -97,6 +97,32 @@ model User {
   pushDevices       PushDevice[]
   recoveryCodes     RecoveryCode[]
   oauthAccounts     OAuthAccount[]
+  passkeys          Passkey[]
+}
+
+/// A WebAuthn credential (passkey) that signs in without a password. Requires user verification
+/// (fingerprint, face, PIN), so it also stands for the second step.
+model Passkey {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  userId       String    @db.Uuid
+  /// base64url credential id the authenticator reports.
+  credentialId String    @unique
+  /// COSE public key.
+  publicKey    Bytes
+  /// Signature counter; 0 for passkeys that do not count.
+  counter      Int       @default(0)
+  transports   String[]
+  /// `multiDevice` passkeys sync between devices (password managers); `singleDevice` stay on one.
+  deviceType   String
+  backedUp     Boolean
+  /// Shown in Settings, e.g. "Chrome no Windows".
+  name         String
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 enum OAuthProvider {

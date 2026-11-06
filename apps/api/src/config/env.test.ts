@@ -26,7 +26,17 @@ describe('parseEnv', () => {
       MAIL_TRANSPORT: 'log',
       MAILPIT_URL: 'http://127.0.0.1:8025',
       MAIL_FROM: 'nao-responda@facilitu.jonasbpa.dev',
+      PASSKEY_ANDROID_ORIGINS: [],
     });
+  });
+
+  it('keeps only Android app origins for passkeys', () => {
+    expect(
+      parseEnv({
+        ...valid,
+        PASSKEY_ANDROID_ORIGINS: ' android:apk-key-hash:abc , https://evil.example,',
+      }).PASSKEY_ANDROID_ORIGINS,
+    ).toEqual(['android:apk-key-hash:abc']);
   });
 
   it('needs a Resend key to send through Resend', () => {

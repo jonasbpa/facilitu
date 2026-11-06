@@ -100,6 +100,20 @@ export const envSchema = z
      */
     GITHUB_CLIENT_ID: optionalSecret,
     GITHUB_CLIENT_SECRET: optionalSecret,
+    /**
+     * Origins of the Android app for passkeys, comma-separated:
+     * `android:apk-key-hash:<base64url SHA-256 of the signing certificate>`. The site's own origin
+     * (APP_ORIGIN) is always accepted. Empty: passkeys work on the web only.
+     */
+    PASSKEY_ANDROID_ORIGINS: z
+      .string()
+      .optional()
+      .transform((value) =>
+        (value ?? '')
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter((origin) => origin.startsWith('android:apk-key-hash:')),
+      ),
     AI_KEY_SECRET: z.preprocess(
       (value) => (value === '' ? undefined : value),
       z.string().min(32).optional(),

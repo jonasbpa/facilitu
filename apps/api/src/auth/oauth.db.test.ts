@@ -172,6 +172,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
     expect(authResponseSchema.parse(first.response.body).user.signIn).toEqual({
       password: true,
       oauth: ['github'],
+      passkeys: 0,
     });
 
     // With 2FA on, the exchange answers with the second-step challenge.

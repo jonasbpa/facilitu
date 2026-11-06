@@ -17,6 +17,9 @@ import {
   oauthProvidersResponseSchema,
   type OAuthStartRequest,
   oauthStartResponseSchema,
+  type Passkey,
+  passkeyListSchema,
+  passkeyOptionsResponseSchema,
   type RecoveryCodesResponse,
   recoveryCodesResponseSchema,
   type TotpSetupResponse,
@@ -185,7 +188,7 @@ async function readJson(response: Response): Promise<unknown> {
 
 /** Routes where a 401 is an answer (wrong password, expired link), not an expired session. */
 const NO_REFRESH =
-  /^\/auth\/(login|signup|refresh|logout|password\/(forgot|reset)|verify-email$|email\/confirm$|mfa\/verify$|oauth\/exchange$)/;
+  /^\/auth\/(login|signup|refresh|logout|password\/(forgot|reset)|verify-email$|email\/confirm$|mfa\/verify$|oauth\/exchange$|passkeys\/login(\/options)?$)/;
 
 const empty = z.unknown().transform(() => undefined);
 
@@ -399,6 +402,41 @@ export function createApiClient({
     },
     unlinkOAuth(provider: OAuthProviderName): Promise<MeResponse> {
       return request(`/auth/oauth/${provider}`, { method: 'DELETE', schema: meResponseSchema });
+    },
+    listPasskeys(signal?: AbortSignal): Promise<Passkey[]> {
+      return get('/auth/passkeys', passkeyListSchema, signal).then((body) => body.passkeys);
+    },
+    /** WebAuthn creation options, as JSON, for `startRegistration` or the native API. */
+    passkeyRegistrationOptions(): Promise<Record<string, unknown>> {
+      return post('/auth/passkeys/register/options', {}, passkeyOptionsResponseSchema).then(
+        (body) => body.options,
+      );
+    },
+    registerPasskey(credential: Record<string, unknown>, name: string): Promise<Passkey[]> {
+      return post('/auth/passkeys/register', { credential, name }, passkeyListSchema).then(
+        (body) => body.passkeys,
+      );
+    },
+    renamePasskey(id: string, name: string): Promise<Passkey[]> {
+      return patch(`/auth/passkeys/${id}`, { name }, passkeyListSchema).then(
+        (body) => body.passkeys,
+      );
+    },
+    removePasskey(id: string): Promise<Passkey[]> {
+      return request(`/auth/passkeys/${id}`, { method: 'DELETE', schema: passkeyListSchema }).then(
+        (body) => body.passkeys,
+      );
+    },
+    passkeyLoginOptions(): Promise<Record<string, unknown>> {
+      return post('/auth/passkeys/login/options', {}, passkeyOptionsResponseSchema).then(
+        (body) => body.options,
+      );
+    },
+    /** Answered like `login`. */
+    passkeyLogin(credential: Record<string, unknown>): Promise<LoginResponse> {
+      return post('/auth/passkeys/login', { credential }, loginResponseSchema).then((response) =>
+        isMfaChallenge(response) ? response : keepTokens(response),
+      );
     },
     setupTotp(): Promise<TotpSetupResponse> {
       return post('/auth/mfa/totp/setup', {}, totpSetupResponseSchema);

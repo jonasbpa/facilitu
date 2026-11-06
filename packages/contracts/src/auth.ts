@@ -98,6 +98,8 @@ export const meResponseSchema = z.object({
       password: z.boolean(),
       /** Linked Google and GitHub accounts. */
       oauth: z.array(z.enum(['google', 'github'])),
+      /** Registered passkeys. */
+      passkeys: z.number().int().min(0),
     }),
     mfa: z.object({
       totp: z.boolean(),
