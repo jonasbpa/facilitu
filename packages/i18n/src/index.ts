@@ -6,6 +6,7 @@ export {
   formatMonth,
   formatPercent,
   MINUS_SIGN,
+  numberFormat,
   type DateFormatOptions,
   type DateStyle,
   type MoneyFormatOptions,

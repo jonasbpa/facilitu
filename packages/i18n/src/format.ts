@@ -19,15 +19,34 @@ export interface MoneyFormatOptions {
 }
 
 const numberFormats = new Map<string, Intl.NumberFormat>();
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
 
-function currencyFormat(locale: string, currency: string): Intl.NumberFormat {
-  const key = `${locale}|${currency}`;
+/**
+ * Formatters are reused: creating one is slow on Hermes for Android, and screens format on every
+ * render.
+ */
+export function numberFormat(locale: string, options: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = `${locale}|${JSON.stringify(options)}`;
   let format = numberFormats.get(key);
   if (!format) {
-    format = new Intl.NumberFormat(locale, { style: 'currency', currency });
+    format = new Intl.NumberFormat(locale, options);
     numberFormats.set(key, format);
   }
   return format;
+}
+
+function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}|${JSON.stringify(options)}`;
+  let format = dateFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, options);
+    dateFormats.set(key, format);
+  }
+  return format;
+}
+
+function currencyFormat(locale: string, currency: string): Intl.NumberFormat {
+  return numberFormat(locale, { style: 'currency', currency });
 }
 
 /**
@@ -103,7 +122,7 @@ export function formatDate(
     throw new RangeError(`invalid date: ${String(value)}`);
   }
 
-  const format = new Intl.DateTimeFormat(locale, { ...dateStyles[style], timeZone: zone });
+  const format = dateFormat(locale, { ...dateStyles[style], timeZone: zone });
   if (style !== 'list') return format.format(date);
 
   // pt-BR renders "04 de nov."; the design system wants "04 nov".
@@ -118,7 +137,7 @@ export function formatPercent(
   ratio: number,
   { locale = defaultLocale, maximumFractionDigits = 0 } = {},
 ): string {
-  return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits }).format(ratio);
+  return numberFormat(locale, { style: 'percent', maximumFractionDigits }).format(ratio);
 }
 
 /**
@@ -134,13 +153,9 @@ export function formatMonth(
   if (!match) throw new RangeError(`invalid month: ${month}`);
   const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1));
   if (style === 'long') {
-    return new Intl.DateTimeFormat(locale, {
-      month: 'long',
-      year: 'numeric',
-      timeZone: 'UTC',
-    }).format(date);
+    return dateFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
   }
-  const name = new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' })
+  const name = dateFormat(locale, { month: 'short', timeZone: 'UTC' })
     .format(date)
     .replace(/\.$/, '');
   return `${name} ${match[1] ?? ''}`;

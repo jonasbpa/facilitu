@@ -36,13 +36,20 @@ export function daysBetween(a: DateOnly, b: DateOnly): number {
   return Math.round((fromDateOnly(b).getTime() - fromDateOnly(a).getTime()) / 86_400_000);
 }
 
+// Reused: creating a formatter is slow on Hermes for Android.
+const todayFormats = new Map<string, Intl.DateTimeFormat>();
+
 /** Today in a time zone (the household's), as a calendar date. */
 export function todayIn(timeZone = 'America/Sao_Paulo', now = new Date()): DateOnly {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
-  return parts;
+  let format = todayFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    todayFormats.set(timeZone, format);
+  }
+  return format.format(now);
 }

@@ -213,7 +213,7 @@ function MonthDashboard({ month, aside }: { month: string; aside?: ReactNode }) 
 export default function Overview() {
   const t = useT();
   const { colors } = useTheme();
-  const [month, setMonth] = useState(thisMonth());
+  const [month, setMonth] = useState(thisMonth);
   const accounts = useQuery(accountsQueryOptions(apiClient));
   const connections = useQuery(connectionsQueryOptions(apiClient));
   const categories = useQuery(categoriesQueryOptions(apiClient));

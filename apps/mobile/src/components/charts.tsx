@@ -1,4 +1,4 @@
-import { formatMoney, MINUS_SIGN } from '@facilitu/i18n';
+import { formatMoney, MINUS_SIGN, numberFormat } from '@facilitu/i18n';
 import { radius, space } from '@facilitu/tokens';
 import { type ReactNode, useState } from 'react';
 import { Pressable, View } from 'react-native';
@@ -42,9 +42,9 @@ function compactMoney(cents: number, hidden: boolean): string {
   if (cents < 0) return `${MINUS_SIGN}${compactMoney(-cents, false)}`;
   const reais = cents / 100;
   if (reais >= 1000) {
-    return `R$ ${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }).format(reais / 1000)} mil`;
+    return `R$ ${numberFormat('pt-BR', { maximumFractionDigits: 1 }).format(reais / 1000)} mil`;
   }
-  return `R$ ${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 }).format(reais)}`;
+  return `R$ ${numberFormat('pt-BR', { maximumFractionDigits: 0 }).format(reais)}`;
 }
 
 function Legend({ series }: { series: readonly Series[] }) {
@@ -287,7 +287,7 @@ export function BarList({ items, total }: { items: readonly BarListItem[]; total
               </Text>
               {sum > 0 ? (
                 <Text variant="caption" color="inkMuted" tabular>
-                  {new Intl.NumberFormat('pt-BR', { style: 'percent' }).format(item.value / sum)}
+                  {numberFormat('pt-BR', { style: 'percent' }).format(item.value / sum)}
                 </Text>
               ) : null}
             </Row>
