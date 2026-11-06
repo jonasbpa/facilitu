@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   LoginRequest,
   MeResponse,
+  MfaChallenge,
   Role,
   SessionInfo,
   SignupRequest,
@@ -27,6 +28,7 @@ import {
   sha256,
   verifyPassword,
 } from './crypto.js';
+import { MfaService } from './mfa.service.js';
 import { RateLimiterService } from './rate-limiter.service.js';
 import { type AccessToken, TokenService } from './token.service.js';
 
@@ -65,6 +67,7 @@ export class AuthService {
     private readonly mail: MailService,
     private readonly limiter: RateLimiterService,
     private readonly images: ImagesService,
+    private readonly mfa: MfaService,
   ) {}
 
   // --- Sign-up and sign-in ---------------------------------------------------------------------
@@ -127,7 +130,7 @@ export class AuthService {
     return this.createSession(created.userId, created.workspaceId, client);
   }
 
-  async login(input: LoginRequest, client: ClientMeta): Promise<IssuedSession> {
+  async login(input: LoginRequest, client: ClientMeta): Promise<IssuedSession | MfaChallenge> {
     await this.limiter.consume(`login:ip:${client.ip}`, 30, 900);
     await this.limiter.consume(`login:email:${input.email}`, 10, 900);
 
@@ -144,13 +147,38 @@ export class AuthService {
         data: { passwordHash: await hashPassword(input.password) },
       });
     }
-    // Resume in the workspace of the most recent session, if the user still belongs to it.
+    return this.signIn(user.id, client);
+  }
+
+  /**
+   * The last step of every sign-in once the person is identified (password, Google, GitHub):
+   * a session, or a second-step challenge when the account has an authenticator app.
+   */
+  async signIn(userId: string, client: ClientMeta): Promise<IssuedSession | MfaChallenge> {
+    const workspaceId = await this.lastWorkspaceId(userId);
+    if (await this.mfa.isEnabled(userId)) {
+      return { mfaRequired: true, mfaToken: this.tokens.issueMfa(userId, workspaceId) };
+    }
+    return this.createSession(userId, workspaceId, client);
+  }
+
+  /** Second step: the code from the authenticator app, or a recovery code. */
+  async verifyMfaLogin(mfaToken: string, code: string, client: ClientMeta): Promise<IssuedSession> {
+    await this.limiter.consume(`mfa:ip:${client.ip}`, 30, 900);
+    const pending = this.tokens.verifyMfa(mfaToken);
+    if (!pending) throw new ApiException('INVALID_TOKEN');
+    await this.mfa.verify(pending.userId, code);
+    return this.createSession(pending.userId, pending.workspaceId, client);
+  }
+
+  /** Resume in the workspace of the most recent session, if the user still belongs to it. */
+  private async lastWorkspaceId(userId: string): Promise<string | null> {
     const last = await this.prisma.session.findFirst({
-      where: { userId: user.id, activeWorkspaceId: { not: null } },
+      where: { userId, activeWorkspaceId: { not: null } },
       orderBy: { lastUsedAt: 'desc' },
       select: { activeWorkspaceId: true },
     });
-    return this.createSession(user.id, last?.activeWorkspaceId ?? null, client);
+    return last?.activeWorkspaceId ?? null;
   }
 
   /** Rotates the refresh token (ADR 0006). Reuse of an old token revokes the whole session. */
@@ -514,6 +542,7 @@ export class AuthService {
         emailVerified: user.emailVerifiedAt !== null,
         pendingEmail: pendingChange?.newEmail ?? null,
         avatarId: user.avatarImageId,
+        mfa: await this.mfa.status(user.id),
         notifyByEmail: user.notifyByEmail,
         monthlyReportEmail: user.monthlyReportEmail,
         notifyByPush: user.notifyByPush,

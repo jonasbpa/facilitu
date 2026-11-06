@@ -91,6 +91,12 @@ export const meResponseSchema = z.object({
     /** Address waiting for its confirmation link to be opened, if any. */
     pendingEmail: z.string().nullable(),
     avatarId: imageIdSchema,
+    /** Second sign-in step with an authenticator app. */
+    mfa: z.object({
+      totp: z.boolean(),
+      /** Unused recovery codes; 0 when the second step is off. */
+      recoveryCodesLeft: z.number().int().min(0),
+    }),
     /** Alerts by email too (in-app always). */
     notifyByEmail: z.boolean(),
     /** The monthly summary by email on the first day of the month. */

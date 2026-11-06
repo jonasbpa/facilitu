@@ -2,6 +2,12 @@ import {
   type AuthResponse,
   changeEmailRequestSchema,
   changePasswordRequestSchema,
+  enableTotpRequestSchema,
+  type LoginResponse,
+  mfaConfirmRequestSchema,
+  type RecoveryCodesResponse,
+  type TotpSetupResponse,
+  verifyMfaRequestSchema,
   confirmEmailChangeRequestSchema,
   forgotPasswordRequestSchema,
   loginRequestSchema,
@@ -50,6 +56,7 @@ import {
   Public,
 } from './auth.context.js';
 import { AuthService } from './auth.service.js';
+import { MfaService } from './mfa.service.js';
 import { type CookieResponse, readCookie, REFRESH_COOKIE } from './cookies.js';
 import { SessionCookies } from './session-cookies.service.js';
 
@@ -58,6 +65,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly cookies: SessionCookies,
+    private readonly mfa: MfaService,
   ) {}
 
   @Public()
@@ -79,8 +87,63 @@ export class AuthController {
     @Body(new ZodValidationPipe(loginRequestSchema)) body: z.infer<typeof loginRequestSchema>,
     @Client() client: ClientMeta,
     @Res({ passthrough: true }) response: CookieResponse,
+  ): Promise<LoginResponse> {
+    const result = await this.auth.login(body, client);
+    if ('mfaRequired' in result) return result;
+    return this.cookies.setSession(response, result, client);
+  }
+
+  @Public()
+  @Post('mfa/verify')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async verifyMfa(
+    @Body(new ZodValidationPipe(verifyMfaRequestSchema))
+    body: z.infer<typeof verifyMfaRequestSchema>,
+    @Client() client: ClientMeta,
+    @Res({ passthrough: true }) response: CookieResponse,
   ): Promise<AuthResponse> {
-    return this.cookies.setSession(response, await this.auth.login(body, client), client);
+    const issued = await this.auth.verifyMfaLogin(body.mfaToken, body.code, client);
+    return this.cookies.setSession(response, issued, client);
+  }
+
+  @Post('mfa/totp/setup')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  setupTotp(@CurrentAuth() auth: AuthContext): Promise<TotpSetupResponse> {
+    return this.mfa.setup(auth.userId);
+  }
+
+  @Post('mfa/totp/enable')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async enableTotp(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(enableTotpRequestSchema))
+    body: z.infer<typeof enableTotpRequestSchema>,
+  ): Promise<RecoveryCodesResponse> {
+    return { recoveryCodes: await this.mfa.enable(auth.userId, body.code) };
+  }
+
+  @Post('mfa/disable')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  disableMfa(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(mfaConfirmRequestSchema))
+    body: z.infer<typeof mfaConfirmRequestSchema>,
+  ): Promise<void> {
+    return this.mfa.disable(auth.userId, body.code);
+  }
+
+  @Post('mfa/recovery-codes')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async regenerateRecoveryCodes(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(mfaConfirmRequestSchema))
+    body: z.infer<typeof mfaConfirmRequestSchema>,
+  ): Promise<RecoveryCodesResponse> {
+    return { recoveryCodes: await this.mfa.regenerateRecoveryCodes(auth.userId, body.code) };
   }
 
   @Public()

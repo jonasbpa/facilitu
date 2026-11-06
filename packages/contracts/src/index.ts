@@ -8,6 +8,7 @@ export * from './http.js';
 export * from './images.js';
 export * from './insights.js';
 export * from './jobs.js';
+export * from './mfa.js';
 export * from './planning.js';
 export * from './socket.js';
 export * from './workspace.js';

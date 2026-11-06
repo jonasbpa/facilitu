@@ -72,6 +72,12 @@ model User {
   /// Alerts as push messages on this person's phones.
   notifyByPush       Boolean   @default(true)
   avatarImageId      String?   @unique @db.Uuid
+  /// Authenticator app secret, sealed with a key derived from AUTH_SECRET. Set while pending too.
+  totpSecret         String?
+  /// When the authenticator app was confirmed; null while setting up or when off.
+  totpEnabledAt      DateTime?
+  /// Last 30-second step accepted, so a code is never accepted twice.
+  totpLastStep       Int?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -88,6 +94,20 @@ model User {
   monthlyReports    MonthlyReport[]
   aiConversations   AiConversation[]
   pushDevices       PushDevice[]
+  recoveryCodes     RecoveryCode[]
+}
+
+/// One-time codes that stand in for the authenticator app. Only their SHA-256 is stored.
+model RecoveryCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @db.Uuid
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
 }
 
 model Workspace {

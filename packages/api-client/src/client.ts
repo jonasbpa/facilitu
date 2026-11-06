@@ -10,6 +10,13 @@ import {
   type AiStreamEvent,
   aiStreamEventSchema,
   imagePath,
+  isMfaChallenge,
+  type LoginResponse,
+  loginResponseSchema,
+  type RecoveryCodesResponse,
+  recoveryCodesResponseSchema,
+  type TotpSetupResponse,
+  totpSetupResponseSchema,
   type SaveAiCredentialRequest,
   type SendAiMessageRequest,
   type UpdateAiSettingsRequest,
@@ -174,7 +181,7 @@ async function readJson(response: Response): Promise<unknown> {
 
 /** Routes where a 401 is an answer (wrong password, expired link), not an expired session. */
 const NO_REFRESH =
-  /^\/auth\/(login|signup|refresh|logout|password\/(forgot|reset)|verify-email$|email\/confirm$)/;
+  /^\/auth\/(login|signup|refresh|logout|password\/(forgot|reset)|verify-email$|email\/confirm$|mfa\/verify$)/;
 
 const empty = z.unknown().transform(() => undefined);
 
@@ -360,8 +367,26 @@ export function createApiClient({
     }): Promise<AuthResponse> {
       return post('/auth/signup', body, authResponseSchema).then(keepTokens);
     },
-    login(body: { email: string; password: string }): Promise<AuthResponse> {
-      return post('/auth/login', body, authResponseSchema).then(keepTokens);
+    /** A session, or a challenge to finish with `verifyMfa` when the account has 2FA on. */
+    login(body: { email: string; password: string }): Promise<LoginResponse> {
+      return post('/auth/login', body, loginResponseSchema).then((response) =>
+        isMfaChallenge(response) ? response : keepTokens(response),
+      );
+    },
+    verifyMfa(mfaToken: string, code: string): Promise<AuthResponse> {
+      return post('/auth/mfa/verify', { mfaToken, code }, authResponseSchema).then(keepTokens);
+    },
+    setupTotp(): Promise<TotpSetupResponse> {
+      return post('/auth/mfa/totp/setup', {}, totpSetupResponseSchema);
+    },
+    enableTotp(code: string): Promise<RecoveryCodesResponse> {
+      return post('/auth/mfa/totp/enable', { code }, recoveryCodesResponseSchema);
+    },
+    disableMfa(code: string): Promise<void> {
+      return post('/auth/mfa/disable', { code }, empty);
+    },
+    regenerateRecoveryCodes(code: string): Promise<RecoveryCodesResponse> {
+      return post('/auth/mfa/recovery-codes', { code }, recoveryCodesResponseSchema);
     },
     async logout(): Promise<void> {
       const refreshToken = tokens?.get()?.refreshToken;

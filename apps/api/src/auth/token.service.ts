@@ -18,6 +18,8 @@ export interface RefreshSecret {
   hash: string;
 }
 
+const MFA_TTL_SECONDS = 300;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
@@ -51,6 +53,27 @@ export class TokenService {
     const parsedRole = roleSchema.safeParse(role);
     const resolvedRole: Role | null = workspaceId && parsedRole.success ? parsedRole.data : null;
     return { userId: sub, sessionId: sid, workspaceId, role: resolvedRole };
+  }
+
+  /**
+   * Proof that the password (or a social sign-in) passed, valid for a few minutes while the
+   * person types the second-step code. Never accepted as an access token: `typ` differs.
+   */
+  issueMfa(userId: string, workspaceId: string | null, now = Date.now()): string {
+    const issuedAt = Math.floor(now / 1000);
+    return signJwt(
+      { typ: 'mfa', sub: userId, wid: workspaceId, iat: issuedAt, exp: issuedAt + MFA_TTL_SECONDS },
+      this.config.AUTH_SECRET,
+    );
+  }
+
+  verifyMfa(token: string): { userId: string; workspaceId: string | null } | null {
+    const payload = verifyJwt(token, this.config.AUTH_SECRET);
+    if (!payload || payload.typ !== 'mfa' || typeof payload.sub !== 'string') return null;
+    return {
+      userId: payload.sub,
+      workspaceId: typeof payload.wid === 'string' ? payload.wid : null,
+    };
   }
 
   newRefreshSecret(sessionId: string): RefreshSecret {

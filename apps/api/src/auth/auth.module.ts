@@ -5,6 +5,7 @@ import { MailService } from '../mail/mail.service.js';
 import { AuthController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
 import { AuthService } from './auth.service.js';
+import { MfaService } from './mfa.service.js';
 import { RateLimiterService } from './rate-limiter.service.js';
 import { SessionCookies } from './session-cookies.service.js';
 import { TokenService } from './token.service.js';
@@ -15,12 +16,13 @@ import { TokenService } from './token.service.js';
   controllers: [AuthController],
   providers: [
     AuthService,
+    MfaService,
     TokenService,
     RateLimiterService,
     SessionCookies,
     MailService,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
-  exports: [AuthService, TokenService, RateLimiterService, SessionCookies, MailService],
+  exports: [AuthService, MfaService, TokenService, RateLimiterService, SessionCookies, MailService],
 })
 export class AuthModule {}
