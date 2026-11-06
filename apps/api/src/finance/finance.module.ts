@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 
 import { AccountsController, ConnectionsController } from './accounts.controller.js';
 import { AccountsService } from './accounts.service.js';
+import { CardsController } from './cards.controller.js';
+import { CardsService } from './cards.service.js';
 import { CategoriesController, CategoryRulesController } from './categories.controller.js';
 import { CategoriesService } from './categories.service.js';
 import { ImportsController } from './imports.controller.js';
@@ -16,13 +18,21 @@ import { WebhooksController } from './webhooks.controller.js';
   controllers: [
     ConnectionsController,
     AccountsController,
+    CardsController,
     CategoriesController,
     CategoryRulesController,
     TransactionsController,
     ImportsController,
     WebhooksController,
   ],
-  providers: [AccountsService, CategoriesService, TransactionsService, ImportsService, SyncQueue],
+  providers: [
+    AccountsService,
+    CardsService,
+    CategoriesService,
+    TransactionsService,
+    ImportsService,
+    SyncQueue,
+  ],
   exports: [SyncQueue],
 })
 export class FinanceModule {}

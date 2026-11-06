@@ -9,6 +9,7 @@ export const socketEvents = {
   pong: 'pong',
   syncProgress: 'sync:progress',
   transactionsChanged: 'transactions:changed',
+  billUpdated: 'bill:updated',
 } as const;
 export type SocketEventName = (typeof socketEvents)[keyof typeof socketEvents];
 
@@ -42,6 +43,10 @@ export const transactionsChangedSchema = z.object({
 });
 export type TransactionsChanged = z.infer<typeof transactionsChangedSchema>;
 
+/** A card's bills changed (provider bills synced): refetch the cards screens. */
+export const billUpdatedSchema = z.object({ accountId: z.uuid() });
+export type BillUpdated = z.infer<typeof billUpdatedSchema>;
+
 /** Events the client emits. Typed for the `socket.io` and `socket.io-client` generics. */
 export interface ClientToServerEvents {
   ping: (payload: PingPayload) => void;
@@ -52,6 +57,7 @@ export interface ServerToClientEvents {
   pong: (payload: PongPayload) => void;
   'sync:progress': (payload: SyncProgress) => void;
   'transactions:changed': (payload: TransactionsChanged) => void;
+  'bill:updated': (payload: BillUpdated) => void;
 }
 
 /** Events between API instances through the Redis adapter (none yet). */

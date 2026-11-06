@@ -1,0 +1,91 @@
+import { accountSchema, cardDetailSchema, cardsOverviewSchema } from '@facilitu/contracts';
+import { addMonths, billOfMonth, openBill, todayIn } from '@facilitu/domain';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { createTestApp, hasServices, type TestApp, TestClient } from '../testing/test-app.js';
+
+const days = { closingDay: 3, dueDay: 10 };
+
+describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
+  let t: TestApp;
+  let ana: TestClient;
+
+  beforeAll(async () => {
+    t = await createTestApp();
+  });
+  afterAll(async () => {
+    await t.close();
+  });
+  beforeEach(async () => {
+    await t.reset();
+    ana = new TestClient(t.baseUrl);
+    await ana.post('/api/auth/signup', {
+      name: 'Ana',
+      email: 'ana@example.com',
+      password: 'senha-forte-123',
+      workspaceName: 'Casa',
+    });
+  });
+
+  async function card() {
+    const response = await ana.post('/api/accounts', {
+      type: 'CREDIT_CARD',
+      name: 'Nubank',
+      ...days,
+    });
+    return accountSchema.parse(response.body);
+  }
+
+  async function spend(accountId: string, date: string, amountCents: number, description: string) {
+    const response = await ana.post('/api/transactions', {
+      accountId,
+      date,
+      amountCents,
+      description,
+    });
+    expect(response.status).toBe(201);
+  }
+
+  it('derives the open and last bills, installments and the best purchase day', async () => {
+    const nubank = await card();
+    const today = todayIn();
+    const open = openBill(today, days);
+    const last = billOfMonth(addMonths(open.month, -1), days);
+    await spend(nubank.id, last.startDate, -10_000, 'Mercado');
+    await spend(nubank.id, last.startDate, -5_000, 'Magalu PARC 01/03');
+    await spend(nubank.id, open.startDate, -2_500, 'Padaria');
+
+    const overview = cardsOverviewSchema.parse((await ana.get('/api/cards')).body);
+    expect(overview.cards).toHaveLength(1);
+    const [summary] = overview.cards;
+    expect(summary?.configured).toBe(true);
+    expect(summary?.bestPurchaseDay).toBe(3);
+    expect(summary?.lastBill).toMatchObject({ month: last.month, totalCents: 15_000 });
+    // Installment 2 of 3 has not posted yet, so the open bill expects it.
+    expect(summary?.openBill).toMatchObject({ month: open.month, totalCents: 7_500 });
+    expect(summary?.committedCents).toBe(10_000);
+    expect(overview.commitments[0]).toEqual({ month: addMonths(open.month, 1), totalCents: 5_000 });
+
+    const detail = cardDetailSchema.parse((await ana.get(`/api/cards/${nubank.id}`)).body);
+    expect(detail.bills.filter((bill) => bill.status === 'FUTURE')).toHaveLength(6);
+    expect(detail.installments).toEqual([
+      expect.objectContaining({
+        description: 'Magalu',
+        paidInstallments: 1,
+        remainingCents: 10_000,
+      }),
+    ]);
+  });
+
+  it('lists a card without closing days as not configured', async () => {
+    await ana.post('/api/accounts', { type: 'CREDIT_CARD', name: 'Inter' });
+    const overview = cardsOverviewSchema.parse((await ana.get('/api/cards')).body);
+    expect(overview.cards[0]).toMatchObject({ configured: false, openBill: null });
+  });
+
+  it('answers 404 for an account that is not a visible card', async () => {
+    const conta = await ana.post('/api/accounts', { type: 'CHECKING', name: 'Conta' });
+    const id = accountSchema.parse(conta.body).id;
+    expect((await ana.get(`/api/cards/${id}`)).status).toBe(404);
+  });
+});

@@ -46,6 +46,8 @@ export const connectionInclude = {
   _count: { select: { accounts: true } },
 } as const;
 
+export const accountInclude = { owner: { select: { name: true } } } as const;
+
 export type AccountRow = Prisma.AccountGetPayload<{
   include: { owner: { select: { name: true } } };
 }>;
