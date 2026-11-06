@@ -36,8 +36,11 @@ export interface ServerToClientEvents {
 /** Events between API instances through the Redis adapter (none yet). */
 export type InterServerEvents = Record<string, never>;
 
-/** Per-connection data attached by the server (filled by authentication in Phase 2). */
-export type SocketData = Record<string, never>;
+/** Per-connection data attached by the server after authenticating the handshake. */
+export interface SocketData {
+  userId: string;
+  workspaceId: string | null;
+}
 
 /** Room shared by every member of a workspace (ADR 0004). */
 export function workspaceRoom(workspaceId: string): `workspace:${string}` {

@@ -15,6 +15,15 @@ export const serverErrorCodes = [
   'RATE_LIMITED',
   'INTERNAL_ERROR',
   'SERVICE_UNAVAILABLE',
+  // Auth and workspace (Phase 2)
+  'INVALID_CREDENTIALS',
+  'EMAIL_TAKEN',
+  'INVALID_TOKEN',
+  'SIGNUP_CLOSED',
+  'NO_WORKSPACE',
+  'LAST_OWNER',
+  'INVITE_EMAIL_MISMATCH',
+  'ALREADY_MEMBER',
 ] as const;
 
 /** Produced by clients (see `@facilitoo/api-client`), never sent by the API. */
@@ -41,6 +50,14 @@ export const errorStatus = {
   RATE_LIMITED: 429,
   INTERNAL_ERROR: 500,
   SERVICE_UNAVAILABLE: 503,
+  INVALID_CREDENTIALS: 401,
+  EMAIL_TAKEN: 409,
+  INVALID_TOKEN: 400,
+  SIGNUP_CLOSED: 403,
+  NO_WORKSPACE: 403,
+  LAST_OWNER: 409,
+  INVITE_EMAIL_MISMATCH: 403,
+  ALREADY_MEMBER: 409,
 } as const satisfies Record<ServerErrorCode, number>;
 
 /** Interpolation values for a translated message. Keep them free of personal data. */
