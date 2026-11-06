@@ -128,6 +128,27 @@ function HouseholdNameSection() {
   );
 }
 
+/** What each role can do, so picking one in an invite is not a guess. */
+function RolesGuideSection() {
+  const t = useT();
+  return (
+    <SettingsSection
+      title={t('settings.rolesGuide.title')}
+      description={t('settings.rolesGuide.private')}
+    >
+      {roles.map((value, index) => (
+        <View key={value}>
+          {index > 0 ? <Divider /> : null}
+          <Col gap={2} style={{ paddingTop: index > 0 ? space[3] : 0 }}>
+            <Text variant="bodyStrong">{t(`roles.${value}`)}</Text>
+            <Text color="inkMuted">{t(`settings.rolesGuide.${value}`)}</Text>
+          </Col>
+        </View>
+      ))}
+    </SettingsSection>
+  );
+}
+
 function MembersSection() {
   const t = useT();
   const { colors } = useTheme();
@@ -220,6 +241,8 @@ function MembersSection() {
         })}
         {error ? <Notice tone="danger">{errorMessage(t, error)}</Notice> : null}
       </SettingsSection>
+
+      <RolesGuideSection />
 
       {admin ? (
         <SettingsSection title={t('settings.invite')} description={t('settings.inviteBody')}>
