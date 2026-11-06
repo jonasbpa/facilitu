@@ -22,6 +22,7 @@ import {
   Card,
   Dialog,
   Loading,
+  MonthField,
   Notice,
   PageHeader,
   Select,
@@ -318,17 +319,15 @@ function RecurringDialog({
           />
         </SelectField>
         <div className="grid gap-4 sm:grid-cols-2">
-          <TextField
+          <MonthField
             label={t('forecast.fields.startMonth')}
-            type="month"
             value={startMonth}
-            onChange={(event) => setStartMonth(event.target.value)}
+            onValueChange={setStartMonth}
           />
-          <TextField
+          <MonthField
             label={t('forecast.fields.endMonth')}
-            type="month"
             value={endMonth}
-            onChange={(event) => setEndMonth(event.target.value)}
+            onValueChange={setEndMonth}
           />
         </div>
         {save.isError && Object.keys(fields).length === 0 ? (

@@ -18,6 +18,7 @@ import {
   SelectField,
   SelectItem,
 } from '../../components/ui';
+import { buttonClass } from '../../lib/controls';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
 
@@ -64,13 +65,7 @@ function ImportPage() {
           title={t('importPage.noAccountTitle')}
           body={t('importPage.noAccountBody')}
           actions={
-            <Link
-              to="/accounts"
-              className={cx(
-                'inline-flex h-10 items-center rounded-md bg-brand px-4 font-medium text-on-brand',
-                focusRing,
-              )}
-            >
+            <Link to="/accounts" className={buttonClass('primary')}>
               {t('importPage.createAccount')}
             </Link>
           }
@@ -99,7 +94,8 @@ function ImportPage() {
                 accept=".ofx,.csv,.txt,application/x-ofx,text/csv"
                 onChange={(event) => setFile(event.target.files?.[0] ?? null)}
                 className={cx(
-                  'rounded-sm border border-line-strong bg-surface-raised p-2 file:mr-3 file:rounded-sm file:border-0 file:bg-surface-sunken file:px-3 file:py-1',
+                  'rounded-sm border border-dashed border-line-strong bg-surface-raised p-2 text-ink-muted',
+                  'file:mr-3 file:h-9 file:cursor-pointer file:rounded-md file:border file:border-line-strong file:bg-surface-sunken file:px-3 file:font-medium file:text-ink hover:file:bg-surface',
                   focusRing,
                 )}
               />

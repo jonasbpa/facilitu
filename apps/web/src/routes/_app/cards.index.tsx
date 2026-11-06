@@ -11,6 +11,7 @@ import { BillStatusPill } from '../../components/bills';
 import { ChartFrame, ColumnChart, ColumnTable, Meter } from '../../components/charts';
 import { Amount } from '../../components/money';
 import { Card, EmptyState, Loading, Notice, PageHeader } from '../../components/ui';
+import { buttonClass } from '../../lib/controls';
 import { cx, focusRing } from '../../lib/cx';
 import { useHideValues } from '../../lib/hide-values-context';
 
@@ -18,10 +19,7 @@ export const Route = createFileRoute('/_app/cards/')({
   component: CardsPage,
 });
 
-const linkButton = cx(
-  'inline-flex h-10 items-center rounded-md bg-brand px-4 font-medium text-on-brand hover:bg-brand-hover',
-  focusRing,
-);
+const linkButton = buttonClass('primary');
 
 function CardsPage() {
   const { t } = useTranslation(['common', 'errors', 'categories']);

@@ -12,6 +12,7 @@ import { Meter } from '../../components/charts';
 import {
   Button,
   Card,
+  DateField,
   Dialog,
   EmptyState,
   Loading,
@@ -298,12 +299,12 @@ function GoalDialog({
           error={fields.targetCents}
           onChange={(event) => setTarget(event.target.value)}
         />
-        <TextField
+        <DateField
           label={t('goals.fields.targetDate')}
-          type="date"
           value={targetDate}
           error={fields.targetDate}
-          onChange={(event) => setTargetDate(event.target.value)}
+          onValueChange={setTargetDate}
+          clearable
         />
         <SelectField
           label={t('goals.fields.account')}

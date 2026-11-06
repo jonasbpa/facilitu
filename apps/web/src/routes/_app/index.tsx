@@ -14,7 +14,8 @@ import { z } from 'zod';
 import { apiClient } from '../../api';
 import { MonthDashboard } from '../../components/dashboard';
 import { Amount, CategoryChip } from '../../components/money';
-import { Card, EmptyState, Loading, Notice, PageHeader } from '../../components/ui';
+import { Card, EmptyState, Loading, MonthPicker, Notice, PageHeader } from '../../components/ui';
+import { buttonClass } from '../../lib/controls';
 import { cx, focusRing } from '../../lib/cx';
 import { connectionAttention } from '../../lib/connections';
 import { monthRange, thisMonth } from '../../lib/months';
@@ -28,8 +29,6 @@ export const Route = createFileRoute('/_app/')({
   }),
   component: Overview,
 });
-
-const linkButton = cx('inline-flex h-10 items-center rounded-md px-4 font-medium', focusRing);
 
 function Overview() {
   const { t } = useTranslation(['common', 'errors', 'categories']);
@@ -61,16 +60,10 @@ function Overview() {
           body={t('overview.emptyBody')}
           actions={
             <>
-              <Link
-                to="/accounts"
-                className={cx(linkButton, 'bg-brand text-on-brand hover:bg-brand-hover')}
-              >
+              <Link to="/accounts" className={buttonClass('primary')}>
                 {t('overview.connect')}
               </Link>
-              <Link
-                to="/import"
-                className={cx(linkButton, 'border border-line-strong bg-surface-raised text-ink')}
-              >
+              <Link to="/import" className={buttonClass('secondary')}>
                 {t('overview.import')}
               </Link>
             </>
@@ -93,17 +86,11 @@ function Overview() {
       <PageHeader
         title={t('overview.title')}
         actions={
-          <input
-            type="month"
-            aria-label={t('dashboard.month')}
+          <MonthPicker
+            size="md"
+            label={t('dashboard.month')}
             value={month}
-            onChange={(event) =>
-              void navigate({ search: { month: event.target.value || undefined } })
-            }
-            className={cx(
-              'h-10 rounded-sm border border-line-strong bg-surface-raised px-2',
-              focusRing,
-            )}
+            onValueChange={(value) => void navigate({ search: { month: value } })}
           />
         }
       />

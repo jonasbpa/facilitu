@@ -17,6 +17,7 @@ import { AssistantSettings } from '../../components/assistant-settings';
 import {
   Button,
   Card,
+  CheckboxField,
   Loading,
   Notice,
   PageHeader,
@@ -320,16 +321,13 @@ function EmailPreferencesSection() {
       <h2 className="text-heading">{t('settings.emails')}</h2>
       <p className="text-ink-muted">{t('settings.emailsBody')}</p>
       {options.map((option) => (
-        <label key={option.key} className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            className="mt-1 size-4 accent-brand"
-            checked={me.user[option.key]}
-            disabled={save.isPending}
-            onChange={(event) => save.mutate({ [option.key]: event.target.checked })}
-          />
-          <span>{option.label}</span>
-        </label>
+        <CheckboxField
+          key={option.key}
+          label={option.label}
+          checked={me.user[option.key]}
+          disabled={save.isPending}
+          onCheckedChange={(checked) => save.mutate({ [option.key]: checked })}
+        />
       ))}
       {save.isSuccess ? <Notice tone="positive">{t('settings.preferencesSaved')}</Notice> : null}
       {save.isError ? <Notice tone="danger">{errorMessage(t, save.error)}</Notice> : null}

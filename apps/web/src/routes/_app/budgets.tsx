@@ -18,6 +18,7 @@ import {
   Dialog,
   EmptyState,
   Loading,
+  MonthPicker,
   Notice,
   PageHeader,
   SelectField,
@@ -55,12 +56,11 @@ function BudgetsPage() {
   const [editing, setEditing] = useState<Budget | 'new' | null>(null);
 
   const monthInput = (
-    <input
-      type="month"
-      aria-label={t('budgets.month')}
+    <MonthPicker
+      size="md"
+      label={t('budgets.month')}
       value={month}
-      onChange={(event) => void navigate({ search: { month: event.target.value || undefined } })}
-      className={cx('h-10 rounded-sm border border-line-strong bg-surface-raised px-2', focusRing)}
+      onValueChange={(value) => void navigate({ search: { month: value } })}
     />
   );
 

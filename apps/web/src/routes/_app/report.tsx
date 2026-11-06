@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { apiClient } from '../../api';
 import { Meter } from '../../components/charts';
 import { Amount } from '../../components/money';
-import { Card, Loading, Notice, PageHeader } from '../../components/ui';
+import { Card, Loading, MonthPicker, Notice, PageHeader } from '../../components/ui';
 import { useCategoryName } from '../../lib/category-name';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
@@ -47,17 +47,11 @@ function ReportPage() {
     <PageHeader
       title={t('report.title')}
       actions={
-        <input
-          type="month"
-          aria-label={t('dashboard.month')}
+        <MonthPicker
+          size="md"
+          label={t('dashboard.month')}
           value={month}
-          onChange={(event) =>
-            void navigate({ search: { month: event.target.value || undefined } })
-          }
-          className={cx(
-            'h-10 rounded-sm border border-line-strong bg-surface-raised px-2',
-            focusRing,
-          )}
+          onValueChange={(value) => void navigate({ search: { month: value } })}
         />
       }
     />

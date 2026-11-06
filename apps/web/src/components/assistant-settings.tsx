@@ -19,7 +19,16 @@ import { useTranslation } from 'react-i18next';
 
 import { apiClient } from '../api';
 import { errorMessage, fieldErrors } from '../lib/errors';
-import { Button, Card, Loading, Notice, SelectField, SelectItem, TextField } from './ui';
+import {
+  Button,
+  Card,
+  CheckboxField,
+  Loading,
+  Notice,
+  SelectField,
+  SelectItem,
+  TextField,
+} from './ui';
 
 /** The household's AI: everyone sees where data goes, admins pick the provider and the key. */
 export function AssistantSettings() {
@@ -197,19 +206,13 @@ function Manage({ settings }: { settings: AiSettings }) {
       </div>
 
       {settings.provider ? (
-        <label className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            className="mt-1 size-4 accent-brand"
-            checked={settings.categorizationEnabled}
-            disabled={update.isPending}
-            onChange={(event) => update.mutate({ categorizationEnabled: event.target.checked })}
-          />
-          <span className="flex flex-col gap-1">
-            <span>{t('settings.ai.categorization')}</span>
-            <span className="text-ink-muted">{t('settings.ai.categorizationBody')}</span>
-          </span>
-        </label>
+        <CheckboxField
+          label={t('settings.ai.categorization')}
+          hint={t('settings.ai.categorizationBody')}
+          checked={settings.categorizationEnabled}
+          disabled={update.isPending}
+          onCheckedChange={(checked) => update.mutate({ categorizationEnabled: checked })}
+        />
       ) : null}
       {settings.categorizationEnabled && settings.categorizationErrorCode ? (
         <Notice tone="warning">
