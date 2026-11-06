@@ -24,6 +24,7 @@ import { AssistantSettings } from '@/components/assistant-settings';
 import { HouseholdHeader, PhotoActions, PhotoAvatar, type PickedPhoto } from '@/components/photo';
 import { MfaSettings } from '@/components/mfa';
 import { ProviderMark } from '@/components/oauth';
+import { PasskeySettings } from '@/components/passkeys';
 import { PushSettings } from '@/components/push-settings';
 import {
   Button,
@@ -95,6 +96,7 @@ export default function SettingsPage() {
         <>
           <SignInMethodsSection />
           <PasswordSection />
+          <PasskeySettings />
           <MfaSettings />
           <SessionsSection />
         </>
