@@ -25,6 +25,7 @@ import type { Env } from '../config/env.js';
 import { DB } from '../db/db.module.js';
 import { RealtimePublisher } from '../realtime/realtime.publisher.js';
 import { MAILER } from './mailer.js';
+import { PUSH_SENDER, type PushSender } from './push.js';
 
 /** How far back anomalies are looked for: older ones are history, not news. */
 const RECENT_DAYS = 45;
@@ -44,6 +45,8 @@ const EMAIL_KINDS = new Set<NotificationKind>([
   'CONSENT_EXPIRING',
 ]);
 const EMAIL_FEE_KINDS = new Set(['INTEREST', 'LATE_FEE']);
+/** The push alerts of the plan: what an email carries, plus a budget reaching 80%. */
+const PUSH_KINDS = new Set<NotificationKind>([...EMAIL_KINDS, 'BUDGET_WARNING']);
 
 export interface Finding {
   kind: NotificationKind;
@@ -67,6 +70,7 @@ export class AlertsService {
     @Inject(MAILER) private readonly mailer: Mailer,
     @Inject(WORKER_CONFIG) private readonly config: Env,
     private readonly realtime: RealtimePublisher,
+    @Inject(PUSH_SENDER) private readonly push: PushSender,
   ) {}
 
   /** Returns how many notifications were created. */
@@ -218,6 +222,7 @@ export class AlertsService {
       name: string;
       email: string;
       notifyByEmail: boolean;
+      notifyByPush: boolean;
       emailVerifiedAt: Date | null;
     },
     findings: readonly Finding[],
@@ -281,8 +286,58 @@ export class AlertsService {
         );
       }
     }
+    await this.sendPush(user, fresh, now);
     this.logger.log(`Created ${String(fresh.length)} notifications in a workspace`);
     return fresh.length;
+  }
+
+  /**
+   * One message per evaluation, however many alerts it found. The text goes through Expo and the
+   * phone's lock screen, so it never carries amounts, names or merchants (ADR 0014). A failed
+   * send only costs the push: the alert is already stored and shown in the app.
+   */
+  private async sendPush(
+    user: { id: string; notifyByPush: boolean },
+    fresh: readonly Finding[],
+    now: Date,
+  ): Promise<void> {
+    if (!user.notifyByPush) return;
+    const worth = fresh.filter(
+      (finding) =>
+        PUSH_KINDS.has(finding.kind) ||
+        (finding.kind === 'FEE_CHARGED' && EMAIL_FEE_KINDS.has(String(finding.params.feeKind))),
+    );
+    const [first] = worth;
+    if (!first) return;
+    const devices = await this.db.pushDevice.findMany({
+      where: {
+        userId: user.id,
+        session: { revokedAt: null, expiresAt: { gt: now } },
+      },
+      select: { token: true },
+    });
+    if (devices.length === 0) return;
+    const { t } = createI18n({ escapeValue: false });
+    const translate = t as unknown as (key: string, options?: { count: number }) => string;
+    const body =
+      worth.length === 1
+        ? translate(`notifications.push.${first.kind}`)
+        : translate('notifications.push.many', { count: worth.length });
+    try {
+      const { invalidTokens } = await this.push.send(
+        devices.map(({ token }) => ({
+          to: token,
+          title: translate('notifications.push.title'),
+          body,
+          url: '/notifications',
+        })),
+      );
+      if (invalidTokens.length > 0) {
+        await this.db.pushDevice.deleteMany({ where: { token: { in: invalidTokens } } });
+      }
+    } catch (error) {
+      this.logger.warn(`Push not sent: ${error instanceof Error ? error.message : 'unknown'}`);
+    }
   }
 
   /** Every workspace, for the daily evaluation. */

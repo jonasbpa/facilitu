@@ -15,6 +15,7 @@ import {
 import { InsightsProcessor } from './insights/insights.processor.js';
 import { InsightsScheduler } from './insights/insights.scheduler.js';
 import { mailerProvider } from './insights/mailer.js';
+import { pushSenderProvider } from './insights/push.js';
 import { MonthlyReportService } from './insights/monthly-report.service.js';
 import { SnapshotService } from './insights/snapshot.service.js';
 import { FINANCIAL_DATA_PROVIDER } from './provider/financial-data-provider.js';
@@ -58,6 +59,7 @@ export class WorkerModule {
         ReconcileScheduler,
         SnapshotService,
         AlertsService,
+        pushSenderProvider,
         CategorizeService,
         { provide: LLM_CLIENT_FACTORY, useValue: defaultLlmClientFactory },
         MonthlyReportService,
