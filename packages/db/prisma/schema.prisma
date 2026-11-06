@@ -1,7 +1,10 @@
-// Prisma schema shared by the api and the worker. Domain models arrive in Phase 2; see
-// docs/PLAN.md section 5.
+// Prisma schema shared by the api and the worker (docs/PLAN.md section 5).
 // The connection URL lives in prisma.config.ts, and the client talks to PostgreSQL through the
 // node-postgres driver adapter (@prisma/adapter-pg).
+//
+// Tenancy (ADR 0004): every finance table has `workspaceId` and a row-level security policy.
+// Policies, the `facilitoo_app` role and grants are written by hand in the migrations, since
+// Prisma does not model them. Money is integer cents in bigint columns (ADR 0005).
 
 generator client {
   provider            = "prisma-client"
@@ -12,4 +15,115 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------------------------
+// Identity and workspace (Phase 2). No RLS: these rows are read across workspaces by auth.
+
+enum Role {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum EmailTokenPurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+model User {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  /// Always stored trimmed and lowercased.
+  email           String    @unique
+  name            String
+  passwordHash    String
+  emailVerifiedAt DateTime?
+  locale          String    @default("pt-BR")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  memberships Membership[]
+  sessions    Session[]
+  emailTokens EmailToken[]
+  invitesSent Invite[]     @relation("InvitedBy")
+}
+
+model Workspace {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships Membership[]
+  invites     Invite[]
+}
+
+model Membership {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @db.Uuid
+  userId      String   @db.Uuid
+  role        Role
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+model Invite {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @db.Uuid
+  /// Trimmed and lowercased. Only a user with this email can accept.
+  email       String
+  role        Role
+  /// SHA-256 of the token sent in the link; the token itself is never stored.
+  tokenHash   String    @unique
+  invitedById String    @db.Uuid
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invitedBy User      @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+/// One per signed-in device. The refresh token rotates on every use (ADR 0006).
+model Session {
+  id                       String    @id @default(uuid(7)) @db.Uuid
+  userId                   String    @db.Uuid
+  /// SHA-256 of the current refresh secret.
+  refreshTokenHash         String
+  /// SHA-256 of the secret it replaced, accepted only within a short grace window.
+  previousRefreshTokenHash String?
+  rotatedAt                DateTime?
+  activeWorkspaceId        String?   @db.Uuid
+  userAgent                String?
+  createdAt                DateTime  @default(now())
+  lastUsedAt               DateTime  @default(now())
+  expiresAt                DateTime
+  revokedAt                DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model EmailToken {
+  id        String            @id @default(uuid(7)) @db.Uuid
+  userId    String            @db.Uuid
+  purpose   EmailTokenPurpose
+  tokenHash String            @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime          @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
 }
