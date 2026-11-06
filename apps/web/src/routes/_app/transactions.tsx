@@ -1,6 +1,7 @@
 import {
   accountsQueryOptions,
   categoriesQueryOptions,
+  meQueryOptions,
   queryKeys,
   transactionsInfiniteOptions,
   workspaceQueryOptions,
@@ -42,6 +43,7 @@ import {
   Dialog,
   EmptyState,
   Loading,
+  MoneyField,
   MonthPicker,
   Notice,
   PageHeader,
@@ -55,7 +57,7 @@ import {
 import { buttonClass } from '../../lib/controls';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
-import { centsToInput, monthRange, parseMoneyInput, thisMonth } from '@facilitu/domain';
+import { monthRange, thisMonth } from '@facilitu/domain';
 
 const searchSchema = z.object({
   month: z
@@ -467,20 +469,19 @@ function TransactionsPage() {
         </div>
       ) : null}
 
-      {editing ? (
-        <EditTransactionDialog
-          row={editing}
-          account={accountById.get(editing.accountId)}
+      {editing || creating ? (
+        <TransactionDialog
+          key={editing?.id ?? 'new'}
+          row={editing ?? undefined}
+          accounts={accounts}
           categories={categories}
           members={members}
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            setEditing(null);
+            setCreating(false);
+          }}
         />
       ) : null}
-      <NewTransactionDialog
-        open={creating}
-        accounts={accounts.filter((account) => account.source !== 'PROVIDER' && !account.archived)}
-        onClose={() => setCreating(false)}
-      />
     </>
   );
 }
@@ -619,59 +620,106 @@ function TransactionRow({
   );
 }
 
-function EditTransactionDialog({
+/**
+ * One form for adding and editing a transaction, so both show the same fields. Account, date
+ * and amount are locked on bank rows (the sync owns them) and on split rows (the parts must
+ * keep adding up).
+ */
+function TransactionDialog({
   row,
-  account,
+  accounts,
   categories,
   members,
   onClose,
 }: {
-  row: Transaction;
-  account: Account | undefined;
+  /** Absent when adding. */
+  row?: Transaction | undefined;
+  accounts: Account[];
   categories: Category[];
   members: Member[];
   onClose: () => void;
 }) {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const queryClient = useQueryClient();
-  const [description, setDescription] = useState(row.description);
-  const [categoryId, setCategoryId] = useState(row.categoryId ?? '');
-  const [notes, setNotes] = useState(row.notes ?? '');
-  const [tags, setTags] = useState(row.tags.join(', '));
-  const [ignored, setIgnored] = useState(row.ignored);
-  const [taxDeductible, setTaxDeductible] = useState(row.taxDeductible);
-  const [spentById, setSpentById] = useState(row.spentById ?? '');
+  const me = useQuery(meQueryOptions(apiClient));
+  const lockedReason = !row
+    ? null
+    : row.source === 'PROVIDER'
+      ? t('transactions.lockedFromBank')
+      : row.parentId || row.isSplit
+        ? t('transactions.lockedSplit')
+        : null;
+  const locked = lockedReason !== null;
+  const manualAccounts = accounts.filter(
+    (account) => account.source !== 'PROVIDER' && !account.archived,
+  );
+  const current = row ? accounts.find((account) => account.id === row.accountId) : undefined;
+  const accountOptions =
+    current && !manualAccounts.includes(current) ? [current, ...manualAccounts] : manualAccounts;
+
+  const [accountId, setAccountId] = useState(row?.accountId ?? manualAccounts[0]?.id ?? '');
+  const [date, setDate] = useState(row?.date ?? new Date().toISOString().slice(0, 10));
+  const [description, setDescription] = useState(row?.description ?? '');
+  const [direction, setDirection] = useState<'out' | 'in'>(
+    row && row.amountCents > 0 ? 'in' : 'out',
+  );
+  const [magnitude, setMagnitude] = useState(row ? Math.abs(row.amountCents) : 0);
+  const [categoryId, setCategoryId] = useState(row?.categoryId ?? '');
+  const [spentById, setSpentById] = useState<string | undefined>(
+    row ? (row.spentById ?? '') : undefined,
+  );
+  const [tags, setTags] = useState(row?.tags.join(', ') ?? '');
+  const [notes, setNotes] = useState(row?.notes ?? '');
+  const [ignored, setIgnored] = useState(row?.ignored ?? false);
+  const [taxDeductible, setTaxDeductible] = useState(row?.taxDeductible ?? false);
   const [splitting, setSplitting] = useState(false);
+  /** A new row is spent by its author until someone else is picked. */
+  const spentByValue = spentById ?? me.data?.user.id ?? '';
+  const amountCents = direction === 'out' ? -magnitude : magnitude;
+
   const done = async () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.finance() });
     onClose();
   };
+  const fields = () => ({
+    description,
+    categoryId: categoryId || null,
+    notes: notes || null,
+    tags: tags
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean),
+    ignored,
+    taxDeductible,
+    spentById: spentByValue || null,
+  });
   const save = useMutation({
     mutationFn: () =>
-      apiClient.updateTransaction(row.id, {
-        description,
-        categoryId: categoryId || null,
-        notes: notes || null,
-        tags: tags
-          .split(',')
-          .map((tag) => tag.trim())
-          .filter(Boolean),
-        ignored,
-        taxDeductible,
-        spentById: spentById || null,
-      }),
+      row
+        ? apiClient.updateTransaction(row.id, {
+            ...fields(),
+            ...(locked ? {} : { accountId, date, amountCents }),
+          })
+        : apiClient.createTransaction({
+            ...fields(),
+            accountId,
+            date,
+            amountCents,
+            categoryId: categoryId || undefined,
+            notes: notes || undefined,
+          }),
     onSuccess: done,
   });
   const unlink = useMutation({
-    mutationFn: () => apiClient.unlinkTransfer(row.id),
+    mutationFn: () => apiClient.unlinkTransfer(row?.id ?? ''),
     onSuccess: done,
   });
   const remove = useMutation({
-    mutationFn: () => apiClient.deleteTransaction(row.id),
+    mutationFn: () => apiClient.deleteTransaction(row?.id ?? ''),
     onSuccess: done,
   });
   const unsplit = useMutation({
-    mutationFn: () => apiClient.unsplitTransaction(row.parentId ?? row.id),
+    mutationFn: () => apiClient.unsplitTransaction(row?.parentId ?? row?.id ?? ''),
     onSuccess: done,
   });
   const error = save.error ?? unlink.error ?? remove.error ?? unsplit.error;
@@ -681,27 +729,71 @@ function EditTransactionDialog({
     save.mutate();
   }
 
-  if (splitting) {
+  if (row && splitting) {
     return <SplitDialog row={row} categories={categories} onClose={onClose} />;
   }
 
+  const title = row ? t('transactions.editTitle') : t('transactions.addTitle');
+  if (!row && manualAccounts.length === 0) {
+    return (
+      <Dialog open title={title} onClose={onClose}>
+        <Notice tone="warning">{t('transactions.needsManualAccount')}</Notice>
+      </Dialog>
+    );
+  }
+
   return (
-    <Dialog open title={t('transactions.editTitle')} onClose={onClose}>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-ink-muted">
-          {formatDate(row.date, 'sentence')} · {account?.name}
-        </span>
-        <Amount cents={row.amountCents} signed />
-      </div>
-      {row.descriptionRaw !== row.description ? (
+    <Dialog open title={title} onClose={onClose}>
+      {row && row.descriptionRaw !== row.description ? (
         <p className="text-caption text-ink-muted normal-case">{row.descriptionRaw}</p>
       ) : null}
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+        {lockedReason ? (
+          <p className="text-caption text-ink-muted normal-case">{lockedReason}</p>
+        ) : null}
+        <SelectField
+          label={t('transactions.fields.account')}
+          value={accountId}
+          disabled={locked}
+          onValueChange={(value) => setAccountId(value)}
+        >
+          {accountOptions.map((account) => (
+            <SelectItem key={account.id} value={account.id}>
+              {account.name}
+            </SelectItem>
+          ))}
+        </SelectField>
+        <DateField
+          label={t('transactions.fields.date')}
+          value={date}
+          disabled={locked}
+          onValueChange={setDate}
+        />
         <TextField
           label={t('transactions.fields.description')}
           value={description}
           onChange={(event) => setDescription(event.target.value)}
         />
+        <div className="grid grid-cols-2 items-end gap-3">
+          <SegmentedControl
+            size="md"
+            label={t('transactions.filters.direction')}
+            value={direction}
+            disabled={locked}
+            onValueChange={setDirection}
+            options={[
+              { value: 'out', label: t('transactions.filters.out') },
+              { value: 'in', label: t('transactions.filters.in') },
+            ]}
+            className="w-full [&>button]:flex-1 [&>button]:justify-center"
+          />
+          <MoneyField
+            label={t('transactions.fields.amount')}
+            value={magnitude}
+            disabled={locked}
+            onValueChange={setMagnitude}
+          />
+        </div>
         <SelectField
           label={t('transactions.fields.category')}
           hint={t('transactions.rememberHint')}
@@ -714,7 +806,7 @@ function EditTransactionDialog({
         {members.length > 1 ? (
           <SelectField
             label={t('transactions.fields.spentBy')}
-            value={spentById}
+            value={spentByValue}
             onValueChange={(value) => setSpentById(value)}
           >
             <SelectItem value="">{t('transactions.accountOwner')}</SelectItem>
@@ -749,54 +841,60 @@ function EditTransactionDialog({
           />
         </div>
         {error ? <Notice tone="danger">{errorMessage(t, error)}</Notice> : null}
-        <div className="flex flex-wrap gap-2">
-          {!row.parentId && !row.isSplit ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={<Split aria-hidden className="size-4" />}
-              onClick={() => setSplitting(true)}
-            >
-              {t('transactions.split')}
-            </Button>
-          ) : null}
-          {row.parentId ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              loading={unsplit.isPending}
-              onClick={() => unsplit.mutate()}
-            >
-              {t('transactions.unsplit')}
-            </Button>
-          ) : null}
-          {row.transferPairId ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              loading={unlink.isPending}
-              onClick={() => unlink.mutate()}
-            >
-              {t('transactions.unlinkTransfer')}
-            </Button>
-          ) : null}
-          {row.source !== 'PROVIDER' && !row.parentId ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              loading={remove.isPending}
-              onClick={() => remove.mutate()}
-            >
-              {t('common.delete')}
-            </Button>
-          ) : null}
-        </div>
+        {row ? (
+          <div className="flex flex-wrap gap-2">
+            {!row.parentId && !row.isSplit ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<Split aria-hidden className="size-4" />}
+                onClick={() => setSplitting(true)}
+              >
+                {t('transactions.split')}
+              </Button>
+            ) : null}
+            {row.parentId ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={unsplit.isPending}
+                onClick={() => unsplit.mutate()}
+              >
+                {t('transactions.unsplit')}
+              </Button>
+            ) : null}
+            {row.transferPairId ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={unlink.isPending}
+                onClick={() => unlink.mutate()}
+              >
+                {t('transactions.unlinkTransfer')}
+              </Button>
+            ) : null}
+            {row.source !== 'PROVIDER' && !row.parentId ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={remove.isPending}
+                onClick={() => remove.mutate()}
+              >
+                {t('common.delete')}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" loading={save.isPending}>
-            {t('common.save')}
+          <Button
+            type="submit"
+            loading={save.isPending}
+            disabled={!description.trim() || (!locked && (!accountId || magnitude === 0))}
+          >
+            {row ? t('common.save') : t('transactions.addSubmit')}
           </Button>
         </div>
       </form>
@@ -815,19 +913,20 @@ function SplitDialog({
 }) {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const queryClient = useQueryClient();
-  const half = Math.trunc(row.amountCents / 2);
+  const sign = row.amountCents < 0 ? -1 : 1;
+  const total = Math.abs(row.amountCents);
+  const half = Math.trunc(total / 2);
   const [parts, setParts] = useState([
-    { amount: centsToInput(row.amountCents - half), categoryId: row.categoryId ?? '' },
-    { amount: centsToInput(half), categoryId: '' },
+    { magnitude: total - half, categoryId: row.categoryId ?? '' },
+    { magnitude: half, categoryId: '' },
   ]);
-  const cents = parts.map((part) => parseMoneyInput(part.amount));
-  const sum = cents.reduce<number>((total, value) => total + (value ?? 0), 0);
-  const remaining = row.amountCents - sum;
+  const sum = parts.reduce((acc, part) => acc + part.magnitude, 0);
+  const remaining = sign * (total - sum);
   const split = useMutation({
     mutationFn: () =>
       apiClient.splitTransaction(row.id, {
-        parts: parts.map((part, index) => ({
-          amountCents: cents[index] ?? 0,
+        parts: parts.map((part) => ({
+          amountCents: sign * part.magnitude,
           categoryId: part.categoryId || null,
         })),
       }),
@@ -846,11 +945,10 @@ function SplitDialog({
       </p>
       {parts.map((part, index) => (
         <div key={index} className="grid grid-cols-[8rem_1fr] gap-2">
-          <TextField
+          <MoneyField
             label={t('transactions.fields.amount')}
-            inputMode="decimal"
-            value={part.amount}
-            onChange={(event) => update(index, { amount: event.target.value })}
+            value={part.magnitude}
+            onValueChange={(magnitude) => update(index, { magnitude })}
           />
           <SelectField
             label={t('transactions.fields.category')}
@@ -866,7 +964,7 @@ function SplitDialog({
         variant="ghost"
         size="sm"
         icon={<Plus aria-hidden className="size-4" />}
-        onClick={() => setParts((current) => [...current, { amount: '0,00', categoryId: '' }])}
+        onClick={() => setParts((current) => [...current, { magnitude: 0, categoryId: '' }])}
       >
         {t('transactions.addPart')}
       </Button>
@@ -880,112 +978,12 @@ function SplitDialog({
         </Button>
         <Button
           loading={split.isPending}
-          disabled={remaining !== 0 || cents.some((value) => value === null)}
+          disabled={remaining !== 0 || parts.some((part) => part.magnitude === 0)}
           onClick={() => split.mutate()}
         >
           {t('transactions.splitSubmit')}
         </Button>
       </div>
-    </Dialog>
-  );
-}
-
-function NewTransactionDialog({
-  open,
-  accounts,
-  onClose,
-}: {
-  open: boolean;
-  accounts: Account[];
-  onClose: () => void;
-}) {
-  const { t } = useTranslation(['common', 'errors', 'categories']);
-  const queryClient = useQueryClient();
-  const [accountId, setAccountId] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [description, setDescription] = useState('');
-  const [amount, setAmount] = useState('');
-  const [direction, setDirection] = useState<'out' | 'in'>('out');
-  const cents = parseMoneyInput(amount);
-  const create = useMutation({
-    mutationFn: () =>
-      apiClient.createTransaction({
-        accountId: accountId || (accounts[0]?.id ?? ''),
-        date,
-        description,
-        amountCents: direction === 'out' ? -Math.abs(cents ?? 0) : Math.abs(cents ?? 0),
-      }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.finance() });
-      setDescription('');
-      setAmount('');
-      onClose();
-    },
-  });
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    create.mutate();
-  }
-
-  return (
-    <Dialog open={open} title={t('transactions.addTitle')} onClose={onClose}>
-      {accounts.length === 0 ? (
-        <Notice tone="warning">{t('transactions.needsManualAccount')}</Notice>
-      ) : (
-        <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-          <SelectField
-            label={t('transactions.fields.account')}
-            value={accountId || (accounts[0]?.id ?? '')}
-            onValueChange={(value) => setAccountId(value)}
-          >
-            {accounts.map((account) => (
-              <SelectItem key={account.id} value={account.id}>
-                {account.name}
-              </SelectItem>
-            ))}
-          </SelectField>
-          <DateField label={t('transactions.fields.date')} value={date} onValueChange={setDate} />
-          <TextField
-            label={t('transactions.fields.description')}
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-          />
-          <div className="grid grid-cols-2 items-end gap-3">
-            <SegmentedControl
-              size="md"
-              label={t('transactions.filters.direction')}
-              value={direction}
-              onValueChange={setDirection}
-              options={[
-                { value: 'out', label: t('transactions.filters.out') },
-                { value: 'in', label: t('transactions.filters.in') },
-              ]}
-              className="w-full [&>button]:flex-1 [&>button]:justify-center"
-            />
-            <TextField
-              label={t('transactions.fields.amount')}
-              inputMode="decimal"
-              value={amount}
-              error={amount && cents === null ? t('errors:validation.INVALID') : undefined}
-              onChange={(event) => setAmount(event.target.value)}
-            />
-          </div>
-          {create.isError ? <Notice tone="danger">{errorMessage(t, create.error)}</Notice> : null}
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={onClose}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              type="submit"
-              loading={create.isPending}
-              disabled={!cents || !description.trim()}
-            >
-              {t('transactions.addSubmit')}
-            </Button>
-          </div>
-        </form>
-      )}
     </Dialog>
   );
 }

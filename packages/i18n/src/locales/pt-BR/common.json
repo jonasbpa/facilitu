@@ -247,6 +247,8 @@
     "addTitle": "Adicionar lançamento",
     "needsManualAccount": "Lançamentos manuais vão para contas manuais. Crie uma em Contas.",
     "addSubmit": "Adicionar lançamento",
+    "lockedFromBank": "Conta, data e valor vêm do banco e não podem ser alterados.",
+    "lockedSplit": "Conta, data e valor ficam fixos enquanto o lançamento estiver dividido.",
     "ignored": "Ignorado nos totais",
     "selectAll": "Selecionar todos os lançamentos carregados",
     "exportMenu": "Exportar",
