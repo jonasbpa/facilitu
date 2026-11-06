@@ -1,0 +1,326 @@
+import { type DateOnly, daysBetween } from './dates.js';
+import type { Cents } from './money.js';
+import { addMonths, dayInMonth, type Month, monthOf, monthsBetween } from './months.js';
+import { foldText, merchantKeyOf } from './text.js';
+
+/**
+ * Credit card bills, installments and commitments (Phase 5, docs/PLAN.md). Bills are derived
+ * from transactions plus each card's closing and due day, because MeuPluggy returns the Bills
+ * product only for a few connectors; provider bills, when present, override the totals.
+ *
+ * Convention: a bill is named by the month it closes in. A purchase made before the closing
+ * date belongs to that bill; one made on the closing day or later goes to the next bill (what
+ * Brazilian issuers call "melhor dia de compra").
+ */
+export interface CardDays {
+  closingDay: number;
+  dueDay: number;
+}
+
+export interface BillPeriod {
+  /** Month the bill closes in, `YYYY-MM`. */
+  month: Month;
+  /** First purchase day of the cycle (the previous closing date). */
+  startDate: DateOnly;
+  closingDate: DateOnly;
+  dueDate: DateOnly;
+}
+
+export type BillStatus = 'OPEN' | 'CLOSED' | 'PAID' | 'OVERDUE';
+
+/** Due date of the bill that closes on `closingDate`: same month when due after closing. */
+export function dueDateFor(closingDate: DateOnly, days: CardDays): DateOnly {
+  const month = monthOf(closingDate);
+  const closingDay = Number(closingDate.slice(8, 10));
+  return days.dueDay > closingDay
+    ? dayInMonth(month, days.dueDay)
+    : dayInMonth(addMonths(month, 1), days.dueDay);
+}
+
+/** The bill that closes in `month`. */
+export function billOfMonth(month: Month, days: CardDays): BillPeriod {
+  const closingDate = dayInMonth(month, days.closingDay);
+  return {
+    month,
+    startDate: dayInMonth(addMonths(month, -1), days.closingDay),
+    closingDate,
+    dueDate: dueDateFor(closingDate, days),
+  };
+}
+
+/** The bill a purchase made on `date` lands in. */
+export function billForDate(date: DateOnly, days: CardDays): BillPeriod {
+  const month = monthOf(date);
+  const closing = dayInMonth(month, days.closingDay);
+  return billOfMonth(date < closing ? month : addMonths(month, 1), days);
+}
+
+/** The bill still open on `today` (the one today's purchases go to). */
+export function openBill(today: DateOnly, days: CardDays): BillPeriod {
+  return billForDate(today, days);
+}
+
+/**
+ * Best purchase day: buying on the closing day pushes the charge to the next bill, which gives
+ * the longest time until payment. Also returns how many days a purchase today waits to be paid.
+ */
+export function bestPurchaseDay(
+  today: DateOnly,
+  days: CardDays,
+): { day: number; daysToPayToday: number; nextBestDate: DateOnly } {
+  const month = monthOf(today);
+  const thisMonthClosing = dayInMonth(month, days.closingDay);
+  const nextBestDate =
+    today <= thisMonthClosing ? thisMonthClosing : dayInMonth(addMonths(month, 1), days.closingDay);
+  return {
+    day: days.closingDay,
+    daysToPayToday: daysBetween(today, billForDate(today, days).dueDate),
+    nextBestDate,
+  };
+}
+
+/** A card movement as bills read it. */
+export interface CardMovement {
+  id: string;
+  date: DateOnly;
+  /** Negative = purchase or charge, positive = refund or payment. */
+  amountCents: Cents;
+  /** Bill payments (transfer pairs, the card_payment category) pay bills instead of adding up. */
+  isPayment: boolean;
+  categoryId: string | null;
+}
+
+export interface DerivedBill extends BillPeriod {
+  /** What the bill asks for: purchases and charges minus refunds, positive when owed. */
+  totalCents: Cents;
+  /** Payments made from closing until the next closing. */
+  paidCents: Cents;
+  status: BillStatus;
+  /** Owed amount per category, positive, largest first. */
+  byCategory: { categoryId: string | null; totalCents: Cents }[];
+  transactionCount: number;
+}
+
+/** Tolerance for "paid": rounding and IOF cents on payments. */
+const PAID_TOLERANCE_CENTS = 100;
+
+export function billStatus(
+  bill: BillPeriod,
+  today: DateOnly,
+  totalCents: Cents,
+  paidCents: Cents,
+  /** False when the card's feed never shows payments: then a past bill cannot be overdue. */
+  paymentsTracked: boolean,
+): BillStatus {
+  if (today < bill.closingDate) return 'OPEN';
+  if (totalCents <= 0 || paidCents >= totalCents - PAID_TOLERANCE_CENTS) return 'PAID';
+  if (today > bill.dueDate && paymentsTracked) return 'OVERDUE';
+  return 'CLOSED';
+}
+
+/**
+ * Bills from `fromMonth` to `toMonth` (oldest first) built from the card's movements. Payments
+ * count toward the bill that closed before them.
+ */
+export function deriveBills(
+  movements: readonly CardMovement[],
+  days: CardDays,
+  range: { fromMonth: Month; toMonth: Month },
+  today: DateOnly,
+): DerivedBill[] {
+  const paymentsTracked = movements.some((movement) => movement.isPayment);
+  const bills: DerivedBill[] = [];
+  for (let month = range.fromMonth; month <= range.toMonth; month = addMonths(month, 1)) {
+    const period = billOfMonth(month, days);
+    const next = billOfMonth(addMonths(month, 1), days);
+    let totalCents = 0;
+    let paidCents = 0;
+    let transactionCount = 0;
+    const categories = new Map<string | null, Cents>();
+    for (const movement of movements) {
+      if (movement.isPayment) {
+        if (movement.date >= period.closingDate && movement.date < next.closingDate) {
+          paidCents += movement.amountCents;
+        }
+        continue;
+      }
+      if (movement.date < period.startDate || movement.date >= period.closingDate) continue;
+      totalCents -= movement.amountCents;
+      transactionCount += 1;
+      categories.set(
+        movement.categoryId,
+        (categories.get(movement.categoryId) ?? 0) - movement.amountCents,
+      );
+    }
+    bills.push({
+      ...period,
+      totalCents,
+      paidCents,
+      status: billStatus(period, today, totalCents, paidCents, paymentsTracked),
+      byCategory: [...categories]
+        .map(([categoryId, total]) => ({ categoryId, totalCents: total }))
+        .filter((entry) => entry.totalCents !== 0)
+        .sort((a, b) => b.totalCents - a.totalCents),
+      transactionCount,
+    });
+  }
+  return bills;
+}
+
+// --- Installments ------------------------------------------------------------------------------
+
+const INSTALLMENT_TEXT = /(?:parc(?:ela)?\.?\s*)?\(?(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})\)?\s*$/i;
+
+/** "PARC 02/10", "2/10", "Parcela 3 de 12" at the end of a description → 2 of 10. */
+export function parseInstallment(description: string): { number: number; total: number } | null {
+  const match = INSTALLMENT_TEXT.exec(description.trim());
+  if (!match) return null;
+  const number = Number(match[1]);
+  const total = Number(match[2]);
+  return total >= 2 && total <= 99 && number >= 1 && number <= total ? { number, total } : null;
+}
+
+export interface InstallmentMovement {
+  id: string;
+  accountId: string;
+  date: DateOnly;
+  amountCents: Cents;
+  description: string;
+  merchantKey: string | null;
+  installmentNumber: number;
+  totalInstallments: number;
+}
+
+export interface InstallmentPlan {
+  /** Stable id of the purchase: account, merchant, count, amount and first bill. */
+  key: string;
+  accountId: string;
+  description: string;
+  /** One installment, positive. */
+  installmentCents: Cents;
+  totalInstallments: number;
+  /** Highest installment number seen. */
+  paidInstallments: number;
+  remainingInstallments: number;
+  remainingCents: Cents;
+  /** Bill month of the first installment and of the last one still to come. */
+  firstBillMonth: Month;
+  lastBillMonth: Month;
+  transactionIds: string[];
+}
+
+/**
+ * Groups installment rows into purchases. Pluggy gives `installmentNumber` and
+ * `totalInstallments` but no purchase id (docs/PLAN.md section 3), so a purchase is the same
+ * account, merchant, count and installment amount whose first bill is the same month.
+ *
+ * Banks date installments in two ways: each in its own cycle, or all on the purchase date. When
+ * two installments of a candidate share a date, they are read as purchase-dated; otherwise each
+ * row's date is taken as the cycle it was billed in.
+ */
+export function groupInstallments(
+  rows: readonly InstallmentMovement[],
+  daysByAccount: ReadonlyMap<string, CardDays | null>,
+): InstallmentPlan[] {
+  const candidates = new Map<string, InstallmentMovement[]>();
+  for (const row of rows) {
+    if (row.amountCents >= 0 || row.totalInstallments < 2) continue;
+    const merchant = row.merchantKey ?? merchantKeyOf(row.description) ?? foldText(row.description);
+    const key = [row.accountId, merchant, row.totalInstallments, -row.amountCents].join('|');
+    const list = candidates.get(key) ?? [];
+    list.push(row);
+    candidates.set(key, list);
+  }
+
+  const plans = new Map<string, { base: string; rows: InstallmentMovement[]; first: Month }>();
+  for (const [base, list] of candidates) {
+    const dates = new Set(list.map((row) => row.date));
+    const purchaseDated = dates.size < list.length;
+    for (const row of list) {
+      const days = daysByAccount.get(row.accountId) ?? null;
+      const billed = billedMonth(row.date, days);
+      // Purchase-dated rows all sit in the first bill; cycle-dated ones step back n - 1 months.
+      const first = purchaseDated ? billed : addMonths(billed, -(row.installmentNumber - 1));
+      const id = `${base}|${first}`;
+      const plan = plans.get(id) ?? { base, rows: [], first };
+      plan.rows.push(row);
+      plans.set(id, plan);
+    }
+  }
+
+  return [...plans.entries()]
+    .map(([key, plan]) => {
+      const sample = plan.rows.reduce((a, b) =>
+        b.installmentNumber > a.installmentNumber ? b : a,
+      );
+      const paid = sample.installmentNumber;
+      const installmentCents = -sample.amountCents;
+      const remaining = sample.totalInstallments - paid;
+      return {
+        key,
+        accountId: sample.accountId,
+        description: sample.description,
+        installmentCents,
+        totalInstallments: sample.totalInstallments,
+        paidInstallments: paid,
+        remainingInstallments: remaining,
+        remainingCents: installmentCents * remaining,
+        firstBillMonth: plan.first,
+        lastBillMonth: addMonths(plan.first, sample.totalInstallments - 1),
+        transactionIds: plan.rows.map((row) => row.id),
+      };
+    })
+    .sort((a, b) => a.lastBillMonth.localeCompare(b.lastBillMonth) || a.key.localeCompare(b.key));
+}
+
+function billedMonth(date: DateOnly, days: CardDays | null): Month {
+  return days ? billForDate(date, days).month : monthOf(date);
+}
+
+export interface Commitment {
+  month: Month;
+  totalCents: Cents;
+  byAccount: Record<string, Cents>;
+}
+
+/**
+ * Installments still to come, per bill month, from `fromMonth` on: the money already committed
+ * on the cards for the next months. Only installments after the last one seen are counted.
+ */
+export function projectCommitments(
+  plans: readonly InstallmentPlan[],
+  fromMonth: Month,
+  months: number,
+): Commitment[] {
+  const result: Commitment[] = Array.from({ length: months }, (_, index) => ({
+    month: addMonths(fromMonth, index),
+    totalCents: 0,
+    byAccount: {},
+  }));
+  for (const plan of plans) {
+    for (let number = plan.paidInstallments + 1; number <= plan.totalInstallments; number += 1) {
+      const month = addMonths(plan.firstBillMonth, number - 1);
+      const index = monthsBetween(fromMonth, month);
+      const slot = result[index];
+      if (!slot) continue;
+      slot.totalCents += plan.installmentCents;
+      slot.byAccount[plan.accountId] =
+        (slot.byAccount[plan.accountId] ?? 0) + plan.installmentCents;
+    }
+  }
+  return result;
+}
+
+/** Days between a bill's due date and `today`, negative when it is still ahead. */
+export function daysPastDue(bill: BillPeriod, today: DateOnly): number {
+  return daysBetween(bill.dueDate, today);
+}
+
+/** The closing date a provider bill most likely had, from its due date and the card's days. */
+export function closingDateFromDue(dueDate: DateOnly, days: CardDays): DateOnly {
+  const month = monthOf(dueDate);
+  const sameMonth = dayInMonth(month, days.closingDay);
+  return days.dueDay > days.closingDay
+    ? sameMonth
+    : dayInMonth(addMonths(month, -1), days.closingDay);
+}

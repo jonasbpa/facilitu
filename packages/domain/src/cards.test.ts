@@ -1,0 +1,205 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  addMonths,
+  bestPurchaseDay,
+  billForDate,
+  billOfMonth,
+  type CardMovement,
+  closingDateFromDue,
+  dayInMonth,
+  deriveBills,
+  groupInstallments,
+  type InstallmentMovement,
+  monthsBetween,
+  monthsUntil,
+  parseInstallment,
+  projectCommitments,
+} from './index.js';
+
+const nubank = { closingDay: 3, dueDay: 10 };
+const lateClose = { closingDay: 25, dueDay: 5 };
+
+describe('months', () => {
+  it('adds and counts months across years', () => {
+    expect(addMonths('2026-11', 3)).toBe('2027-02');
+    expect(addMonths('2026-01', -1)).toBe('2025-12');
+    expect(monthsBetween('2026-11', '2027-02')).toBe(3);
+    expect(monthsUntil('2027-01', 3)).toEqual(['2026-11', '2026-12', '2027-01']);
+  });
+
+  it('clamps days to the month length', () => {
+    expect(dayInMonth('2026-02', 31)).toBe('2026-02-28');
+    expect(dayInMonth('2028-02', 30)).toBe('2028-02-29');
+    expect(dayInMonth('2026-04', 31)).toBe('2026-04-30');
+  });
+});
+
+describe('bill cycles', () => {
+  it('puts purchases before the closing day in this month’s bill', () => {
+    expect(billForDate('2026-11-02', nubank)).toEqual({
+      month: '2026-11',
+      startDate: '2026-10-03',
+      closingDate: '2026-11-03',
+      dueDate: '2026-11-10',
+    });
+  });
+
+  it('moves purchases on or after the closing day to the next bill', () => {
+    expect(billForDate('2026-11-03', nubank).month).toBe('2026-12');
+    expect(billForDate('2026-11-20', nubank).dueDate).toBe('2026-12-10');
+  });
+
+  it('dues the next month when the due day is before the closing day', () => {
+    expect(billOfMonth('2026-11', lateClose)).toEqual({
+      month: '2026-11',
+      startDate: '2026-10-25',
+      closingDate: '2026-11-25',
+      dueDate: '2026-12-05',
+    });
+    expect(closingDateFromDue('2026-12-05', lateClose)).toBe('2026-11-25');
+    expect(closingDateFromDue('2026-11-10', nubank)).toBe('2026-11-03');
+  });
+
+  it('handles closing days the month does not have', () => {
+    const card = { closingDay: 31, dueDay: 8 };
+    expect(billOfMonth('2027-02', card).closingDate).toBe('2027-02-28');
+    expect(billForDate('2027-02-28', card).month).toBe('2027-03');
+  });
+
+  it('finds the best purchase day and how long a purchase today waits', () => {
+    expect(bestPurchaseDay('2026-11-01', nubank)).toEqual({
+      day: 3,
+      daysToPayToday: 9,
+      nextBestDate: '2026-11-03',
+    });
+    expect(bestPurchaseDay('2026-11-03', nubank).daysToPayToday).toBe(37);
+    expect(bestPurchaseDay('2026-11-04', nubank).nextBestDate).toBe('2026-12-03');
+  });
+});
+
+describe('derived bills', () => {
+  const movement = (
+    id: string,
+    date: string,
+    amountCents: number,
+    extra: Partial<CardMovement> = {},
+  ): CardMovement => ({ id, date, amountCents, isPayment: false, categoryId: 'food', ...extra });
+
+  const movements = [
+    movement('a', '2026-10-05', -10_000),
+    movement('b', '2026-10-20', -5_000, { categoryId: 'fuel' }),
+    movement('c', '2026-11-01', 2_000),
+    movement('d', '2026-11-04', -7_000),
+    movement('p', '2026-11-08', 13_000, { isPayment: true, categoryId: null }),
+  ];
+
+  it('adds purchases, subtracts refunds and matches payments', () => {
+    const [november, december] = deriveBills(
+      movements,
+      nubank,
+      { fromMonth: '2026-11', toMonth: '2026-12' },
+      '2026-11-20',
+    );
+    expect(november).toMatchObject({
+      totalCents: 13_000,
+      paidCents: 13_000,
+      status: 'PAID',
+      transactionCount: 3,
+      byCategory: [
+        { categoryId: 'food', totalCents: 8_000 },
+        { categoryId: 'fuel', totalCents: 5_000 },
+      ],
+    });
+    expect(december).toMatchObject({ totalCents: 7_000, status: 'OPEN' });
+  });
+
+  it('marks unpaid bills overdue only when the feed shows payments', () => {
+    const unpaid = movements.filter((row) => row.id !== 'p');
+    const [late] = deriveBills(
+      [...unpaid, movement('old', '2026-09-10', 5_000, { isPayment: true })],
+      nubank,
+      { fromMonth: '2026-11', toMonth: '2026-11' },
+      '2026-11-20',
+    );
+    expect(late?.status).toBe('OVERDUE');
+    const [unknown] = deriveBills(
+      unpaid,
+      nubank,
+      { fromMonth: '2026-11', toMonth: '2026-11' },
+      '2026-11-20',
+    );
+    expect(unknown?.status).toBe('CLOSED');
+  });
+});
+
+describe('installments', () => {
+  it('parses installment suffixes', () => {
+    expect(parseInstallment('MAGALU PARC 02/10')).toEqual({ number: 2, total: 10 });
+    expect(parseInstallment('Loja 3/12')).toEqual({ number: 3, total: 12 });
+    expect(parseInstallment('Parcela 1 de 6')).toEqual({ number: 1, total: 6 });
+    expect(parseInstallment('Uber 12/11')).toBeNull();
+    expect(parseInstallment('Padaria')).toBeNull();
+  });
+
+  const row = (
+    id: string,
+    date: string,
+    installmentNumber: number,
+    extra: Partial<InstallmentMovement> = {},
+  ): InstallmentMovement => ({
+    id,
+    accountId: 'card',
+    date,
+    amountCents: -15_000,
+    description: 'Magalu',
+    merchantKey: 'magalu',
+    installmentNumber,
+    totalInstallments: 6,
+    ...extra,
+  });
+  const days = new Map([['card', nubank]]);
+
+  it('groups cycle-dated installments into one purchase', () => {
+    const plans = groupInstallments(
+      [row('1', '2026-09-15', 1), row('2', '2026-10-15', 2), row('3', '2026-11-15', 3)],
+      days,
+    );
+    expect(plans).toHaveLength(1);
+    expect(plans[0]).toMatchObject({
+      paidInstallments: 3,
+      remainingInstallments: 3,
+      remainingCents: 45_000,
+      firstBillMonth: '2026-10',
+      lastBillMonth: '2027-03',
+      transactionIds: ['1', '2', '3'],
+    });
+  });
+
+  it('groups purchase-dated installments and keeps two equal purchases apart', () => {
+    const plans = groupInstallments(
+      [
+        row('1', '2026-09-15', 1),
+        row('2', '2026-09-15', 2),
+        row('x', '2026-11-20', 1),
+        row('other', '2026-09-15', 1, { amountCents: -9_900 }),
+      ],
+      days,
+    );
+    expect(plans.map((plan) => plan.transactionIds.join(',')).sort()).toEqual([
+      '1,2',
+      'other',
+      'x',
+    ]);
+  });
+
+  it('projects the installments still to come per bill month', () => {
+    const plans = groupInstallments([row('1', '2026-10-15', 1), row('2', '2026-11-15', 2)], days);
+    // Installment 2 sits in the December bill; 3 to 6 come from January on.
+    const commitments = projectCommitments(plans, '2026-12', 6);
+    expect(commitments.map((slot) => slot.totalCents)).toEqual([
+      0, 15_000, 15_000, 15_000, 15_000, 0,
+    ]);
+    expect(commitments[1]?.byAccount).toEqual({ card: 15_000 });
+  });
+});
