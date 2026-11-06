@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { connectionAttention, connectionTone } from './connections.js';
 import { maskMoneyInText } from './mask-money.js';
-import { centsToInput, parseMoneyInput } from './money-input.js';
+import {
+  centsToInput,
+  formatMoneyInput,
+  maskMoneyInput,
+  parseMoneyInput,
+} from './money-input.js';
 import { monthRange, thisMonth } from './months.js';
 
 describe('parseMoneyInput', () => {
@@ -27,6 +32,50 @@ describe('parseMoneyInput', () => {
     for (const cents of [0, 5, -8990, 123456]) {
       expect(parseMoneyInput(centsToInput(cents))).toBe(cents);
     }
+  });
+});
+
+describe('maskMoneyInput', () => {
+  it.each([
+    ['2324', 2324],
+    ['299', 299],
+    ['0,002', 2],
+    ['0,02', 2],
+    ['23,245', 23245],
+    ['23,2', 232],
+    ['1.234,567', 1_234_567],
+    ['', 0],
+    ['abc', 0],
+  ])('reads %s as %d cents', (text, cents) => {
+    expect(maskMoneyInput(text).cents).toBe(cents);
+  });
+
+  it('flips the sign on "-" only when negatives are allowed', () => {
+    expect(maskMoneyInput('-23,24', true)).toEqual({ cents: -2324, negative: true });
+    expect(maskMoneyInput('-23,24-', true)).toEqual({ cents: 2324, negative: false });
+    expect(maskMoneyInput('0,00-', true)).toEqual({ cents: 0, negative: true });
+    expect(maskMoneyInput('-23,24').cents).toBe(2324);
+  });
+
+  it('drops digits past the safe limit', () => {
+    expect(maskMoneyInput('99999999999999999').cents).toBe(9_999_999_999_999);
+  });
+});
+
+describe('formatMoneyInput', () => {
+  it.each([
+    [0, '0,00'],
+    [2, '0,02'],
+    [299, '2,99'],
+    [123456, '1.234,56'],
+    [-8990, '-89,90'],
+    [100000000, '1.000.000,00'],
+  ])('shows %d as %s', (cents, text) => {
+    expect(formatMoneyInput(cents)).toBe(text);
+  });
+
+  it('keeps a pending minus on zero', () => {
+    expect(formatMoneyInput(0, true)).toBe('-0,00');
   });
 });
 
