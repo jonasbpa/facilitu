@@ -24,7 +24,7 @@ export const Route = createFileRoute('/_app/')({
   validateSearch: z.object({
     month: z
       .string()
-      .regex(/^d{4}-d{2}$/)
+      .regex(/^\d{4}-\d{2}$/)
       .optional(),
   }),
   component: Overview,
