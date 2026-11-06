@@ -24,7 +24,8 @@
     "dev": {
       "dependsOn": ["^build", "generate"],
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "passThroughEnv": ["API_PROXY_TARGET", "HEARTBEAT_FILE"]
     }
   }
 }
