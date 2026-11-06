@@ -1,6 +1,6 @@
 # Facilitu — product and technical plan
 
-Status: Phases 1–7 done · last updated 2026-11-06
+Status: Phases 1–7 done, Phase 8 built and waiting for its first device build · last updated 2026-11-06
 
 ## 1. Product
 
@@ -28,6 +28,7 @@ Facilitu is a household finance planner for Brazilian families.
 | [0011](adr/0011-build-and-test-tooling.md) | Build and test tooling: tsc-built ESM packages and apps, Vitest | Accepted |
 | [0012](adr/0012-shared-host-nginx-and-ci-deploy.md) | Shared host nginx as the edge; images built in CI and loaded over SSH | Accepted |
 | [0013](adr/0013-household-llm-keys.md) | The household brings its LLM key: OpenAI, Anthropic or DeepSeek, read-only tools, opt-in | Accepted |
+| [0014](adr/0014-mobile-app-and-push.md) | Mobile app on Expo SDK 58, tokens in secure storage, generic push through Expo | Accepted |
 
 ## 3. Pluggy constraints that shape the design
 
@@ -52,7 +53,7 @@ apps/
   api/        NestJS: REST, socket.io gateway, Pluggy webhooks
   worker/     NestJS standalone: BullMQ consumers (sync, enrichment, alerts, reports)
   web/        React + Vite + TanStack Router/Query + Tailwind (+ shadcn/ui from Phase 2)
-  mobile/     Expo (React Native) + Expo Router (Phase 8)
+  mobile/     Expo (React Native) + Expo Router
 packages/
   db/         Prisma schema + migrations, tenant-scoped client (server only: api and worker)
   contracts/  zod schemas → DTOs, REST and socket event types (shared by everything)
@@ -123,7 +124,7 @@ Transfer matching is critical: without it, a card bill is counted twice (the pur
 
 ### With the mobile app
 
-- Expo app with the core screens
+- Expo app with every screen of the web
 - Push alerts (bill due, budget at 80%, unusual spending)
 
 ### Later (V2)
@@ -154,7 +155,7 @@ Each phase lands as one or more pull requests to `main`.
 | 5 | Credit cards (done) | Bills (provider and derived), installments, projections, best purchase day |
 | 6 | Planning (done) | Budgets, goals and emergency fund, recurring entries, cash flow forecast, net worth |
 | 7 | Insights (done) | Dashboard, monthly report (page and email), anomaly alerts, IRPF helper, AI assistant |
-| 8 | Mobile | Expo app with the core screens, push alerts |
+| 8 | Mobile (built; device check pending) | Expo app with every screen of the web, push alerts |
 | 9 | SaaS hardening | Pluggy Connect in production, billing, LGPD, admin, observability, backups, store release |
 
 How each phase is implemented (branching, worktrees, PR split) is decided per phase; Phases 1 to 7 landed as small commits directly on `main`.
@@ -192,6 +193,13 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 - **Assistant:** members ask in `/assistant`; viewers cannot, since each question spends the household's key. The model calls read-only tools that use the same services as the screens, as the member asking, so RLS keeps other members' private accounts out. Answers stream over SSE and are kept per member (RLS). Limits: 30 questions per hour per member, 6 model turns per question, the last 20 messages as context.
 - **Data sent:** tool results carry amounts in reais and names instead of ids. Account numbers, raw descriptions, notes and internal ids are left out, and CPFs, long numbers and emails in descriptions are masked.
 - **LLM categorization:** a separate opt-in, step 4 of the enrichment. After syncs and imports, descriptions (one line per merchant, with direction only) of what has no category go out; each row goes once, and only empty categories are written (`CategorySource.LLM`).
+
+### Phase 8 summary
+
+- **App (`apps/mobile`, [ADR 0014](adr/0014-mobile-app-and-push.md)):** Expo SDK 58 and Expo Router. Five tabs (overview, transactions, cards, plan, more) lead to every web screen, assistant and imports included. Same shared packages as the web; pure helpers moved from `apps/web` to `packages/domain`.
+- **Sessions:** tokens in secure storage through a `TokenStore` in `packages/api-client`. A refresh that cannot reach the API no longer ends the session, on the web too.
+- **Push:** `PushDevice` per session, `notifyByPush` per member, and one generic message per alert evaluation through Expo.
+- **Still open:** the first EAS build and a check on a real phone (secure storage, push, statement upload, export sharing), Firebase credentials, `assetlinks.json`, an app icon.
 
 ## 9. Infrastructure
 
