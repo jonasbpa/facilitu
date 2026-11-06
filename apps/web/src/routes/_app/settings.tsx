@@ -93,7 +93,6 @@ function SettingsPage() {
           {section === 'household' ? (
             <>
               <HouseholdNameSection />
-              <NewHouseholdSection />
             </>
           ) : null}
           {section === 'members' ? <MembersSection /> : null}
@@ -179,54 +178,6 @@ function HouseholdNameSection() {
           />
         </div>
         {rename.isError ? <Notice tone="danger">{errorMessage(t, rename.error)}</Notice> : null}
-      </SettingsSection>
-    </form>
-  );
-}
-
-function NewHouseholdSection() {
-  const { t } = useTranslation(['common', 'errors', 'categories']);
-  const queryClient = useQueryClient();
-  const [name, setName] = useState('');
-  const create = useMutation({
-    mutationFn: () => apiClient.createWorkspace(name),
-    onSuccess: async () => {
-      setName('');
-      await queryClient.invalidateQueries({ queryKey: queryKeys.me() });
-    },
-  });
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    create.mutate();
-  }
-  return (
-    <form onSubmit={submit}>
-      <SettingsSection
-        title={t('settings.newHousehold')}
-        description={t('settings.newHouseholdBody')}
-        footer={
-          <Button
-            type="submit"
-            variant="secondary"
-            size="sm"
-            loading={create.isPending}
-            disabled={!name.trim()}
-          >
-            {t('settings.createHousehold')}
-          </Button>
-        }
-      >
-        <div className="max-w-md">
-          <TextField
-            label={t('auth.fields.workspaceName')}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </div>
-        {create.isSuccess ? (
-          <Notice tone="positive">{t('settings.householdCreated')}</Notice>
-        ) : null}
-        {create.isError ? <Notice tone="danger">{errorMessage(t, create.error)}</Notice> : null}
       </SettingsSection>
     </form>
   );

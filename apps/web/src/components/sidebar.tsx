@@ -20,6 +20,7 @@ import {
   MessageCircle,
   MoreVertical,
   PanelLeft,
+  Plus,
   Receipt,
   Scale,
   Settings,
@@ -178,6 +179,7 @@ export function Sidebar({
   collapsed,
   onCollapsedChange,
   onSwitchWorkspace,
+  onCreateWorkspace,
   onLogout,
 }: {
   me: MeResponse;
@@ -185,6 +187,7 @@ export function Sidebar({
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
   onSwitchWorkspace: (workspaceId: string) => void;
+  onCreateWorkspace: () => void;
   onLogout: () => void;
 }) {
   const { t } = useTranslation(['common', 'errors', 'categories']);
@@ -276,12 +279,11 @@ export function Sidebar({
       {/* Household switcher: a pill like a project picker. */}
       <Popover.Root open={householdOpen} onOpenChange={setHouseholdOpen}>
         <Popover.Trigger
-          disabled={me.workspaces.length < 2}
           aria-label={t('nav.household')}
           title={collapsed ? household : undefined}
           className={cx(
             'flex h-10 items-center gap-2 rounded-full border border-line bg-surface text-left transition-colors',
-            'enabled:hover:border-line-strong disabled:cursor-default',
+            'hover:border-line-strong',
             collapsed ? 'w-10 justify-center md:w-10' : 'w-full pr-3 pl-2',
             focusRing,
           )}
@@ -290,9 +292,7 @@ export function Sidebar({
           {collapsed ? null : (
             <>
               <span className="min-w-0 flex-1 truncate text-body-strong text-ink">{household}</span>
-              {me.workspaces.length > 1 ? (
-                <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-ink-muted" />
-              ) : null}
+              <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-ink-muted" />
             </>
           )}
         </Popover.Trigger>
@@ -318,6 +318,20 @@ export function Sidebar({
                 ) : null}
               </button>
             ))}
+            <div aria-hidden className="my-0.5 border-t border-line" />
+            <button
+              type="button"
+              className={menuItem}
+              onClick={() => {
+                setHouseholdOpen(false);
+                onCreateWorkspace();
+              }}
+            >
+              <span className="grid size-6 shrink-0 place-items-center rounded-full border border-dashed border-line-strong text-ink-muted">
+                <Plus aria-hidden className="size-3.5" />
+              </span>
+              <span className="flex-1 truncate">{t('nav.createHousehold')}</span>
+            </button>
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>

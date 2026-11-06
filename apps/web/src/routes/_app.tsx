@@ -6,10 +6,11 @@ import {
 } from '@facilitu/api-client';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Outlet, redirect, useNavigate } from '@tanstack/react-router';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { apiClient, onSessionExpired } from '../api';
+import { NewHouseholdDialog } from '../components/new-household-dialog';
 import { Sidebar } from '../components/sidebar';
 import { Notice } from '../components/ui';
 import { cx, focusRing } from '../lib/cx';
@@ -78,6 +79,7 @@ function Shell() {
       await queryClient.invalidateQueries({ queryKey: queryKeys.workspace() });
     },
   });
+  const [creatingHousehold, setCreatingHousehold] = useState(false);
   const resend = useMutation({ mutationFn: () => apiClient.resendVerification() });
 
   return (
@@ -89,6 +91,7 @@ function Shell() {
           collapsed={collapsed}
           onCollapsedChange={setCollapsed}
           onSwitchWorkspace={(workspaceId) => switchWorkspace.mutate(workspaceId)}
+          onCreateWorkspace={() => setCreatingHousehold(true)}
           onLogout={() => logout.mutate()}
         />
         <div className="min-w-0 flex-1 md:py-2 md:pr-2">
@@ -117,6 +120,12 @@ function Shell() {
           </main>
         </div>
       </div>
+      {creatingHousehold ? (
+        <NewHouseholdDialog
+          onClose={() => setCreatingHousehold(false)}
+          onCreated={(workspaceId) => switchWorkspace.mutate(workspaceId)}
+        />
+      ) : null}
     </RealtimeStatusContext>
   );
 }
