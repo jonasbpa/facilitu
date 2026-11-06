@@ -120,6 +120,49 @@ describe.skipIf(!hasServices)('finance api (PostgreSQL + Redis)', () => {
     expect(t.jobs.at(-1)).toEqual({ name: 'deleteTransactions', data: [connectionId, ['p1']] });
   });
 
+  it('removes a connection, its accounts and their rows when Pluggy deletes the item', async () => {
+    const itemId = '0f0e0d0c-0b0a-4908-8706-050403020100';
+    const connectionId = ((await ana.post('/api/connections', { itemId })).body as { id: string })
+      .id;
+    const user = await t.prisma.user.findUniqueOrThrow({ where: { email: 'ana@example.com' } });
+    await withTenant(t.prisma, { workspaceId, userId: null }, async (tx) => {
+      const card = await tx.account.create({
+        data: {
+          workspaceId,
+          ownerId: user.id,
+          connectionId,
+          externalId: 'card-1',
+          source: 'PROVIDER',
+          type: 'CREDIT_CARD',
+          name: 'gold',
+        },
+      });
+      await tx.transaction.create({
+        data: {
+          workspaceId,
+          accountId: card.id,
+          source: 'PROVIDER',
+          externalId: 'p1',
+          date: new Date('2026-11-01'),
+          amountCents: -100n,
+          descriptionRaw: 'x',
+          description: 'x',
+        },
+      });
+    });
+    const pluggy = new TestClient(t.baseUrl, null);
+    await pluggy.post(
+      '/api/webhooks/pluggy',
+      { event: 'item/deleted', eventId: 'ev-del', itemId },
+      { [WEBHOOK_SECRET_HEADER]: 'webhook-secret' },
+    );
+
+    expect((await ana.get('/api/connections')).body).toEqual([]);
+    expect((await ana.get('/api/accounts')).body).toEqual([]);
+    expect((await ana.get('/api/cards')).body).toMatchObject({ cards: [] });
+    expect((await page(ana)).items).toEqual([]);
+  });
+
   it('hides a private account and its transactions from other members, totals included', async () => {
     const shared = await account(ana, { name: 'Conjunta' });
     const secret = await account(ana, { name: 'Reserva', visibility: 'PRIVATE' });

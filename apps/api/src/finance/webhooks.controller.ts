@@ -9,6 +9,7 @@ import { APP_CONFIG } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { ApiException } from '../errors/api.exception.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 import { SyncQueue } from './sync-queue.service.js';
 
 /** Header that carries the secret configured on Pluggy's POST /webhooks. */
@@ -35,6 +36,7 @@ export class WebhooksController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly queue: SyncQueue,
+    private readonly realtime: RealtimeService,
     @Inject(APP_CONFIG) private readonly config: Env,
   ) {}
 
@@ -79,10 +81,11 @@ export class WebhooksController {
       : null;
     if (connection) {
       if (payload.event === 'item/deleted') {
-        await this.prisma.connection.update({
-          where: { id: connection.id },
-          data: { status: 'DELETED', statusDetail: 'ITEM_DELETED' },
-        });
+        // A deleted item never comes back: reconnecting the bank creates a new item, so keeping
+        // the old accounts would count the same card and transactions twice, out of sight of the
+        // accounts screen. Removed like "Remover conexão" does (accounts, rows and bills cascade).
+        await this.prisma.connection.delete({ where: { id: connection.id } });
+        this.realtime.emit(connection.workspaceId, 'transactions:changed', { reason: 'edit' });
       } else if (payload.event === 'transactions/deleted') {
         await this.queue.deleteTransactions(connection.id, payload.transactionIds ?? []);
       } else if (payload.event.startsWith('item/') || payload.event.startsWith('transactions/')) {
