@@ -1,0 +1,95 @@
+import { invitePreviewQueryOptions, queryKeys } from '@facilitu/api-client';
+import { PASSWORD_MIN_LENGTH } from '@facilitu/contracts';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+
+import { AuthFrame } from '@/components/auth-frame';
+import { Button, LinkText, Notice, Text, TextField } from '@/components/ui';
+import { apiClient } from '@/lib/api';
+import { errorMessage, fieldErrors, useT } from '@/lib/i18n';
+
+export default function Signup() {
+  const t = useT();
+  const { invite } = useLocalSearchParams<{ invite?: string }>();
+  const queryClient = useQueryClient();
+  const preview = useQuery({
+    ...invitePreviewQueryOptions(apiClient, invite ?? ''),
+    enabled: Boolean(invite),
+  });
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [workspaceName, setWorkspaceName] = useState('');
+  const signup = useMutation({
+    mutationFn: () =>
+      apiClient.signup({
+        name,
+        email: invite ? (preview.data?.email ?? email) : email.trim(),
+        password,
+        ...(invite ? { inviteToken: invite } : { workspaceName }),
+      }),
+    onSuccess: (me) => queryClient.setQueryData(queryKeys.me(), me),
+  });
+  const fields = fieldErrors(t, signup.error);
+
+  return (
+    <AuthFrame
+      title={
+        preview.data
+          ? t('auth.signup.inviteTitle', { workspace: preview.data.workspaceName })
+          : t('auth.signup.title')
+      }
+    >
+      {preview.data ? (
+        <Text color="inkMuted">
+          {t('auth.signup.inviteBody', {
+            inviter: preview.data.invitedByName,
+            email: preview.data.email,
+          })}
+        </Text>
+      ) : null}
+      <TextField
+        label={t('auth.fields.name')}
+        value={name}
+        onChangeText={setName}
+        autoComplete="name"
+        error={fields.name}
+      />
+      <TextField
+        label={t('auth.fields.email')}
+        value={preview.data?.email ?? email}
+        onChangeText={setEmail}
+        editable={!preview.data}
+        autoCapitalize="none"
+        autoComplete="email"
+        keyboardType="email-address"
+        error={fields.email}
+      />
+      <TextField
+        label={t('auth.fields.password')}
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
+        autoComplete="new-password"
+        hint={t('auth.fields.passwordHint', { minimum: PASSWORD_MIN_LENGTH })}
+        error={fields.password}
+      />
+      {invite ? null : (
+        <TextField
+          label={t('auth.fields.workspaceName')}
+          hint={t('auth.signup.workspaceHint')}
+          value={workspaceName}
+          onChangeText={setWorkspaceName}
+          error={fields.workspaceName}
+        />
+      )}
+      {signup.isError ? <Notice tone="danger">{errorMessage(t, signup.error)}</Notice> : null}
+      <Button loading={signup.isPending} onPress={() => signup.mutate()}>
+        {t('auth.signup.submit')}
+      </Button>
+      <Text color="inkMuted">{t('auth.signup.haveAccount')}</Text>
+      <LinkText onPress={() => router.replace('/login')}>{t('auth.signup.login')}</LinkText>
+    </AuthFrame>
+  );
+}
