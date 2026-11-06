@@ -44,6 +44,8 @@ export const insightsJobs = {
   evaluateAllAlerts: 'evaluate-all-alerts',
   /** First day of the month: last month's summary by email. */
   monthlyReports: 'monthly-reports',
+  /** Uncategorized transactions of one workspace go to its LLM, when the household opted in. */
+  categorizeWithLlm: 'categorize-with-llm',
 } as const;
 
 export interface EvaluateAlertsJob {
@@ -53,6 +55,15 @@ export interface EvaluateAlertsJob {
 /** Edits, imports and syncs in a burst collapse into one evaluation per workspace. */
 export function alertsJobId(workspaceId: string): string {
   return `alerts-${workspaceId}`;
+}
+
+export interface CategorizeWithLlmJob {
+  workspaceId: string;
+}
+
+/** Syncs and imports in a burst collapse into one run per workspace. */
+export function categorizeJobId(workspaceId: string): string {
+  return `categorize-${workspaceId}`;
 }
 
 /** Redis pub/sub channel: the worker publishes, every api instance emits to its sockets. */

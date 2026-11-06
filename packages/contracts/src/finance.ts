@@ -158,7 +158,7 @@ export const createCategoryRuleResponseSchema = z.object({
 
 // --- Transactions -------------------------------------------------------------------------------
 
-export const categorySourceSchema = z.enum(['USER', 'RULE', 'MEMORY', 'PROVIDER']);
+export const categorySourceSchema = z.enum(['USER', 'RULE', 'MEMORY', 'PROVIDER', 'LLM']);
 
 export const transactionSchema = z.object({
   id: z.uuid(),

@@ -53,7 +53,7 @@ export function ruleMatches(rule: CategoryRuleLike, input: CategorizationInput):
 
 /**
  * Enrichment order of docs/PLAN.md section 6: 1. the household's rules, 2. merchant memory,
- * 3. the provider's category. (4., the optional LLM fallback, comes in Phase 7.)
+ * 3. the provider's category. Step 4, the LLM fallback, runs later in the worker, on what is left.
  */
 export function categorize(
   input: CategorizationInput,

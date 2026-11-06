@@ -1,3 +1,4 @@
+export * from './assistant.js';
 export * from './auth.js';
 export * from './cards.js';
 export * from './errors.js';
