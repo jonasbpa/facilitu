@@ -385,6 +385,14 @@
     "household": "Casa",
     "members": "Pessoas",
     "membersBody": "Quem participa das finanças desta casa e o que cada pessoa pode fazer.",
+    "rolesGuide": {
+      "title": "O que cada papel pode fazer",
+      "OWNER": "Tudo o que o administrador faz, e também torna outras pessoas donas ou as remove. Toda casa tem pelo menos um dono.",
+      "ADMIN": "Convida e remove pessoas, muda papéis (menos o de dono), renomeia a casa e configura o assistente.",
+      "MEMBER": "Conecta bancos e cuida das finanças: contas, lançamentos, cartões, orçamentos, metas e importações. Também conversa com o assistente. Não gerencia pessoas.",
+      "VIEWER": "Vê as finanças compartilhadas da casa, mas não altera nada nem usa o assistente.",
+      "private": "Contas privadas aparecem só para quem as criou, qualquer que seja o papel."
+    },
     "you": "você",
     "roleOf": "Papel de {{name}}",
     "role": "Papel",

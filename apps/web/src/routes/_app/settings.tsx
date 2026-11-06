@@ -183,6 +183,26 @@ function HouseholdNameSection() {
   );
 }
 
+/** What each role can do, so picking one in an invite is not a guess. */
+function RolesGuideSection() {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  return (
+    <SettingsSection
+      title={t('settings.rolesGuide.title')}
+      description={t('settings.rolesGuide.private')}
+    >
+      <dl className="-mx-5 -mb-5 flex flex-col divide-y divide-line border-t border-line">
+        {roles.map((value) => (
+          <div key={value} className="flex flex-col gap-1 px-5 py-3 sm:flex-row sm:gap-4">
+            <dt className="shrink-0 text-body-strong text-ink sm:w-36">{t(`roles.${value}`)}</dt>
+            <dd className="text-ink-muted">{t(`settings.rolesGuide.${value}`)}</dd>
+          </div>
+        ))}
+      </dl>
+    </SettingsSection>
+  );
+}
+
 function MembersSection() {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const { me, workspace, role, admin, refresh } = useHousehold();
@@ -284,6 +304,8 @@ function MembersSection() {
         </ul>
         {error ? <Notice tone="danger">{errorMessage(t, error)}</Notice> : null}
       </SettingsSection>
+
+      <RolesGuideSection />
 
       {admin ? (
         <form onSubmit={submitInvite}>
