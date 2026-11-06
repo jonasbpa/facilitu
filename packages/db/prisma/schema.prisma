@@ -62,7 +62,8 @@ model User {
   /// Always stored trimmed and lowercased.
   email              String    @unique
   name               String
-  passwordHash       String
+  /// Null for accounts that only sign in with Google, GitHub or a passkey.
+  passwordHash       String?
   emailVerifiedAt    DateTime?
   locale             String    @default("pt-BR")
   /// Alerts by email too (in-app always).
@@ -95,6 +96,29 @@ model User {
   aiConversations   AiConversation[]
   pushDevices       PushDevice[]
   recoveryCodes     RecoveryCode[]
+  oauthAccounts     OAuthAccount[]
+}
+
+enum OAuthProvider {
+  GOOGLE
+  GITHUB
+}
+
+/// A Google or GitHub identity that signs in to this account.
+model OAuthAccount {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  userId         String        @db.Uuid
+  provider       OAuthProvider
+  /// The provider's stable id for the person (Google `sub`, GitHub numeric id).
+  providerUserId String
+  /// Address the provider reported when linked, for display only.
+  email          String?
+  createdAt      DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  @@unique([userId, provider])
 }
 
 /// One-time codes that stand in for the authenticator app. Only their SHA-256 is stored.

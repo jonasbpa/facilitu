@@ -87,6 +87,19 @@ export const envSchema = z
      * assistant is unavailable. Changing it makes every saved key unreadable, so they are entered
      * again. The worker needs the same value.
      */
+    /**
+     * Google sign-in (console.cloud.google.com → APIs & Services → Credentials → OAuth client,
+     * type Web application). Redirect URI: <APP_ORIGIN>/api/auth/oauth/google/callback.
+     * Without both, the Google button is hidden.
+     */
+    GOOGLE_CLIENT_ID: optionalSecret,
+    GOOGLE_CLIENT_SECRET: optionalSecret,
+    /**
+     * GitHub sign-in (github.com/settings/developers → OAuth Apps). Callback URL:
+     * <APP_ORIGIN>/api/auth/oauth/github/callback. Without both, the GitHub button is hidden.
+     */
+    GITHUB_CLIENT_ID: optionalSecret,
+    GITHUB_CLIENT_SECRET: optionalSecret,
     AI_KEY_SECRET: z.preprocess(
       (value) => (value === '' ? undefined : value),
       z.string().min(32).optional(),

@@ -89,6 +89,11 @@ services:
       PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
       # Seals the households' LLM keys; the assistant is unavailable without it.
       AI_KEY_SECRET: ${AI_KEY_SECRET:-}
+      # Sign-in with Google and GitHub; each button appears only when both of its values are set.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
     ports:
       - '127.0.0.1:${API_PORT:-3100}:3000'
     read_only: true

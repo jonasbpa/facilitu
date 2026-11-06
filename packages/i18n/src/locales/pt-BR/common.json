@@ -147,6 +147,18 @@
       "recoveryHint": "Sem o celular? Digite um dos códigos de recuperação que você guardou.",
       "submit": "Confirmar",
       "back": "Voltar"
+    },
+    "oauth": {
+      "defaultHousehold": "Casa de {{name}}",
+      "or": "ou",
+      "continueWith": "Continuar com {{provider}}",
+      "working": "Confirmando sua conta…",
+      "title": "Entrar",
+      "back": "Voltar para entrar",
+      "providers": {
+        "google": "Google",
+        "github": "GitHub"
+      }
     }
   },
   "overview": {
@@ -526,7 +538,18 @@
       "disable": "Desativar",
       "confirmTitle": "Confirme com um código do app ou de recuperação",
       "confirm": "Confirmar"
-    }
+    },
+    "signIn": {
+      "title": "Formas de entrar",
+      "body": "Ligue sua conta Google ou GitHub para entrar sem digitar a senha.",
+      "linked": "Ligada",
+      "notLinked": "Não ligada",
+      "link": "Ligar",
+      "unlink": "Desligar",
+      "linkedNotice": "Conta {{provider}} ligada."
+    },
+    "setPassword": "Criar senha",
+    "passwordBodyNone": "Sua conta ainda não tem senha. Crie uma para entrar também com e-mail e senha."
   },
   "export": {
     "date": "Data",

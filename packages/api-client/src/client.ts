@@ -13,6 +13,10 @@ import {
   isMfaChallenge,
   type LoginResponse,
   loginResponseSchema,
+  type OAuthProviderName,
+  oauthProvidersResponseSchema,
+  type OAuthStartRequest,
+  oauthStartResponseSchema,
   type RecoveryCodesResponse,
   recoveryCodesResponseSchema,
   type TotpSetupResponse,
@@ -181,7 +185,7 @@ async function readJson(response: Response): Promise<unknown> {
 
 /** Routes where a 401 is an answer (wrong password, expired link), not an expired session. */
 const NO_REFRESH =
-  /^\/auth\/(login|signup|refresh|logout|password\/(forgot|reset)|verify-email$|email\/confirm$|mfa\/verify$)/;
+  /^\/auth\/(login|signup|refresh|logout|password\/(forgot|reset)|verify-email$|email\/confirm$|mfa\/verify$|oauth\/exchange$)/;
 
 const empty = z.unknown().transform(() => undefined);
 
@@ -375,6 +379,26 @@ export function createApiClient({
     },
     verifyMfa(mfaToken: string, code: string): Promise<AuthResponse> {
       return post('/auth/mfa/verify', { mfaToken, code }, authResponseSchema).then(keepTokens);
+    },
+    getOAuthProviders(signal?: AbortSignal): Promise<OAuthProviderName[]> {
+      return get('/auth/oauth/providers', oauthProvidersResponseSchema, signal).then(
+        (body) => body.providers,
+      );
+    },
+    /** URL to open for signing in with, or linking, a Google or GitHub account. */
+    oauthUrl(provider: OAuthProviderName, body: OAuthStartRequest): Promise<string> {
+      return post(`/auth/oauth/${provider}/url`, body, oauthStartResponseSchema).then(
+        (response) => response.url,
+      );
+    },
+    /** Trades the code the callback page received; answered like `login`. */
+    oauthExchange(code: string): Promise<LoginResponse> {
+      return post('/auth/oauth/exchange', { code }, loginResponseSchema).then((response) =>
+        isMfaChallenge(response) ? response : keepTokens(response),
+      );
+    },
+    unlinkOAuth(provider: OAuthProviderName): Promise<MeResponse> {
+      return request(`/auth/oauth/${provider}`, { method: 'DELETE', schema: meResponseSchema });
     },
     setupTotp(): Promise<TotpSetupResponse> {
       return post('/auth/mfa/totp/setup', {}, totpSetupResponseSchema);

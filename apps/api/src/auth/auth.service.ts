@@ -135,10 +135,11 @@ export class AuthService {
     await this.limiter.consume(`login:email:${input.email}`, 10, 900);
 
     const user = await this.prisma.user.findUnique({ where: { email: input.email } });
-    const valid = user
+    // Accounts without a password (Google, GitHub, passkey) take the same time to refuse.
+    const valid = user?.passwordHash
       ? await verifyPassword(input.password, user.passwordHash)
       : await verifyPassword(input.password, await this.getDummyHash()).then(() => false);
-    if (!user || !valid) throw new ApiException('INVALID_CREDENTIALS');
+    if (!user?.passwordHash || !valid) throw new ApiException('INVALID_CREDENTIALS');
 
     await this.limiter.reset(`login:email:${input.email}`);
     if (needsRehash(user.passwordHash)) {
@@ -461,11 +462,18 @@ export class AuthService {
     ]);
   }
 
-  /** Changes the password and signs out every other device. */
-  async changePassword(auth: AuthContext, current: string, next: string): Promise<void> {
+  /**
+   * Changes the password and signs out every other device. An account created with Google,
+   * GitHub or a passkey has none yet: it sets one without a current password.
+   */
+  async changePassword(
+    auth: AuthContext,
+    current: string | undefined,
+    next: string,
+  ): Promise<void> {
     await this.limiter.consume(`password:user:${auth.userId}`, 10, 900);
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: auth.userId } });
-    if (!(await verifyPassword(current, user.passwordHash))) {
+    if (user.passwordHash && !(current && (await verifyPassword(current, user.passwordHash)))) {
       throw new ApiException('INVALID_CREDENTIALS');
     }
     await this.prisma.$transaction([
@@ -542,6 +550,16 @@ export class AuthService {
         emailVerified: user.emailVerifiedAt !== null,
         pendingEmail: pendingChange?.newEmail ?? null,
         avatarId: user.avatarImageId,
+        signIn: {
+          password: user.passwordHash !== null,
+          oauth: (
+            await this.prisma.oAuthAccount.findMany({
+              where: { userId: user.id },
+              select: { provider: true },
+              orderBy: { createdAt: 'asc' },
+            })
+          ).map((row) => (row.provider === 'GOOGLE' ? 'google' : 'github')),
+        },
         mfa: await this.mfa.status(user.id),
         notifyByEmail: user.notifyByEmail,
         monthlyReportEmail: user.monthlyReportEmail,

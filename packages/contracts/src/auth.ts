@@ -53,7 +53,8 @@ export const resetPasswordRequestSchema = z.object({
   password: passwordSchema,
 });
 export const changePasswordRequestSchema = z.object({
-  currentPassword: z.string().min(1).max(128),
+  /** Required when the account already has a password. */
+  currentPassword: z.string().min(1).max(128).optional(),
   newPassword: passwordSchema,
 });
 
@@ -92,6 +93,12 @@ export const meResponseSchema = z.object({
     pendingEmail: z.string().nullable(),
     avatarId: imageIdSchema,
     /** Second sign-in step with an authenticator app. */
+    /** How this person can sign in; at least one stays on. */
+    signIn: z.object({
+      password: z.boolean(),
+      /** Linked Google and GitHub accounts. */
+      oauth: z.array(z.enum(['google', 'github'])),
+    }),
     mfa: z.object({
       totp: z.boolean(),
       /** Unused recovery codes; 0 when the second step is off. */
