@@ -37,7 +37,7 @@ RUN --mount=type=cache,id=facilitu-pnpm-store,target=/pnpm/store \
 FROM deps AS build
 COPY . .
 RUN --mount=type=cache,id=facilitu-pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile --offline
+    pnpm install --frozen-lockfile --offline --filter '!@facilitu/mobile'
 # Generates the Prisma client and design tokens, then builds the three apps and their packages.
 RUN pnpm turbo run build --filter=@facilitu/api --filter=@facilitu/worker --filter=@facilitu/web
 # Self-contained folders with production dependencies only (workspace packages copied in).
