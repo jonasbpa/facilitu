@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
 import { AuthFrame } from '@/components/auth-frame';
+import { OAuthButtons } from '@/components/oauth';
 import { Button, LinkText, Notice, Text, TextField } from '@/components/ui';
 import { apiClient } from '@/lib/api';
 import { errorMessage, fieldErrors, useT } from '@/lib/i18n';
@@ -88,6 +89,10 @@ export default function Signup() {
       <Button loading={signup.isPending} onPress={() => signup.mutate()}>
         {t('auth.signup.submit')}
       </Button>
+      <OAuthButtons
+        onSignedIn={(me) => queryClient.setQueryData(queryKeys.me(), me)}
+        onMfa={(mfa) => router.replace({ pathname: '/login', params: { mfa } })}
+      />
       <Text color="inkMuted">{t('auth.signup.haveAccount')}</Text>
       <LinkText onPress={() => router.replace('/login')}>{t('auth.signup.login')}</LinkText>
     </AuthFrame>

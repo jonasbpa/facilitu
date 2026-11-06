@@ -6,6 +6,7 @@ import { useState } from 'react';
 
 import { AuthFrame } from '@/components/auth-frame';
 import { MfaStep } from '@/components/mfa';
+import { OAuthButtons } from '@/components/oauth';
 import { Button, Col, LinkText, Notice, Text, TextField } from '@/components/ui';
 import { apiClient } from '@/lib/api';
 import { errorMessage, useT } from '@/lib/i18n';
@@ -17,11 +18,12 @@ function safeRedirect(target: string | undefined): string | null {
 
 export default function Login() {
   const t = useT();
-  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
+  const { redirect, mfa } = useLocalSearchParams<{ redirect?: string; mfa?: string }>();
   const queryClient = useQueryClient();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  // A Google/GitHub sign-in started on the sign-up screen may land here for the 2FA code.
+  const [mfaToken, setMfaToken] = useState<string | null>(mfa ?? null);
   function signedIn(me: AuthResponse) {
     // Holding tokens now swaps this stack for the app.
     queryClient.setQueryData(queryKeys.me(), me);
@@ -76,6 +78,7 @@ export default function Login() {
       <Button loading={login.isPending} onPress={() => login.mutate()}>
         {t('auth.login.submit')}
       </Button>
+      <OAuthButtons onSignedIn={signedIn} onMfa={setMfaToken} />
       <Col gap={8}>
         <LinkText onPress={() => router.push('/forgot-password')}>
           {t('auth.login.forgot')}

@@ -6,6 +6,7 @@ import {
 } from '@facilitu/api-client';
 import {
   hasRole,
+  type OAuthProviderName,
   PASSWORD_MIN_LENGTH,
   type Role,
   roles,
@@ -22,6 +23,7 @@ import { Share, View } from 'react-native';
 import { AssistantSettings } from '@/components/assistant-settings';
 import { HouseholdHeader, PhotoActions, PhotoAvatar, type PickedPhoto } from '@/components/photo';
 import { MfaSettings } from '@/components/mfa';
+import { ProviderMark } from '@/components/oauth';
 import { PushSettings } from '@/components/push-settings';
 import {
   Button,
@@ -44,6 +46,7 @@ import {
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
 import { errorMessage, fieldErrors, useT } from '@/lib/i18n';
+import { runOAuth, throwIfCallbackError, useOAuthProviders } from '@/lib/oauth';
 import { useTheme } from '@/lib/theme';
 
 const sections = [
@@ -90,6 +93,7 @@ export default function SettingsPage() {
       {section === 'assistant' ? <AssistantSettings /> : null}
       {section === 'security' ? (
         <>
+          <SignInMethodsSection />
           <PasswordSection />
           <MfaSettings />
           <SessionsSection />
@@ -579,27 +583,101 @@ function EmailPreferencesSection() {
   );
 }
 
+/** Google and GitHub accounts that sign in to this one. */
+function SignInMethodsSection() {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const me = useQuery(meQueryOptions(apiClient));
+  const providers = useOAuthProviders();
+  const link = useMutation({
+    mutationFn: async (provider: OAuthProviderName) => {
+      const params = await runOAuth(provider, 'link');
+      if (params) throwIfCallbackError(params);
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.me() }),
+  });
+  const unlink = useMutation({
+    mutationFn: (provider: OAuthProviderName) => apiClient.unlinkOAuth(provider),
+    onSuccess: (next) => queryClient.setQueryData(queryKeys.me(), next),
+  });
+  if (!me.data) return null;
+  const linkedList = me.data.user.signIn.oauth;
+  const shown = [...new Set([...(providers.data ?? []), ...linkedList])];
+  if (shown.length === 0) return null;
+  const error = link.error ?? unlink.error;
+  return (
+    <SettingsSection title={t('settings.signIn.title')} description={t('settings.signIn.body')}>
+      {shown.map((provider, index) => {
+        const linked = linkedList.includes(provider);
+        return (
+          <View key={provider}>
+            {index > 0 ? <Divider /> : null}
+            <Row gap={space[3]} style={{ paddingTop: index > 0 ? space[3] : 0 }}>
+              <ProviderMark provider={provider} size={22} />
+              <Col gap={2} style={{ flex: 1 }}>
+                <Text variant="bodyStrong">{t(`auth.oauth.providers.${provider}`)}</Text>
+                <Text variant="caption" color="inkMuted">
+                  {linked ? t('settings.signIn.linked') : t('settings.signIn.notLinked')}
+                </Text>
+              </Col>
+              {linked ? (
+                <Button
+                  variant="dangerGhost"
+                  size="sm"
+                  loading={unlink.isPending && unlink.variables === provider}
+                  onPress={() => unlink.mutate(provider)}
+                >
+                  {t('settings.signIn.unlink')}
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={link.isPending && link.variables === provider}
+                  onPress={() => link.mutate(provider)}
+                >
+                  {t('settings.signIn.link')}
+                </Button>
+              )}
+            </Row>
+          </View>
+        );
+      })}
+      {error ? <Notice tone="danger">{errorMessage(t, error)}</Notice> : null}
+    </SettingsSection>
+  );
+}
+
 function PasswordSection() {
   const t = useT();
+  const queryClient = useQueryClient();
+  const me = useQuery(meQueryOptions(apiClient));
+  const hasPassword = me.data?.user.signIn.password ?? true;
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const change = useMutation({
-    mutationFn: () => apiClient.changePassword(current, next),
-    onSuccess: () => {
+    mutationFn: () => apiClient.changePassword(hasPassword ? current : undefined, next),
+    onSuccess: async () => {
       setCurrent('');
       setNext('');
+      await queryClient.invalidateQueries({ queryKey: queryKeys.me() });
     },
   });
   const fieldError = fieldErrors(t, change.error).newPassword;
   return (
-    <SettingsSection title={t('settings.password')} description={t('settings.passwordBody')}>
-      <TextField
-        label={t('auth.fields.currentPassword')}
-        value={current}
-        onChangeText={setCurrent}
-        secureTextEntry
-        autoComplete="current-password"
-      />
+    <SettingsSection
+      title={t('settings.password')}
+      description={hasPassword ? t('settings.passwordBody') : t('settings.passwordBodyNone')}
+    >
+      {hasPassword ? (
+        <TextField
+          label={t('auth.fields.currentPassword')}
+          value={current}
+          onChangeText={setCurrent}
+          secureTextEntry
+          autoComplete="current-password"
+        />
+      ) : null}
       <TextField
         label={t('auth.fields.newPassword')}
         value={next}
@@ -616,10 +694,10 @@ function PasswordSection() {
       <Button
         variant="secondary"
         loading={change.isPending}
-        disabled={!current || !next}
+        disabled={(hasPassword && !current) || !next}
         onPress={() => change.mutate()}
       >
-        {t('settings.changePassword')}
+        {hasPassword ? t('settings.changePassword') : t('settings.setPassword')}
       </Button>
     </SettingsSection>
   );
