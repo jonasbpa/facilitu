@@ -43,6 +43,7 @@ const config: ExpoConfig = {
   },
   web: { bundler: 'metro', output: 'single' },
   plugins: [
+    './plugins/ipv4-first.cjs',
     'expo-router',
     'expo-font',
     'expo-secure-store',
