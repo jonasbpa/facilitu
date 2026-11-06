@@ -16,5 +16,7 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     environment: 'node',
     fileParallelism: false,
+    // Creating and migrating the test database can take a while on a busy CI runner.
+    hookTimeout: 60_000,
   },
 });

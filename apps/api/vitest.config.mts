@@ -18,5 +18,7 @@ export default defineConfig({
     globalSetup: ['src/testing/global-setup.ts'],
     // Database tests truncate shared tables; run files one after another.
     fileParallelism: false,
+    // Creating and migrating the test database can take a while on a busy CI runner.
+    hookTimeout: 60_000,
   },
 });

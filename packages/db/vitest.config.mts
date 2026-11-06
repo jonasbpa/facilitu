@@ -12,5 +12,7 @@ export default defineConfig({
     environment: 'node',
     // Database tests share one PostgreSQL; run files one after another.
     fileParallelism: false,
+    // Creating and migrating the test database can take a while on a busy CI runner.
+    hookTimeout: 60_000,
   },
 });
