@@ -55,8 +55,7 @@ import {
 import { buttonClass } from '../../lib/controls';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
-import { centsToInput, parseMoneyInput } from '../../lib/money-input';
-import { monthRange, thisMonth } from '../../lib/months';
+import { centsToInput, monthRange, parseMoneyInput, thisMonth } from '@facilitu/domain';
 
 const searchSchema = z.object({
   month: z
@@ -252,7 +251,7 @@ function TransactionsPage() {
             tone="brand"
             label={t('transactions.totals.net')}
             value={<Amount cents={totals.inCents + totals.outCents} signed size="heading" />}
-            detail={t('transactions.totals.count', { count: totals.count })}
+            detail={t('transactions.totals.entries', { count: totals.count })}
           />
         </dl>
       ) : null}

@@ -1,9 +1,23 @@
+import type { NativeTokens } from '@facilitu/contracts';
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError, createApiClient, healthQueryOptions, isApiError, queryKeys } from './index.js';
 
 const timestamp = '2026-11-05T12:00:00.000Z';
+const AUTH_RESPONSE = {
+  user: {
+    id: '01890a5d-ac96-774b-bcce-b302099a8057',
+    name: 'Ana',
+    email: 'ana@example.com',
+    emailVerified: true,
+    notifyByEmail: true,
+    monthlyReportEmail: true,
+    notifyByPush: true,
+  },
+  workspace: null,
+  workspaces: [],
+};
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -30,6 +44,89 @@ async function captureError(promise: Promise<unknown>): Promise<ApiError> {
 }
 
 describe('createApiClient', () => {
+  describe('native session', () => {
+    const issued = {
+      accessToken: 'access-2',
+      refreshToken: 'refresh-2',
+      accessTokenExpiresAt: timestamp,
+    };
+    const unauthorized = () => jsonResponse(401, { statusCode: 401, code: 'UNAUTHORIZED' });
+
+    function nativeClient(responses: (Response | Error)[]) {
+      let stored: NativeTokens | null = {
+        accessToken: 'access-1',
+        refreshToken: 'refresh-1',
+        accessTokenExpiresAt: timestamp,
+      };
+      const fetch = vi.fn<typeof globalThis.fetch>(() => {
+        const next = responses.shift();
+        if (!next) throw new Error('unexpected request');
+        return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+      });
+      const onSessionExpired = vi.fn();
+      const client = createApiClient({
+        baseUrl: 'https://facilitu.example/api',
+        fetch,
+        onSessionExpired,
+        tokens: {
+          get: () => stored,
+          set: (tokens) => {
+            stored = tokens;
+          },
+        },
+      });
+      return { client, fetch, onSessionExpired, stored: () => stored };
+    }
+    const headersOf = (fetch: ReturnType<typeof nativeClient>['fetch'], call: number) =>
+      fetch.mock.calls[call]?.[1]?.headers as Record<string, string>;
+
+    it('sends the bearer token and the native header', async () => {
+      const { client, fetch } = nativeClient([jsonResponse(200, { status: 'ok', timestamp })]);
+      await client.getHealth();
+      expect(headersOf(fetch, 0)).toMatchObject({
+        authorization: 'Bearer access-1',
+        'x-facilitu-client': 'native',
+      });
+    });
+
+    it('refreshes with the body token and retries with the new access token', async () => {
+      const { client, fetch, stored } = nativeClient([
+        unauthorized(),
+        jsonResponse(200, { ...AUTH_RESPONSE, tokens: issued }),
+        jsonResponse(200, { status: 'ok', timestamp }),
+      ]);
+      await client.getHealth();
+      expect(fetch.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({ refreshToken: 'refresh-1' }));
+      expect(headersOf(fetch, 2).authorization).toBe('Bearer access-2');
+      expect(stored()).toEqual(issued);
+    });
+
+    it('stays signed in when the refresh cannot reach the API', async () => {
+      const { client, onSessionExpired, stored } = nativeClient([
+        unauthorized(),
+        new TypeError('offline'),
+      ]);
+      const error = await captureError(client.getHealth());
+      expect(error.code).toBe('NETWORK_ERROR');
+      expect(onSessionExpired).not.toHaveBeenCalled();
+      expect(stored()).not.toBeNull();
+    });
+
+    it('ends the session when the API rejects the refresh', async () => {
+      const { client, onSessionExpired, stored } = nativeClient([unauthorized(), unauthorized()]);
+      await captureError(client.getHealth());
+      expect(onSessionExpired).toHaveBeenCalledOnce();
+      expect(stored()).toBeNull();
+    });
+
+    it('sends the refresh token on logout and forgets the session', async () => {
+      const { client, fetch, stored } = nativeClient([new Response(null, { status: 204 })]);
+      await client.logout();
+      expect(fetch.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ refreshToken: 'refresh-1' }));
+      expect(stored()).toBeNull();
+    });
+  });
+
   it('calls the same-origin /api prefix and parses the body', async () => {
     const { client, fetch } = clientReturning(jsonResponse(200, { status: 'ok', timestamp }));
     await expect(client.getHealth()).resolves.toEqual({ status: 'ok', timestamp });
@@ -117,6 +214,7 @@ describe('session refresh', () => {
       emailVerified: true,
       notifyByEmail: true,
       monthlyReportEmail: true,
+      notifyByPush: true,
     },
     workspace: null,
     workspaces: [],

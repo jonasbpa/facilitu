@@ -27,7 +27,7 @@ import {
 import { cx } from '../../lib/cx';
 import { errorMessage, fieldErrors } from '../../lib/errors';
 import { useHideValues } from '../../lib/hide-values-context';
-import { centsToInput, parseMoneyInput } from '../../lib/money-input';
+import { centsToInput, parseMoneyInput } from '@facilitu/domain';
 
 export const Route = createFileRoute('/_app/goals')({
   component: GoalsPage,

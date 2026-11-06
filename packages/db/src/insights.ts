@@ -40,7 +40,12 @@ export interface MonthSummary {
 
 function topLevel(flows: readonly CategoryFlow[], parents: ReadonlyMap<string, string | null>) {
   return [...rollUpToTop(flows, parents).values()]
-    .map((flow) => ({ categoryId: flow.categoryId, outCents: flow.outCents - flow.inCents }))
+    .map((flow) => ({
+      categoryId: flow.categoryId,
+      // A refund nets against its category. Money with no category has nothing in common: a
+      // salary not yet categorized is not a refund of the uncategorized spending.
+      outCents: flow.categoryId === null ? flow.outCents : flow.outCents - flow.inCents,
+    }))
     .filter((flow) => flow.outCents > 0)
     .sort((a, b) => b.outCents - a.outCents);
 }

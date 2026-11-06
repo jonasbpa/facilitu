@@ -1,0 +1,816 @@
+import {
+  accountsQueryOptions,
+  categoriesQueryOptions,
+  queryKeys,
+  transactionsInfiniteOptions,
+  workspaceQueryOptions,
+} from '@facilitu/api-client';
+import type { Account, Category, Member, Transaction, TransactionQuery } from '@facilitu/contracts';
+import { centsToInput, monthRange, parseMoneyInput, thisMonth } from '@facilitu/domain';
+import { formatDate } from '@facilitu/i18n';
+import { space } from '@facilitu/tokens';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { router, useLocalSearchParams } from 'expo-router';
+import {
+  ArrowLeftRight,
+  Download,
+  Lock,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Split,
+  X,
+} from 'lucide-react-native';
+import { useMemo, useState } from 'react';
+import { FlatList, Pressable, RefreshControl, TextInput, View } from 'react-native';
+
+import { Amount, CategoryChip, MonthStepper } from '@/components/money';
+import {
+  Button,
+  Card,
+  CheckRow,
+  Col,
+  EmptyState,
+  ErrorNotice,
+  IconButton,
+  Loading,
+  Notice,
+  Row,
+  SelectField,
+  type SelectOption,
+  Sheet,
+  Text,
+  TextField,
+} from '@/components/ui';
+import { apiClient } from '@/lib/api';
+import { useCategoryOptions } from '@/lib/category';
+import { dateToInput, maskDateInput, parseDateInput } from '@/lib/date-input';
+import { downloadAndShare } from '@/lib/download';
+import { errorMessage, useT } from '@/lib/i18n';
+import { faces, useTheme } from '@/lib/theme';
+
+interface Search {
+  month?: string;
+  /** A custom period (a card bill's cycle) replaces the month. */
+  from?: string;
+  to?: string;
+  accountId?: string;
+  categoryId?: string;
+  spentById?: string;
+  q?: string;
+  direction?: 'in' | 'out';
+  tag?: string;
+}
+
+function useReferenceData() {
+  const accounts = useQuery(accountsQueryOptions(apiClient));
+  const categories = useQuery(categoriesQueryOptions(apiClient));
+  const workspace = useQuery(workspaceQueryOptions(apiClient));
+  return {
+    accounts: accounts.data ?? [],
+    categories: categories.data ?? [],
+    members: workspace.data?.members ?? [],
+  };
+}
+
+export default function TransactionsPage() {
+  const t = useT();
+  const { colors } = useTheme();
+  const search = useLocalSearchParams() as Search;
+  const queryClient = useQueryClient();
+  const { accounts, categories, members } = useReferenceData();
+  const categoryOptions = useCategoryOptions(categories);
+  const month = search.month ?? thisMonth();
+  const period = search.from && search.to ? { from: search.from, to: search.to } : null;
+  const query: Omit<TransactionQuery, 'cursor'> = {
+    ...(period ?? monthRange(month)),
+    accountId: search.accountId,
+    categoryId: search.categoryId,
+    spentById: search.spentById,
+    q: search.q,
+    direction: search.direction,
+    tag: search.tag,
+    limit: 50,
+  };
+  const { limit: _limit, ...exportQuery } = query;
+  const list = useInfiniteQuery(transactionsInfiniteOptions(apiClient, query));
+  const rows = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
+  const totals = list.data?.pages[0]?.totals;
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [editing, setEditing] = useState<Transaction | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [filtering, setFiltering] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [text, setText] = useState(search.q ?? '');
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
+
+  const setFilter = (patch: Partial<Search>) => {
+    setSelected(new Set());
+    router.setParams(patch);
+  };
+  const bulk = useMutation({
+    mutationFn: (patch: Parameters<typeof apiClient.bulkUpdateTransactions>[0]['patch']) =>
+      apiClient.bulkUpdateTransactions({ ids: [...selected], patch }),
+    onSuccess: async () => {
+      setSelected(new Set());
+      await queryClient.invalidateQueries({ queryKey: queryKeys.finance() });
+    },
+  });
+  const exportFile = useMutation({
+    mutationFn: (format: 'csv' | 'xlsx') =>
+      downloadAndShare(
+        apiClient.exportTransactionsUrl(exportQuery, format),
+        `lancamentos-${month}.${format}`,
+      ),
+    onSuccess: () => setExporting(false),
+  });
+  const toggle = (id: string) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const selecting = selected.size > 0;
+  const activeFilters = [
+    search.accountId,
+    search.categoryId,
+    search.spentById,
+    search.direction,
+  ].filter(Boolean).length;
+
+  const header = (
+    <Col gap={space[3]} style={{ paddingBottom: space[3] }}>
+      {period ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={X}
+          onPress={() => setFilter({ from: undefined, to: undefined })}
+        >
+          {t('transactions.filters.period', {
+            from: formatDate(period.from, 'list'),
+            to: formatDate(period.to, 'list'),
+          })}
+        </Button>
+      ) : (
+        <MonthStepper month={month} onChange={(next) => setFilter({ month: next })} />
+      )}
+      <Row gap={space[2]}>
+        <TextInput
+          accessibilityLabel={t('transactions.filters.search')}
+          placeholder={t('transactions.filters.search')}
+          placeholderTextColor={colors.inkMuted}
+          value={text}
+          onChangeText={setText}
+          returnKeyType="search"
+          onSubmitEditing={() => setFilter({ q: text.trim() || undefined })}
+          style={{
+            flex: 1,
+            height: 40,
+            paddingHorizontal: space[3],
+            borderRadius: 6,
+            borderWidth: 1,
+            borderColor: colors.lineStrong,
+            backgroundColor: colors.surfaceRaised,
+            color: colors.ink,
+            fontFamily: faces.regular,
+            fontSize: 15,
+          }}
+        />
+        <IconButton
+          icon={Search}
+          label={t('transactions.filters.searchSubmit')}
+          onPress={() => setFilter({ q: text.trim() || undefined })}
+        />
+        <IconButton
+          icon={SlidersHorizontal}
+          label={t('mobile.filters')}
+          color={activeFilters > 0 ? 'brand' : 'inkMuted'}
+          onPress={() => setFiltering(true)}
+        />
+        <IconButton
+          icon={Download}
+          label={t('transactions.export')}
+          onPress={() => setExporting(true)}
+        />
+      </Row>
+      {totals ? (
+        <Card gap={space[1]}>
+          <Row justify="space-between">
+            <Text variant="caption" color="inkMuted" upper>
+              {t('transactions.totals.in')}
+            </Text>
+            <Amount cents={totals.inCents} signed />
+          </Row>
+          <Row justify="space-between">
+            <Text variant="caption" color="inkMuted" upper>
+              {t('transactions.totals.out')}
+            </Text>
+            <Amount cents={totals.outCents} signed />
+          </Row>
+          <Row justify="space-between">
+            <Text variant="caption" color="inkMuted" upper>
+              {t('transactions.totals.count')}
+            </Text>
+            <Text tabular>{totals.count}</Text>
+          </Row>
+        </Card>
+      ) : null}
+      {selecting ? (
+        <Card>
+          <Text variant="bodyStrong">
+            {t('transactions.bulk.selected', { count: selected.size })}
+          </Text>
+          <SelectField
+            label={t('transactions.bulk.setCategory')}
+            value=""
+            placeholder={t('transactions.bulk.setCategory')}
+            options={categoryOptions}
+            onChange={(categoryId) => bulk.mutate({ categoryId })}
+          />
+          <Row gap={space[2]}>
+            <Button
+              grow
+              variant="secondary"
+              size="sm"
+              loading={bulk.isPending}
+              onPress={() => bulk.mutate({ ignored: true })}
+            >
+              {t('transactions.bulk.ignore')}
+            </Button>
+            <Button grow variant="ghost" size="sm" onPress={() => setSelected(new Set())}>
+              {t('transactions.bulk.clear')}
+            </Button>
+          </Row>
+          {bulk.isError ? <Notice tone="danger">{errorMessage(t, bulk.error)}</Notice> : null}
+        </Card>
+      ) : null}
+      {list.isPending ? <Loading /> : null}
+      {list.isError ? (
+        <ErrorNotice message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
+      ) : null}
+      {!list.isPending && !list.isError && rows.length === 0 ? (
+        <EmptyState title={t('transactions.emptyTitle')} body={t('transactions.emptyBody')} />
+      ) : null}
+    </Col>
+  );
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.surface }}>
+      <FlatList
+        data={rows}
+        keyExtractor={(row) => row.id}
+        ListHeaderComponent={header}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ padding: space[4], paddingBottom: 96 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={list.isRefetching && !list.isFetchingNextPage}
+            onRefresh={() => void list.refetch()}
+            tintColor={colors.brand}
+            colors={[colors.brand]}
+          />
+        }
+        onEndReachedThreshold={0.5}
+        onEndReached={() => {
+          if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage();
+        }}
+        ListFooterComponent={list.isFetchingNextPage ? <Loading /> : undefined}
+        renderItem={({ item }) => (
+          <TransactionRow
+            row={item}
+            account={accountById.get(item.accountId)}
+            categories={categories}
+            members={members}
+            selected={selected.has(item.id)}
+            onPress={() => (selecting ? toggle(item.id) : setEditing(item))}
+            onLongPress={() => toggle(item.id)}
+          />
+        )}
+      />
+      <View style={{ position: 'absolute', right: space[4], bottom: space[4] }}>
+        <Button icon={Plus} onPress={() => setCreating(true)}>
+          {t('transactions.add')}
+        </Button>
+      </View>
+
+      {filtering ? (
+        <FiltersSheet
+          search={search}
+          accounts={accounts}
+          members={members}
+          categoryOptions={categoryOptions}
+          onChange={setFilter}
+          onClose={() => setFiltering(false)}
+        />
+      ) : null}
+      <Sheet
+        open={exporting}
+        title={t('transactions.export')}
+        onClose={() => {
+          setExporting(false);
+          exportFile.reset();
+        }}
+      >
+        <Button
+          variant="secondary"
+          loading={exportFile.isPending && exportFile.variables === 'csv'}
+          onPress={() => exportFile.mutate('csv')}
+        >
+          {t('transactions.export')}
+        </Button>
+        <Button
+          variant="secondary"
+          loading={exportFile.isPending && exportFile.variables === 'xlsx'}
+          onPress={() => exportFile.mutate('xlsx')}
+        >
+          {t('transactions.exportXlsx')}
+        </Button>
+        {exportFile.isError ? (
+          <Notice tone="danger">{errorMessage(t, exportFile.error)}</Notice>
+        ) : null}
+      </Sheet>
+      {editing ? (
+        <EditTransactionSheet
+          row={editing}
+          account={accountById.get(editing.accountId)}
+          categoryOptions={categoryOptions}
+          members={members}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
+      {creating ? (
+        <NewTransactionSheet
+          accounts={accounts.filter(
+            (account) => account.source !== 'PROVIDER' && !account.archived,
+          )}
+          onClose={() => setCreating(false)}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function FiltersSheet({
+  search,
+  accounts,
+  members,
+  categoryOptions,
+  onChange,
+  onClose,
+}: {
+  search: Search;
+  accounts: Account[];
+  members: Member[];
+  categoryOptions: SelectOption[];
+  onChange: (patch: Partial<Search>) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  return (
+    <Sheet open title={t('mobile.filters')} onClose={onClose}>
+      <SelectField
+        label={t('transactions.filters.account')}
+        value={search.accountId ?? ''}
+        options={[
+          { value: '', label: t('transactions.filters.allAccounts') },
+          ...accounts.map((account) => ({ value: account.id, label: account.name })),
+        ]}
+        onChange={(value) => onChange({ accountId: value || undefined })}
+      />
+      <SelectField
+        label={t('transactions.filters.category')}
+        value={search.categoryId ?? ''}
+        options={[
+          { value: '', label: t('transactions.filters.allCategories') },
+          { value: 'none', label: t('transactions.uncategorized') },
+          ...categoryOptions,
+        ]}
+        onChange={(value) => onChange({ categoryId: value || undefined })}
+      />
+      {members.length > 1 ? (
+        <SelectField
+          label={t('transactions.filters.person')}
+          value={search.spentById ?? ''}
+          options={[
+            { value: '', label: t('transactions.filters.everyone') },
+            ...members.map((member) => ({ value: member.userId, label: member.name })),
+          ]}
+          onChange={(value) => onChange({ spentById: value || undefined })}
+        />
+      ) : null}
+      <SelectField
+        label={t('transactions.filters.direction')}
+        value={search.direction ?? ''}
+        options={[
+          { value: '', label: t('transactions.filters.bothDirections') },
+          { value: 'out', label: t('transactions.filters.out') },
+          { value: 'in', label: t('transactions.filters.in') },
+        ]}
+        onChange={(value) => onChange({ direction: (value || undefined) as Search['direction'] })}
+      />
+    </Sheet>
+  );
+}
+
+function TransactionRow({
+  row,
+  account,
+  categories,
+  members,
+  selected,
+  onPress,
+  onLongPress,
+}: {
+  row: Transaction;
+  account: Account | undefined;
+  categories: Category[];
+  members: Member[];
+  selected: boolean;
+  onPress: () => void;
+  onLongPress: () => void;
+}) {
+  const t = useT();
+  const { colors } = useTheme();
+  const spentBy = members.find((member) => member.userId === row.spentById);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      accessibilityHint={t('mobile.selectHint')}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      style={{
+        flexDirection: 'row',
+        gap: space[3],
+        paddingVertical: space[3],
+        paddingHorizontal: space[2],
+        borderBottomWidth: 1,
+        borderBottomColor: colors.line,
+        backgroundColor: selected ? colors.brandSoft : 'transparent',
+      }}
+    >
+      <Text variant="caption" color="inkMuted" upper style={{ width: 52 }}>
+        {formatDate(row.date, 'list')}
+      </Text>
+      <Col gap={2} style={{ flex: 1 }}>
+        <Text variant="bodyStrong" numberOfLines={1}>
+          {row.description}
+          {row.totalInstallments
+            ? ` ${String(row.installmentNumber)}/${String(row.totalInstallments)}`
+            : ''}
+        </Text>
+        <CategoryChip
+          category={categories.find((category) => category.id === row.categoryId)}
+          categories={categories}
+        />
+        <Row gap={space[1]} wrap>
+          {account?.visibility === 'PRIVATE' ? (
+            <Lock size={12} color={colors.inkMuted} strokeWidth={1.75} />
+          ) : null}
+          <Text variant="caption" color="inkMuted" numberOfLines={1} style={{ flexShrink: 1 }}>
+            {account?.name}
+            {spentBy && members.length > 1 ? ` · ${spentBy.name}` : ''}
+          </Text>
+          {row.transferPairId ? (
+            <Row gap={2}>
+              <ArrowLeftRight size={12} color={colors.inkMuted} strokeWidth={1.75} />
+              <Text variant="caption" color="inkMuted">
+                {t('transactions.transfer')}
+              </Text>
+            </Row>
+          ) : null}
+          {row.status === 'PENDING' ? (
+            <Text variant="caption" color="warning" upper>
+              {t('transactions.pending')}
+            </Text>
+          ) : null}
+        </Row>
+      </Col>
+      <View style={row.ignored ? { opacity: 0.5 } : undefined}>
+        <Amount cents={row.amountCents} signed />
+      </View>
+    </Pressable>
+  );
+}
+
+function EditTransactionSheet({
+  row,
+  account,
+  categoryOptions,
+  members,
+  onClose,
+}: {
+  row: Transaction;
+  account: Account | undefined;
+  categoryOptions: SelectOption[];
+  members: Member[];
+  onClose: () => void;
+}) {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const [description, setDescription] = useState(row.description);
+  const [categoryId, setCategoryId] = useState(row.categoryId ?? '');
+  const [notes, setNotes] = useState(row.notes ?? '');
+  const [tags, setTags] = useState(row.tags.join(', '));
+  const [ignored, setIgnored] = useState(row.ignored);
+  const [taxDeductible, setTaxDeductible] = useState(row.taxDeductible);
+  const [spentById, setSpentById] = useState(row.spentById ?? '');
+  const [splitting, setSplitting] = useState(false);
+  const done = async () => {
+    await queryClient.invalidateQueries({ queryKey: queryKeys.finance() });
+    onClose();
+  };
+  const save = useMutation({
+    mutationFn: () =>
+      apiClient.updateTransaction(row.id, {
+        description,
+        categoryId: categoryId || null,
+        notes: notes || null,
+        tags: tags
+          .split(',')
+          .map((tag) => tag.trim())
+          .filter(Boolean),
+        ignored,
+        taxDeductible,
+        spentById: spentById || null,
+      }),
+    onSuccess: done,
+  });
+  const unlink = useMutation({
+    mutationFn: () => apiClient.unlinkTransfer(row.id),
+    onSuccess: done,
+  });
+  const remove = useMutation({
+    mutationFn: () => apiClient.deleteTransaction(row.id),
+    onSuccess: done,
+  });
+  const unsplit = useMutation({
+    mutationFn: () => apiClient.unsplitTransaction(row.parentId ?? row.id),
+    onSuccess: done,
+  });
+  const error = save.error ?? unlink.error ?? remove.error ?? unsplit.error;
+
+  if (splitting) {
+    return <SplitSheet row={row} categoryOptions={categoryOptions} onClose={onClose} />;
+  }
+
+  return (
+    <Sheet open title={t('transactions.editTitle')} onClose={onClose}>
+      <Row justify="space-between" gap={space[3]}>
+        <Text color="inkMuted" style={{ flexShrink: 1 }}>
+          {formatDate(row.date, 'sentence')} · {account?.name}
+        </Text>
+        <Amount cents={row.amountCents} signed />
+      </Row>
+      {row.descriptionRaw !== row.description ? (
+        <Text variant="caption" color="inkMuted">
+          {row.descriptionRaw}
+        </Text>
+      ) : null}
+      <TextField
+        label={t('transactions.fields.description')}
+        value={description}
+        onChangeText={setDescription}
+      />
+      <Col gap={space[1]}>
+        <SelectField
+          label={t('transactions.fields.category')}
+          value={categoryId}
+          options={[{ value: '', label: t('transactions.uncategorized') }, ...categoryOptions]}
+          onChange={setCategoryId}
+        />
+        <Text variant="caption" color="inkMuted">
+          {t('transactions.rememberHint')}
+        </Text>
+      </Col>
+      {members.length > 1 ? (
+        <SelectField
+          label={t('transactions.fields.spentBy')}
+          value={spentById}
+          options={[
+            { value: '', label: t('transactions.accountOwner') },
+            ...members.map((member) => ({ value: member.userId, label: member.name })),
+          ]}
+          onChange={setSpentById}
+        />
+      ) : null}
+      <TextField
+        label={t('transactions.fields.tags')}
+        hint={t('transactions.tagsHint')}
+        value={tags}
+        onChangeText={setTags}
+      />
+      <TextField label={t('transactions.fields.notes')} value={notes} onChangeText={setNotes} />
+      <CheckRow label={t('transactions.fields.ignored')} value={ignored} onChange={setIgnored} />
+      <CheckRow
+        label={t('transactions.fields.taxDeductible')}
+        value={taxDeductible}
+        onChange={setTaxDeductible}
+      />
+      {error ? <Notice tone="danger">{errorMessage(t, error)}</Notice> : null}
+      <Button loading={save.isPending} onPress={() => save.mutate()}>
+        {t('common.save')}
+      </Button>
+      <Row gap={space[2]} wrap>
+        {!row.parentId && !row.isSplit ? (
+          <Button variant="ghost" size="sm" icon={Split} onPress={() => setSplitting(true)}>
+            {t('transactions.split')}
+          </Button>
+        ) : null}
+        {row.parentId ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={unsplit.isPending}
+            onPress={() => unsplit.mutate()}
+          >
+            {t('transactions.unsplit')}
+          </Button>
+        ) : null}
+        {row.transferPairId ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={unlink.isPending}
+            onPress={() => unlink.mutate()}
+          >
+            {t('transactions.unlinkTransfer')}
+          </Button>
+        ) : null}
+        {row.source !== 'PROVIDER' && !row.parentId ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={remove.isPending}
+            onPress={() => remove.mutate()}
+          >
+            {t('common.delete')}
+          </Button>
+        ) : null}
+      </Row>
+    </Sheet>
+  );
+}
+
+function SplitSheet({
+  row,
+  categoryOptions,
+  onClose,
+}: {
+  row: Transaction;
+  categoryOptions: SelectOption[];
+  onClose: () => void;
+}) {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const half = Math.trunc(row.amountCents / 2);
+  const [parts, setParts] = useState([
+    { amount: centsToInput(row.amountCents - half), categoryId: row.categoryId ?? '' },
+    { amount: centsToInput(half), categoryId: '' },
+  ]);
+  const cents = parts.map((part) => parseMoneyInput(part.amount));
+  const sum = cents.reduce<number>((total, value) => total + (value ?? 0), 0);
+  const remaining = row.amountCents - sum;
+  const split = useMutation({
+    mutationFn: () =>
+      apiClient.splitTransaction(row.id, {
+        parts: parts.map((part, index) => ({
+          amountCents: cents[index] ?? 0,
+          categoryId: part.categoryId || null,
+        })),
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.finance() });
+      onClose();
+    },
+  });
+  const update = (index: number, patch: Partial<(typeof parts)[number]>) =>
+    setParts((current) => current.map((part, i) => (i === index ? { ...part, ...patch } : part)));
+
+  return (
+    <Sheet open title={t('transactions.splitTitle')} onClose={onClose}>
+      <Row justify="space-between" gap={space[3]}>
+        <Text color="inkMuted" style={{ flexShrink: 1 }}>
+          {t('transactions.splitBody')}
+        </Text>
+        <Amount cents={row.amountCents} signed />
+      </Row>
+      {parts.map((part, index) => (
+        // Parts have no identity of their own and are only ever appended.
+        <Col key={index} gap={space[2]}>
+          <TextField
+            label={t('transactions.fields.amount')}
+            value={part.amount}
+            onChangeText={(amount) => update(index, { amount })}
+          />
+          <SelectField
+            label={t('transactions.fields.category')}
+            value={part.categoryId}
+            options={[{ value: '', label: t('transactions.uncategorized') }, ...categoryOptions]}
+            onChange={(categoryId) => update(index, { categoryId })}
+          />
+        </Col>
+      ))}
+      <Button
+        variant="ghost"
+        size="sm"
+        icon={Plus}
+        onPress={() => setParts((current) => [...current, { amount: '0,00', categoryId: '' }])}
+      >
+        {t('transactions.addPart')}
+      </Button>
+      <Row justify="space-between">
+        <Text color={remaining === 0 ? 'inkMuted' : 'warning'}>{t('transactions.remaining')}</Text>
+        <Amount cents={remaining} />
+      </Row>
+      {split.isError ? <Notice tone="danger">{errorMessage(t, split.error)}</Notice> : null}
+      <Button
+        loading={split.isPending}
+        disabled={remaining !== 0 || cents.some((value) => value === null)}
+        onPress={() => split.mutate()}
+      >
+        {t('transactions.splitSubmit')}
+      </Button>
+    </Sheet>
+  );
+}
+
+function NewTransactionSheet({ accounts, onClose }: { accounts: Account[]; onClose: () => void }) {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const [accountId, setAccountId] = useState('');
+  const [date, setDate] = useState(() => dateToInput(new Date().toISOString().slice(0, 10)));
+  const [description, setDescription] = useState('');
+  const [amount, setAmount] = useState('');
+  const [direction, setDirection] = useState<'out' | 'in'>('out');
+  const cents = parseMoneyInput(amount);
+  const isoDate = parseDateInput(date);
+  const create = useMutation({
+    mutationFn: () =>
+      apiClient.createTransaction({
+        accountId: accountId || (accounts[0]?.id ?? ''),
+        date: isoDate ?? '',
+        description,
+        amountCents: direction === 'out' ? -Math.abs(cents ?? 0) : Math.abs(cents ?? 0),
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.finance() });
+      onClose();
+    },
+  });
+
+  return (
+    <Sheet open title={t('transactions.addTitle')} onClose={onClose}>
+      {accounts.length === 0 ? (
+        <Notice tone="warning">{t('transactions.needsManualAccount')}</Notice>
+      ) : (
+        <>
+          <SelectField
+            label={t('transactions.fields.account')}
+            value={accountId || (accounts[0]?.id ?? '')}
+            options={accounts.map((account) => ({ value: account.id, label: account.name }))}
+            onChange={setAccountId}
+          />
+          <TextField
+            label={t('transactions.fields.date')}
+            keyboardType="number-pad"
+            value={date}
+            onChangeText={(value) => setDate(maskDateInput(value))}
+            error={date.length === 10 && !isoDate ? t('errors:validation.INVALID') : undefined}
+          />
+          <TextField
+            label={t('transactions.fields.description')}
+            value={description}
+            onChangeText={setDescription}
+          />
+          <SelectField
+            label={t('transactions.filters.direction')}
+            value={direction}
+            options={[
+              { value: 'out', label: t('transactions.filters.out') },
+              { value: 'in', label: t('transactions.filters.in') },
+            ]}
+            onChange={(value) => setDirection(value as 'out' | 'in')}
+          />
+          <TextField
+            label={t('transactions.fields.amount')}
+            keyboardType="decimal-pad"
+            value={amount}
+            onChangeText={setAmount}
+            error={amount && cents === null ? t('errors:validation.INVALID') : undefined}
+          />
+          {create.isError ? <Notice tone="danger">{errorMessage(t, create.error)}</Notice> : null}
+          <Button
+            loading={create.isPending}
+            disabled={!cents || !description.trim() || !isoDate}
+            onPress={() => create.mutate()}
+          >
+            {t('transactions.addSubmit')}
+          </Button>
+        </>
+      )}
+    </Sheet>
+  );
+}

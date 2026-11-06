@@ -4,6 +4,7 @@ import {
   forgotPasswordRequestSchema,
   loginRequestSchema,
   type MeResponse,
+  pushDeviceRequestSchema,
   refreshRequestSchema,
   resetPasswordRequestSchema,
   type SessionInfo,
@@ -95,15 +96,17 @@ export class AuthController {
     }
   }
 
-  /** Works with an expired access token too: the refresh cookie identifies the session. */
+  /** Works with an expired access token too: the refresh token identifies the session. */
   @Public()
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   async logout(
+    @Body(new ZodValidationPipe(refreshRequestSchema.optional()))
+    body: z.infer<typeof refreshRequestSchema> | undefined,
     @Req() request: ApiRequest,
     @Res({ passthrough: true }) response: CookieResponse,
   ): Promise<void> {
-    const refresh = readCookie(request.headers.cookie, REFRESH_COOKIE);
+    const refresh = body?.refreshToken ?? readCookie(request.headers.cookie, REFRESH_COOKIE);
     const sessionId = request.auth?.sessionId ?? (refresh ? this.auth.sessionIdOf(refresh) : null);
     if (sessionId) await this.auth.logout(sessionId);
     this.cookies.clear(response);
@@ -122,6 +125,26 @@ export class AuthController {
     body: z.infer<typeof updatePreferencesRequestSchema>,
   ): Promise<MeResponse> {
     return this.auth.updatePreferences(auth, body);
+  }
+
+  @Post('push-devices')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  registerPushDevice(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(pushDeviceRequestSchema))
+    body: z.infer<typeof pushDeviceRequestSchema>,
+  ): Promise<void> {
+    return this.auth.registerPushDevice(auth, body);
+  }
+
+  @Delete('push-devices')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  removePushDevice(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(pushDeviceRequestSchema.pick({ token: true })))
+    body: { token: string },
+  ): Promise<void> {
+    return this.auth.removePushDevice(auth, body.token);
   }
 
   @Post('workspace')

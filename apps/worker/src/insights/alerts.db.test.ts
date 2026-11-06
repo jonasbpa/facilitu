@@ -7,6 +7,7 @@ import { parseEnv } from '../config/env.js';
 import type { RealtimePublisher } from '../realtime/realtime.publisher.js';
 import { AlertsService } from './alerts.service.js';
 import { MonthlyReportService } from './monthly-report.service.js';
+import type { PushMessage } from './push.js';
 
 const base = process.env.TEST_DATABASE_URL;
 const url = base ? testDatabaseUrl(base, 'worker') : undefined;
@@ -18,6 +19,7 @@ describe.skipIf(!url)('alerts and monthly reports (PostgreSQL)', () => {
   let reports: MonthlyReportService;
   const mails: RenderedMail[] = [];
   const events: { event: string; payload: unknown }[] = [];
+  const pushes: PushMessage[] = [];
   let workspaceId: string;
   let ana: string;
   let bia: string;
@@ -34,6 +36,7 @@ describe.skipIf(!url)('alerts and monthly reports (PostgreSQL)', () => {
     await truncateAll(db);
     mails.length = 0;
     events.length = 0;
+    pushes.length = 0;
     const mailer: Mailer = {
       send: (mail) => {
         mails.push(mail);
@@ -51,7 +54,12 @@ describe.skipIf(!url)('alerts and monthly reports (PostgreSQL)', () => {
       DATABASE_URL: url,
       APP_ORIGIN: 'https://facilitu.jonasbpa.dev',
     });
-    alerts = new AlertsService(db, mailer, env, realtime);
+    alerts = new AlertsService(db, mailer, env, realtime, {
+      send: (messages) => {
+        pushes.push(...messages);
+        return Promise.resolve({ invalidTokens: [] });
+      },
+    });
     reports = new MonthlyReportService(db, mailer, env);
 
     const user = (email: string, name: string) =>
@@ -137,6 +145,73 @@ describe.skipIf(!url)('alerts and monthly reports (PostgreSQL)', () => {
     await setup();
     await alerts.evaluate(workspaceId, now);
     expect(mails.map((mail) => mail.to)).toEqual(['ana@example.com']);
+  });
+
+  describe('push', () => {
+    async function device(userId: string, token: string, revokedAt: Date | null = null) {
+      const session = await db.session.create({
+        data: {
+          userId,
+          refreshTokenHash: token,
+          expiresAt: new Date('2027-01-01T00:00:00Z'),
+          revokedAt,
+        },
+      });
+      await db.pushDevice.create({
+        data: { userId, sessionId: session.id, token, platform: 'android' },
+      });
+    }
+
+    it('sends one message per evaluation, with no amounts or names in it', async () => {
+      await device(ana, 'ExponentPushToken[ana]');
+      await setup();
+      await alerts.evaluate(workspaceId, now);
+      expect(pushes).toEqual([
+        {
+          to: 'ExponentPushToken[ana]',
+          title: 'Facilitu',
+          body: 'Você tem 3 novos alertas.',
+          url: '/notifications',
+        },
+      ]);
+
+      pushes.length = 0;
+      await alerts.evaluate(workspaceId, now);
+      expect(pushes).toHaveLength(0);
+    });
+
+    it('skips members who turned push off and phones that signed out', async () => {
+      await device(ana, 'ExponentPushToken[signed-out]', now);
+      await device(bia, 'ExponentPushToken[bia]');
+      await db.user.update({ where: { id: bia }, data: { notifyByPush: false } });
+      await setup();
+      await alerts.evaluate(workspaceId, now);
+      expect(pushes).toHaveLength(0);
+    });
+
+    it('forgets tokens that no longer reach a device, and survives a failed send', async () => {
+      await device(ana, 'ExponentPushToken[dead]');
+      await setup();
+      const env = parseEnv({
+        REDIS_URL: 'redis://x:1',
+        DATABASE_URL: url,
+        APP_ORIGIN: 'https://facilitu.jonasbpa.dev',
+      });
+      const mailer: Mailer = { send: () => Promise.resolve(true) };
+      const realtime = { publish: () => Promise.resolve() } as unknown as RealtimePublisher;
+      const dead = new AlertsService(db, mailer, env, realtime, {
+        send: (messages) => Promise.resolve({ invalidTokens: messages.map((m) => m.to) }),
+      });
+      await dead.evaluate(workspaceId, now);
+      expect(await db.pushDevice.count()).toBe(0);
+
+      await db.notification.deleteMany();
+      await device(ana, 'ExponentPushToken[flaky]');
+      const failing = new AlertsService(db, mailer, env, realtime, {
+        send: () => Promise.reject(new Error('Expo answered 500')),
+      });
+      expect(await failing.evaluate(workspaceId, now)).toBeGreaterThan(0);
+    });
   });
 
   it('emails last month’s summary once per member who wants it', async () => {

@@ -27,7 +27,7 @@ import { buttonClass } from '../../lib/controls';
 import { cx } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
 import { useHideValues } from '../../lib/hide-values-context';
-import { maskMoneyInText } from '../../lib/mask-money';
+import { maskMoneyInText } from '@facilitu/domain';
 
 export const Route = createFileRoute('/_app/assistant')({
   component: AssistantPage,

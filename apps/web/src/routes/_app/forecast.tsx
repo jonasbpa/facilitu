@@ -32,7 +32,7 @@ import {
   TextField,
 } from '../../components/ui';
 import { errorMessage, fieldErrors } from '../../lib/errors';
-import { centsToInput, parseMoneyInput } from '../../lib/money-input';
+import { centsToInput, parseMoneyInput } from '@facilitu/domain';
 
 const horizons = [30, 60, 90, 180] as const;
 

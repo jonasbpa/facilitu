@@ -4,7 +4,7 @@ import {
   connectionsQueryOptions,
   transactionsInfiniteOptions,
 } from '@facilitu/api-client';
-import { sumCents } from '@facilitu/domain';
+import { connectionAttention, monthRange, sumCents, thisMonth } from '@facilitu/domain';
 import { formatDate } from '@facilitu/i18n';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -18,8 +18,6 @@ import { Amount, CategoryChip } from '../../components/money';
 import { Card, EmptyState, Loading, MonthPicker, Notice, PageHeader } from '../../components/ui';
 import { buttonClass } from '../../lib/controls';
 import { cx, focusRing } from '../../lib/cx';
-import { connectionAttention } from '../../lib/connections';
-import { monthRange, thisMonth } from '../../lib/months';
 
 export const Route = createFileRoute('/_app/')({
   validateSearch: z.object({

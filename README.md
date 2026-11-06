@@ -6,7 +6,7 @@ It starts as a personal tool for one household and is built as a multi-tenant Sa
 
 ## Status
 
-Phases 1 to 7 are done: foundation, accounts and households with row-level security, the Pluggy (MeuPluggy) sync, transactions with categorization, transfer matching and OFX/CSV imports, credit cards (bills, installments, commitments), planning (budgets, goals, cash flow forecast, net worth) and insights (dashboard, monthly report, alerts, IRPF helper). The AI assistant from Phase 7 waits for an LLM provider decision. Phase 8 (mobile) is next. See the [plan](docs/PLAN.md).
+Phases 1 to 7 are done and Phase 8 (mobile) is built, waiting for its first device build: foundation, accounts and households with row-level security, the Pluggy (MeuPluggy) sync, transactions with categorization, transfer matching and OFX/CSV imports, credit cards (bills, installments, commitments), planning (budgets, goals, cash flow forecast, net worth) and insights (dashboard, monthly report, alerts, IRPF helper). See the [plan](docs/PLAN.md).
 
 The project was called Facilitoo until November 2026.
 
@@ -26,7 +26,7 @@ The project was called Facilitoo until November 2026.
 | Background jobs | NestJS standalone worker + BullMQ (Redis) |
 | Database | PostgreSQL 18 + Prisma 7 (driver adapter `@prisma/adapter-pg`) |
 | Web | React 19 + Vite + TanStack Router/Query + Tailwind CSS v4 |
-| Mobile | Expo (React Native), Phase 8 |
+| Mobile | Expo SDK 58 (React Native) + Expo Router |
 | Localization | i18next, pt-BR catalogs in `packages/i18n` |
 | Tests | Vitest everywhere (SWC transform for NestJS) |
 | Hosting | Shared Oracle Cloud ARM VM (Vinhedo) behind Cloudflare and the host nginx; images built by GitHub Actions |
@@ -38,6 +38,7 @@ apps/
   api/          NestJS: REST, socket.io gateway
   worker/       NestJS standalone: BullMQ consumers
   web/          React web app
+  mobile/       Expo (React Native) app
 packages/
   db/           Prisma schema, migrations, tenant-scoped client (api and worker)
   contracts/    zod schemas: REST payloads, error codes, socket events

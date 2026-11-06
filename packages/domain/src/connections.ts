@@ -1,4 +1,12 @@
-import type { Connection } from '@facilitu/contracts';
+export type ConnectionStatus =
+  | 'UPDATED'
+  | 'UPDATING'
+  | 'PENDING'
+  | 'OUTDATED'
+  | 'WAITING_USER_INPUT'
+  | 'LOGIN_ERROR'
+  | 'ERROR'
+  | 'DELETED';
 
 /** MeuPluggy consent lasts one year; warn this many days before it ends (PLAN section 3). */
 export const CONSENT_WARNING_DAYS = 30;
@@ -8,7 +16,7 @@ export const CONSENT_WARNING_DAYS = 30;
  * `warning` when its consent ends soon, null when all is well.
  */
 export function connectionAttention(
-  connection: Connection,
+  connection: { status: ConnectionStatus; consentExpiresAt: string | null },
   now = Date.now(),
 ): 'danger' | 'warning' | null {
   if (connection.status === 'LOGIN_ERROR' || connection.status === 'ERROR') return 'danger';
@@ -21,7 +29,7 @@ export function connectionAttention(
 
 export type StatusTone = 'neutral' | 'positive' | 'warning' | 'danger' | 'brand';
 
-export function connectionTone(status: Connection['status']): StatusTone {
+export function connectionTone(status: ConnectionStatus): StatusTone {
   switch (status) {
     case 'UPDATED':
       return 'positive';
