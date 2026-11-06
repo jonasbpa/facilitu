@@ -11,4 +11,22 @@
   body {
     @apply bg-surface font-sans text-body text-ink antialiased;
   }
+
+  /* Tailwind v4 resets buttons to the default cursor; every clickable control shows the hand. */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  [role='option'],
+  [role='menuitem'],
+  [role='radio'],
+  [role='checkbox'],
+  label[for],
+  summary,
+  select {
+    cursor: pointer;
+  }
+
+  :disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
 }
