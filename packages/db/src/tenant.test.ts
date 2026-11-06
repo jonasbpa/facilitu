@@ -152,6 +152,21 @@ describe.skipIf(!url)('row-level security (ADR 0004)', () => {
     expect(await count(bia)).toBe(0);
   });
 
+  it('shows each member only their own notifications', async () => {
+    for (const userId of [ana, bia]) {
+      await db.notification.create({
+        data: { workspaceId: houseA, userId, kind: 'FEE_CHARGED', dedupeKey: 'fee:1' },
+      });
+    }
+    const mine = (userId: string) =>
+      withTenant(db, { workspaceId: houseA, userId }, (tx) => tx.notification.findMany());
+    expect((await mine(ana)).map((row) => row.userId)).toEqual([ana]);
+    const system = await withTenant(db, { workspaceId: houseA, userId: null }, (tx) =>
+      tx.notification.count(),
+    );
+    expect(system).toBe(2);
+  });
+
   it('hides the bills of a private card from other members', async () => {
     await db.creditCardBill.create({
       data: {
