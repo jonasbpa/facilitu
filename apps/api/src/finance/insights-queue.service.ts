@@ -1,5 +1,7 @@
 import {
   alertsJobId,
+  categorizeJobId,
+  type CategorizeWithLlmJob,
   type EvaluateAlertsJob,
   INSIGHTS_QUEUE,
   insightsJobs,
@@ -55,6 +57,29 @@ export class InsightsQueue implements OnApplicationShutdown {
       })
       .catch((error: unknown) => {
         this.logger.warn(`Could not queue the alerts of a workspace: ${String(error)}`);
+      });
+  }
+
+  /**
+   * Debounced like the alerts. The worker checks whether the household opted in, so calling this
+   * costs nothing when it did not. Never throws; the next sync queues it again.
+   */
+  categorizeWithLlm(workspaceId: string): void {
+    const data: CategorizeWithLlmJob = { workspaceId };
+    this.queue
+      .add(insightsJobs.categorizeWithLlm, data, {
+        delay: DEBOUNCE_MS,
+        deduplication: {
+          id: categorizeJobId(workspaceId),
+          ttl: DEBOUNCE_MS,
+          extend: true,
+          replace: true,
+        },
+        removeOnComplete: 100,
+        removeOnFail: 100,
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(`Could not queue the categorization of a workspace: ${String(error)}`);
       });
   }
 

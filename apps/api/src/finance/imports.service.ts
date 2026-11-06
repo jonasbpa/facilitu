@@ -129,6 +129,7 @@ export class ImportsService {
     if (result.batch.importedRows > 0) {
       this.realtime.emit(scope.workspaceId, 'transactions:changed', { reason: 'import' });
       this.insights.evaluateAlerts(scope.workspaceId);
+      this.insights.categorizeWithLlm(scope.workspaceId);
     }
     return { batch: toImportBatch(result.batch), problems: result.problems };
   }

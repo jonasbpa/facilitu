@@ -7,5 +7,6 @@ import { InsightsService } from './insights.service.js';
 @Module({
   controllers: [InsightsController, NotificationsController],
   providers: [InsightsService],
+  exports: [InsightsService],
 })
 export class InsightsModule {}

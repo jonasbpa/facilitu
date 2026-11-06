@@ -1,10 +1,12 @@
 import type { AddressInfo } from 'node:net';
 
 import { truncateAll } from '@facilitu/db/testing';
+import type { LlmChatRequest, LlmChatResult, LlmClient } from '@facilitu/llm';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 
 import { AppModule } from '../app.module.js';
+import { LLM_CLIENT_FACTORY } from '../assistant/assistant-settings.service.js';
 import { type Env, parseEnv } from '../config/env.js';
 import { configureApp } from '../configure-app.js';
 import { InsightsQueue } from '../finance/insights-queue.service.js';
@@ -20,6 +22,15 @@ export const hasServices = Boolean(TEST_DATABASE_URL && TEST_REDIS_URL);
 
 export const APP_ORIGIN = 'http://localhost:5173';
 
+/** Stands in for every LLM provider: no test ever calls one. */
+export interface FakeLlm {
+  /** Models any key can use; a key equal to `badKey` is refused. */
+  models: string[];
+  listModels: LlmClient['listModels'];
+  chat: (request: LlmChatRequest) => Promise<LlmChatResult>;
+  keysUsed: string[];
+}
+
 export interface TestApp {
   app: NestExpressApplication;
   baseUrl: string;
@@ -30,6 +41,7 @@ export interface TestApp {
   mails: MailMessage[];
   /** Jobs the API queued for the worker. */
   jobs: { name: string; data: unknown }[];
+  llm: FakeLlm;
   reset(): Promise<void>;
   close(): Promise<void>;
 }
@@ -42,6 +54,7 @@ export async function createTestApp(overrides: Record<string, string> = {}): Pro
     REDIS_URL: TEST_REDIS_URL,
     APP_ORIGIN,
     AUTH_SECRET: 'test-secret-'.padEnd(48, 'x'),
+    AI_KEY_SECRET: 'test-ai-secret-'.padEnd(48, 'x'),
     SIGNUP_MODE: 'open',
     PLUGGY_WEBHOOK_SECRET: 'webhook-secret',
     ...overrides,
@@ -54,6 +67,17 @@ export async function createTestApp(overrides: Record<string, string> = {}): Pro
       jobs.push({ name, data: args });
       return Promise.resolve();
     };
+  const llm: FakeLlm = {
+    models: ['model-a', 'model-b'],
+    listModels: () => Promise.resolve(llm.models),
+    chat: () =>
+      Promise.resolve({
+        text: 'ok',
+        stop: 'end',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      }),
+    keysUsed: [],
+  };
   const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(env)] })
     .overrideProvider(MailService)
     .useValue({
@@ -71,7 +95,18 @@ export async function createTestApp(overrides: Record<string, string> = {}): Pro
     .overrideProvider(InsightsQueue)
     .useValue({
       evaluateAlerts: (...args: unknown[]) => jobs.push({ name: 'evaluateAlerts', data: args }),
+      categorizeWithLlm: (...args: unknown[]) =>
+        jobs.push({ name: 'categorizeWithLlm', data: args }),
       onApplicationShutdown: () => Promise.resolve(),
+    })
+    .overrideProvider(LLM_CLIENT_FACTORY)
+    .useValue((_provider: string, apiKey: string): LlmClient => {
+      llm.keysUsed.push(apiKey);
+      return {
+        listModels: (signal) => llm.listModels(signal),
+        chat: (request) => llm.chat(request),
+        completeJson: () => Promise.reject(new Error('Not used by the api')),
+      };
     })
     .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false });
@@ -89,9 +124,11 @@ export async function createTestApp(overrides: Record<string, string> = {}): Pro
     redis,
     mails,
     jobs,
+    llm,
     async reset() {
       mails.length = 0;
       jobs.length = 0;
+      llm.keysUsed.length = 0;
       await truncateAll(prisma);
       await redis.client.flushdb();
     },

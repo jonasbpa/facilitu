@@ -35,6 +35,6 @@ import { WebhooksController } from './webhooks.controller.js';
     SyncQueue,
     InsightsQueue,
   ],
-  exports: [SyncQueue, InsightsQueue],
+  exports: [AccountsService, CardsService, CategoriesService, SyncQueue, InsightsQueue],
 })
 export class FinanceModule {}

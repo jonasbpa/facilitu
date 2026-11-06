@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 
+import { AssistantModule } from './assistant/assistant.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { AppConfigModule } from './config/config.module.js';
 import type { Env } from './config/env.js';
@@ -25,6 +26,7 @@ export class AppModule {
         FinanceModule,
         PlanningModule,
         InsightsModule,
+        AssistantModule,
         HealthModule,
         RealtimeModule,
         WorkspaceModule,

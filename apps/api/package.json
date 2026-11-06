@@ -20,6 +20,7 @@
     "@facilitu/db": "workspace:*",
     "@facilitu/domain": "workspace:*",
     "@facilitu/i18n": "workspace:*",
+    "@facilitu/llm": "workspace:*",
     "@facilitu/mail": "workspace:*",
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",

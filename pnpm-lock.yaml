@@ -265,6 +265,9 @@ importers:
       '@facilitu/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@facilitu/llm':
+        specifier: workspace:*
+        version: link:../../packages/llm
       '@facilitu/mail':
         specifier: workspace:*
         version: link:../../packages/mail
@@ -447,6 +450,9 @@ importers:
       '@facilitu/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@facilitu/llm':
+        specifier: workspace:*
+        version: link:../../packages/llm
       '@facilitu/mail':
         specifier: workspace:*
         version: link:../../packages/mail

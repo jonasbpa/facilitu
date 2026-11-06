@@ -82,6 +82,15 @@ export const envSchema = z
     PLUGGY_WEBHOOK_SECRET: optionalSecret,
     /** Pluggy application id; webhooks for another clientId are refused. */
     PLUGGY_CLIENT_ID: optionalSecret,
+    /**
+     * Seals the households' LLM API keys in the database: openssl rand -hex 32. Without it the
+     * assistant is unavailable. Changing it makes every saved key unreadable, so they are entered
+     * again. The worker needs the same value.
+     */
+    AI_KEY_SECRET: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.string().min(32).optional(),
+    ),
   })
   .superRefine(requireResendKey);
 
