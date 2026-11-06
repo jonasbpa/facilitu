@@ -1,12 +1,13 @@
 import {
   accountsQueryOptions,
   categoriesQueryOptions,
+  meQueryOptions,
   queryKeys,
   transactionsInfiniteOptions,
   workspaceQueryOptions,
 } from '@facilitu/api-client';
 import type { Account, Category, Member, Transaction, TransactionQuery } from '@facilitu/contracts';
-import { centsToInput, monthRange, parseMoneyInput, thisMonth } from '@facilitu/domain';
+import { monthRange, thisMonth } from '@facilitu/domain';
 import { formatDate } from '@facilitu/i18n';
 import { radius, space } from '@facilitu/tokens';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -39,6 +40,7 @@ import {
   ErrorNotice,
   IconButton,
   Loading,
+  MoneyField,
   Notice,
   Row,
   SegmentedControl,
@@ -415,21 +417,17 @@ export default function TransactionsPage() {
           <Notice tone="danger">{errorMessage(t, exportFile.error)}</Notice>
         ) : null}
       </Sheet>
-      {editing ? (
-        <EditTransactionSheet
-          row={editing}
-          account={accountById.get(editing.accountId)}
+      {editing || creating ? (
+        <TransactionSheet
+          key={editing?.id ?? 'new'}
+          row={editing ?? undefined}
+          accounts={accounts}
           categoryOptions={categoryOptions}
           members={members}
-          onClose={() => setEditing(null)}
-        />
-      ) : null}
-      {creating ? (
-        <NewTransactionSheet
-          accounts={accounts.filter(
-            (account) => account.source !== 'PROVIDER' && !account.archived,
-          )}
-          onClose={() => setCreating(false)}
+          onClose={() => {
+            setEditing(null);
+            setCreating(false);
+          }}
         />
       ) : null}
     </View>
@@ -589,84 +587,174 @@ function TransactionRow({
   );
 }
 
-function EditTransactionSheet({
+/**
+ * One sheet for adding and editing a transaction, so both show the same fields. Account, date
+ * and amount are locked on bank rows (the sync owns them) and on split rows (the parts must
+ * keep adding up).
+ */
+function TransactionSheet({
   row,
-  account,
+  accounts,
   categoryOptions,
   members,
   onClose,
 }: {
-  row: Transaction;
-  account: Account | undefined;
+  /** Absent when adding. */
+  row?: Transaction | undefined;
+  accounts: Account[];
   categoryOptions: SelectOption[];
   members: Member[];
   onClose: () => void;
 }) {
   const t = useT();
   const queryClient = useQueryClient();
-  const [description, setDescription] = useState(row.description);
-  const [categoryId, setCategoryId] = useState(row.categoryId ?? '');
-  const [notes, setNotes] = useState(row.notes ?? '');
-  const [tags, setTags] = useState(row.tags.join(', '));
-  const [ignored, setIgnored] = useState(row.ignored);
-  const [taxDeductible, setTaxDeductible] = useState(row.taxDeductible);
-  const [spentById, setSpentById] = useState(row.spentById ?? '');
+  const me = useQuery(meQueryOptions(apiClient));
+  const lockedReason = !row
+    ? null
+    : row.source === 'PROVIDER'
+      ? t('transactions.lockedFromBank')
+      : row.parentId || row.isSplit
+        ? t('transactions.lockedSplit')
+        : null;
+  const locked = lockedReason !== null;
+  const manualAccounts = accounts.filter(
+    (account) => account.source !== 'PROVIDER' && !account.archived,
+  );
+  const current = row ? accounts.find((account) => account.id === row.accountId) : undefined;
+  const accountOptions =
+    current && !manualAccounts.includes(current) ? [current, ...manualAccounts] : manualAccounts;
+
+  const [accountId, setAccountId] = useState(row?.accountId ?? manualAccounts[0]?.id ?? '');
+  const [date, setDate] = useState(() =>
+    dateToInput(row?.date ?? new Date().toISOString().slice(0, 10)),
+  );
+  const [description, setDescription] = useState(row?.description ?? '');
+  const [direction, setDirection] = useState<'out' | 'in'>(
+    row && row.amountCents > 0 ? 'in' : 'out',
+  );
+  const [magnitude, setMagnitude] = useState(row ? Math.abs(row.amountCents) : 0);
+  const [categoryId, setCategoryId] = useState(row?.categoryId ?? '');
+  const [spentById, setSpentById] = useState<string | undefined>(
+    row ? (row.spentById ?? '') : undefined,
+  );
+  const [tags, setTags] = useState(row?.tags.join(', ') ?? '');
+  const [notes, setNotes] = useState(row?.notes ?? '');
+  const [ignored, setIgnored] = useState(row?.ignored ?? false);
+  const [taxDeductible, setTaxDeductible] = useState(row?.taxDeductible ?? false);
   const [splitting, setSplitting] = useState(false);
+  /** A new row is spent by its author until someone else is picked. */
+  const spentByValue = spentById ?? me.data?.user.id ?? '';
+  const isoDate = parseDateInput(date);
+  const amountCents = direction === 'out' ? -magnitude : magnitude;
+
   const done = async () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.finance() });
     onClose();
   };
+  const fields = () => ({
+    description,
+    categoryId: categoryId || null,
+    notes: notes || null,
+    tags: tags
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean),
+    ignored,
+    taxDeductible,
+    spentById: spentByValue || null,
+  });
   const save = useMutation({
     mutationFn: () =>
-      apiClient.updateTransaction(row.id, {
-        description,
-        categoryId: categoryId || null,
-        notes: notes || null,
-        tags: tags
-          .split(',')
-          .map((tag) => tag.trim())
-          .filter(Boolean),
-        ignored,
-        taxDeductible,
-        spentById: spentById || null,
-      }),
+      row
+        ? apiClient.updateTransaction(row.id, {
+            ...fields(),
+            ...(locked ? {} : { accountId, date: isoDate ?? row.date, amountCents }),
+          })
+        : apiClient.createTransaction({
+            ...fields(),
+            accountId,
+            date: isoDate ?? '',
+            amountCents,
+            categoryId: categoryId || undefined,
+            notes: notes || undefined,
+          }),
     onSuccess: done,
   });
   const unlink = useMutation({
-    mutationFn: () => apiClient.unlinkTransfer(row.id),
+    mutationFn: () => apiClient.unlinkTransfer(row?.id ?? ''),
     onSuccess: done,
   });
   const remove = useMutation({
-    mutationFn: () => apiClient.deleteTransaction(row.id),
+    mutationFn: () => apiClient.deleteTransaction(row?.id ?? ''),
     onSuccess: done,
   });
   const unsplit = useMutation({
-    mutationFn: () => apiClient.unsplitTransaction(row.parentId ?? row.id),
+    mutationFn: () => apiClient.unsplitTransaction(row?.parentId ?? row?.id ?? ''),
     onSuccess: done,
   });
   const error = save.error ?? unlink.error ?? remove.error ?? unsplit.error;
 
-  if (splitting) {
+  if (row && splitting) {
     return <SplitSheet row={row} categoryOptions={categoryOptions} onClose={onClose} />;
   }
 
+  const title = row ? t('transactions.editTitle') : t('transactions.addTitle');
+  if (!row && manualAccounts.length === 0) {
+    return (
+      <Sheet open title={title} onClose={onClose}>
+        <Notice tone="warning">{t('transactions.needsManualAccount')}</Notice>
+      </Sheet>
+    );
+  }
+
   return (
-    <Sheet open title={t('transactions.editTitle')} onClose={onClose}>
-      <Row justify="space-between" gap={space[3]}>
-        <Text color="inkMuted" style={{ flexShrink: 1 }}>
-          {formatDate(row.date, 'sentence')} · {account?.name}
-        </Text>
-        <Amount cents={row.amountCents} signed />
-      </Row>
-      {row.descriptionRaw !== row.description ? (
+    <Sheet open title={title} onClose={onClose}>
+      {row && row.descriptionRaw !== row.description ? (
         <Text variant="caption" color="inkMuted">
           {row.descriptionRaw}
         </Text>
       ) : null}
+      {lockedReason ? (
+        <Text variant="caption" color="inkMuted">
+          {lockedReason}
+        </Text>
+      ) : null}
+      <SelectField
+        label={t('transactions.fields.account')}
+        value={accountId}
+        disabled={locked}
+        options={accountOptions.map((account) => ({ value: account.id, label: account.name }))}
+        onChange={setAccountId}
+      />
+      <TextField
+        label={t('transactions.fields.date')}
+        keyboardType="number-pad"
+        value={date}
+        editable={!locked}
+        style={locked ? { opacity: 0.6 } : undefined}
+        onChangeText={(value) => setDate(maskDateInput(value))}
+        error={date.length === 10 && !isoDate ? t('errors:validation.INVALID') : undefined}
+      />
       <TextField
         label={t('transactions.fields.description')}
         value={description}
         onChangeText={setDescription}
+      />
+      <SelectField
+        label={t('transactions.filters.direction')}
+        value={direction}
+        disabled={locked}
+        options={[
+          { value: 'out', label: t('transactions.filters.out') },
+          { value: 'in', label: t('transactions.filters.in') },
+        ]}
+        onChange={(value) => setDirection(value as 'out' | 'in')}
+      />
+      <MoneyField
+        label={t('transactions.fields.amount')}
+        value={magnitude}
+        editable={!locked}
+        onValueChange={setMagnitude}
       />
       <Col gap={space[1]}>
         <SelectField
@@ -682,7 +770,7 @@ function EditTransactionSheet({
       {members.length > 1 ? (
         <SelectField
           label={t('transactions.fields.spentBy')}
-          value={spentById}
+          value={spentByValue}
           options={[
             { value: '', label: t('transactions.accountOwner') },
             ...members.map((member) => ({ value: member.userId, label: member.name })),
@@ -704,46 +792,52 @@ function EditTransactionSheet({
         onChange={setTaxDeductible}
       />
       {error ? <Notice tone="danger">{errorMessage(t, error)}</Notice> : null}
-      <Button loading={save.isPending} onPress={() => save.mutate()}>
-        {t('common.save')}
+      <Button
+        loading={save.isPending}
+        disabled={!description.trim() || (!locked && (!accountId || magnitude === 0 || !isoDate))}
+        onPress={() => save.mutate()}
+      >
+        {row ? t('common.save') : t('transactions.addSubmit')}
       </Button>
-      <Row gap={space[2]} wrap>
-        {!row.parentId && !row.isSplit ? (
-          <Button variant="ghost" size="sm" icon={Split} onPress={() => setSplitting(true)}>
-            {t('transactions.split')}
-          </Button>
-        ) : null}
-        {row.parentId ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            loading={unsplit.isPending}
-            onPress={() => unsplit.mutate()}
-          >
-            {t('transactions.unsplit')}
-          </Button>
-        ) : null}
-        {row.transferPairId ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            loading={unlink.isPending}
-            onPress={() => unlink.mutate()}
-          >
-            {t('transactions.unlinkTransfer')}
-          </Button>
-        ) : null}
-        {row.source !== 'PROVIDER' && !row.parentId ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            loading={remove.isPending}
-            onPress={() => remove.mutate()}
-          >
-            {t('common.delete')}
-          </Button>
-        ) : null}
-      </Row>
+      {row ? (
+        <Row gap={space[2]} wrap>
+          {!row.parentId && !row.isSplit ? (
+            <Button variant="ghost" size="sm" icon={Split} onPress={() => setSplitting(true)}>
+              {t('transactions.split')}
+            </Button>
+          ) : null}
+          {row.parentId ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={unsplit.isPending}
+              onPress={() => unsplit.mutate()}
+            >
+              {t('transactions.unsplit')}
+            </Button>
+          ) : null}
+          {row.transferPairId ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={unlink.isPending}
+              onPress={() => unlink.mutate()}
+            >
+              {t('transactions.unlinkTransfer')}
+            </Button>
+          ) : null}
+          {row.source !== 'PROVIDER' && !row.parentId ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={remove.isPending}
+              onPress={() => remove.mutate()}
+            >
+              {t('common.delete')}
+            </Button>
+          ) : null}
+        </Row>
+      ) : null}
     </Sheet>
   );
 }
@@ -759,19 +853,20 @@ function SplitSheet({
 }) {
   const t = useT();
   const queryClient = useQueryClient();
-  const half = Math.trunc(row.amountCents / 2);
+  const sign = row.amountCents < 0 ? -1 : 1;
+  const total = Math.abs(row.amountCents);
+  const half = Math.trunc(total / 2);
   const [parts, setParts] = useState([
-    { amount: centsToInput(row.amountCents - half), categoryId: row.categoryId ?? '' },
-    { amount: centsToInput(half), categoryId: '' },
+    { magnitude: total - half, categoryId: row.categoryId ?? '' },
+    { magnitude: half, categoryId: '' },
   ]);
-  const cents = parts.map((part) => parseMoneyInput(part.amount));
-  const sum = cents.reduce<number>((total, value) => total + (value ?? 0), 0);
-  const remaining = row.amountCents - sum;
+  const sum = parts.reduce((acc, part) => acc + part.magnitude, 0);
+  const remaining = sign * (total - sum);
   const split = useMutation({
     mutationFn: () =>
       apiClient.splitTransaction(row.id, {
-        parts: parts.map((part, index) => ({
-          amountCents: cents[index] ?? 0,
+        parts: parts.map((part) => ({
+          amountCents: sign * part.magnitude,
           categoryId: part.categoryId || null,
         })),
       }),
@@ -794,10 +889,10 @@ function SplitSheet({
       {parts.map((part, index) => (
         // Parts have no identity of their own and are only ever appended.
         <Col key={index} gap={space[2]}>
-          <TextField
+          <MoneyField
             label={t('transactions.fields.amount')}
-            value={part.amount}
-            onChangeText={(amount) => update(index, { amount })}
+            value={part.magnitude}
+            onValueChange={(magnitude) => update(index, { magnitude })}
           />
           <SelectField
             label={t('transactions.fields.category')}
@@ -811,7 +906,7 @@ function SplitSheet({
         variant="ghost"
         size="sm"
         icon={Plus}
-        onPress={() => setParts((current) => [...current, { amount: '0,00', categoryId: '' }])}
+        onPress={() => setParts((current) => [...current, { magnitude: 0, categoryId: '' }])}
       >
         {t('transactions.addPart')}
       </Button>
@@ -822,89 +917,11 @@ function SplitSheet({
       {split.isError ? <Notice tone="danger">{errorMessage(t, split.error)}</Notice> : null}
       <Button
         loading={split.isPending}
-        disabled={remaining !== 0 || cents.some((value) => value === null)}
+        disabled={remaining !== 0 || parts.some((part) => part.magnitude === 0)}
         onPress={() => split.mutate()}
       >
         {t('transactions.splitSubmit')}
       </Button>
-    </Sheet>
-  );
-}
-
-function NewTransactionSheet({ accounts, onClose }: { accounts: Account[]; onClose: () => void }) {
-  const t = useT();
-  const queryClient = useQueryClient();
-  const [accountId, setAccountId] = useState('');
-  const [date, setDate] = useState(() => dateToInput(new Date().toISOString().slice(0, 10)));
-  const [description, setDescription] = useState('');
-  const [amount, setAmount] = useState('');
-  const [direction, setDirection] = useState<'out' | 'in'>('out');
-  const cents = parseMoneyInput(amount);
-  const isoDate = parseDateInput(date);
-  const create = useMutation({
-    mutationFn: () =>
-      apiClient.createTransaction({
-        accountId: accountId || (accounts[0]?.id ?? ''),
-        date: isoDate ?? '',
-        description,
-        amountCents: direction === 'out' ? -Math.abs(cents ?? 0) : Math.abs(cents ?? 0),
-      }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.finance() });
-      onClose();
-    },
-  });
-
-  return (
-    <Sheet open title={t('transactions.addTitle')} onClose={onClose}>
-      {accounts.length === 0 ? (
-        <Notice tone="warning">{t('transactions.needsManualAccount')}</Notice>
-      ) : (
-        <>
-          <SelectField
-            label={t('transactions.fields.account')}
-            value={accountId || (accounts[0]?.id ?? '')}
-            options={accounts.map((account) => ({ value: account.id, label: account.name }))}
-            onChange={setAccountId}
-          />
-          <TextField
-            label={t('transactions.fields.date')}
-            keyboardType="number-pad"
-            value={date}
-            onChangeText={(value) => setDate(maskDateInput(value))}
-            error={date.length === 10 && !isoDate ? t('errors:validation.INVALID') : undefined}
-          />
-          <TextField
-            label={t('transactions.fields.description')}
-            value={description}
-            onChangeText={setDescription}
-          />
-          <SelectField
-            label={t('transactions.filters.direction')}
-            value={direction}
-            options={[
-              { value: 'out', label: t('transactions.filters.out') },
-              { value: 'in', label: t('transactions.filters.in') },
-            ]}
-            onChange={(value) => setDirection(value as 'out' | 'in')}
-          />
-          <TextField
-            label={t('transactions.fields.amount')}
-            keyboardType="decimal-pad"
-            value={amount}
-            onChangeText={setAmount}
-            error={amount && cents === null ? t('errors:validation.INVALID') : undefined}
-          />
-          {create.isError ? <Notice tone="danger">{errorMessage(t, create.error)}</Notice> : null}
-          <Button
-            loading={create.isPending}
-            disabled={!cents || !description.trim() || !isoDate}
-            onPress={() => create.mutate()}
-          >
-            {t('transactions.addSubmit')}
-          </Button>
-        </>
-      )}
     </Sheet>
   );
 }
