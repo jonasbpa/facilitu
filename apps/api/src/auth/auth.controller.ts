@@ -95,15 +95,17 @@ export class AuthController {
     }
   }
 
-  /** Works with an expired access token too: the refresh cookie identifies the session. */
+  /** Works with an expired access token too: the refresh token identifies the session. */
   @Public()
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   async logout(
+    @Body(new ZodValidationPipe(refreshRequestSchema.optional()))
+    body: z.infer<typeof refreshRequestSchema> | undefined,
     @Req() request: ApiRequest,
     @Res({ passthrough: true }) response: CookieResponse,
   ): Promise<void> {
-    const refresh = readCookie(request.headers.cookie, REFRESH_COOKIE);
+    const refresh = body?.refreshToken ?? readCookie(request.headers.cookie, REFRESH_COOKIE);
     const sessionId = request.auth?.sessionId ?? (refresh ? this.auth.sessionIdOf(refresh) : null);
     if (sessionId) await this.auth.logout(sessionId);
     this.cookies.clear(response);

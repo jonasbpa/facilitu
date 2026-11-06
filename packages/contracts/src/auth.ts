@@ -87,6 +87,7 @@ export const nativeTokensSchema = z.object({
   refreshToken: z.string(),
   accessTokenExpiresAt: z.iso.datetime(),
 });
+export type NativeTokens = z.infer<typeof nativeTokensSchema>;
 
 export const authResponseSchema = meResponseSchema.extend({
   tokens: nativeTokensSchema.optional(),

@@ -15,6 +15,8 @@ import {
   type Account,
   accountSchema,
   API_PREFIX,
+  NATIVE_CLIENT_HEADER,
+  type NativeTokens,
   apiErrorSchema,
   type AuthResponse,
   authResponseSchema,
@@ -129,10 +131,21 @@ export interface ApiClientOptions {
   baseUrl?: string;
   /** Defaults to the global `fetch`; inject one for tests or custom transports. */
   fetch?: typeof fetch;
-  /** Extra headers on every request (later: authorization on mobile). */
+  /** Extra headers on every request. */
   headers?: Record<string, string>;
+  /**
+   * Native apps keep the session here instead of in cookies: requests carry `Authorization: Bearer`
+   * and the `x-facilitu-client` header, and refresh sends the refresh token in the body.
+   */
+  tokens?: TokenStore;
   /** Called when a refresh fails: the session is over and the app should show the login. */
   onSessionExpired?: () => void;
+}
+
+/** Where a native app keeps its tokens. Synchronous: load them before the first request. */
+export interface TokenStore {
+  get(): NativeTokens | null;
+  set(tokens: NativeTokens | null): void;
 }
 
 export interface RequestOptions<Schema extends z.ZodType> {
@@ -178,29 +191,57 @@ export function createApiClient({
   fetch: fetchImpl = (...args) => globalThis.fetch(...args),
   headers = {},
   onSessionExpired,
+  tokens,
 }: ApiClientOptions = {}) {
   const root = baseUrl.replace(/\/+$/, '');
-  let refreshing: Promise<boolean> | null = null;
+  let refreshing: Promise<'ok' | 'rejected' | 'unavailable'> | null = null;
+
+  /** Read per attempt: a retry after a refresh must carry the new access token. */
+  function sessionHeaders(): Record<string, string> {
+    if (!tokens) return {};
+    const accessToken = tokens.get()?.accessToken;
+    return {
+      [NATIVE_CLIENT_HEADER]: 'native',
+      ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
+    };
+  }
 
   async function send(path: string, init: RequestInit): Promise<Response> {
+    const headers = { ...(init.headers as Record<string, string>), ...sessionHeaders() };
     try {
-      return await fetchImpl(`${root}${path.startsWith('/') ? path : `/${path}`}`, init);
+      return await fetchImpl(`${root}${path.startsWith('/') ? path : `/${path}`}`, {
+        ...init,
+        headers,
+      });
     } catch (cause) {
       if (init.signal?.aborted) throw cause;
       throw new ApiError('NETWORK_ERROR', 0, { cause });
     }
   }
 
-  /** One refresh at a time, shared by every request that hit a 401 meanwhile. */
-  function refreshSession(): Promise<boolean> {
+  /**
+   * One refresh at a time, shared by every request that hit a 401 meanwhile. Only an answer from
+   * the API ends a session: being offline or a failing server must not sign anybody out.
+   */
+  function refreshSession(): Promise<'ok' | 'rejected' | 'unavailable'> {
+    const refreshToken = tokens?.get()?.refreshToken;
     refreshing ??= send('/auth/refresh', {
       method: 'POST',
       headers: { accept: 'application/json', 'content-type': 'application/json', ...headers },
-      body: '{}',
+      body: JSON.stringify(refreshToken ? { refreshToken } : {}),
       credentials: 'same-origin',
     })
-      .then((response) => response.ok)
-      .catch(() => false)
+      .then(async (response) => {
+        if (response.status >= 500) return 'unavailable' as const;
+        if (!response.ok) return 'rejected' as const;
+        if (tokens) {
+          const parsed = authResponseSchema.safeParse(await readJson(response));
+          if (!parsed.success || !parsed.data.tokens) return 'rejected' as const;
+          tokens.set(parsed.data.tokens);
+        }
+        return 'ok' as const;
+      })
+      .catch(() => 'unavailable' as const)
       .finally(() => {
         refreshing = null;
       });
@@ -241,8 +282,13 @@ export function createApiClient({
   async function sendAuthenticated(path: string, init: RequestInit): Promise<Response> {
     let response = await send(path, init);
     if (response.status === 401 && !NO_REFRESH.test(path)) {
-      if (await refreshSession()) response = await send(path, init);
-      if (response.status === 401) onSessionExpired?.();
+      const refreshed = await refreshSession();
+      if (refreshed === 'unavailable') throw new ApiError('NETWORK_ERROR', 0);
+      if (refreshed === 'ok') response = await send(path, init);
+      if (response.status === 401) {
+        tokens?.set(null);
+        onSessionExpired?.();
+      }
     }
     return response;
   }
@@ -267,8 +313,21 @@ export function createApiClient({
     request(path, { method: 'PATCH', body, schema });
   const del = (path: string) => request(path, { method: 'DELETE', schema: empty });
 
+  function keepTokens(response: AuthResponse): AuthResponse {
+    if (response.tokens) tokens?.set(response.tokens);
+    return response;
+  }
+
+  /** The access token names the workspace: native sessions fetch a new one after changing it. */
+  async function renewAccess(me: MeResponse): Promise<MeResponse> {
+    if (tokens) await refreshSession();
+    return me;
+  }
+
   return {
     request,
+    /** Headers a native download or socket must add by hand to act as this session. */
+    sessionHeaders,
     getHealth(signal?: AbortSignal): Promise<HealthResponse> {
       return request('/health', { schema: healthResponseSchema, ...(signal ? { signal } : {}) });
     },
@@ -288,19 +347,28 @@ export function createApiClient({
       workspaceName?: string;
       inviteToken?: string;
     }): Promise<AuthResponse> {
-      return post('/auth/signup', body, authResponseSchema);
+      return post('/auth/signup', body, authResponseSchema).then(keepTokens);
     },
     login(body: { email: string; password: string }): Promise<AuthResponse> {
-      return post('/auth/login', body, authResponseSchema);
+      return post('/auth/login', body, authResponseSchema).then(keepTokens);
     },
-    logout(): Promise<void> {
-      return request('/auth/logout', { method: 'POST', body: {}, schema: empty });
+    async logout(): Promise<void> {
+      const refreshToken = tokens?.get()?.refreshToken;
+      try {
+        await request('/auth/logout', {
+          method: 'POST',
+          body: refreshToken ? { refreshToken } : {},
+          schema: empty,
+        });
+      } finally {
+        tokens?.set(null);
+      }
     },
     getMe(signal?: AbortSignal): Promise<MeResponse> {
       return get('/auth/me', meResponseSchema, signal);
     },
     switchWorkspace(workspaceId: string): Promise<MeResponse> {
-      return post('/auth/workspace', { workspaceId }, meResponseSchema);
+      return post('/auth/workspace', { workspaceId }, meResponseSchema).then(renewAccess);
     },
     listSessions(signal?: AbortSignal): Promise<SessionInfo[]> {
       return get('/auth/sessions', sessionListSchema, signal).then((body) => body.sessions);
@@ -350,7 +418,9 @@ export function createApiClient({
       return get(`/invites/${encodeURIComponent(token)}`, invitePreviewSchema, signal);
     },
     acceptInvite(token: string): Promise<MeResponse> {
-      return post(`/invites/${encodeURIComponent(token)}/accept`, {}, meResponseSchema);
+      return post(`/invites/${encodeURIComponent(token)}/accept`, {}, meResponseSchema).then(
+        renewAccess,
+      );
     },
 
     // --- Connections and accounts ------------------------------------------------------------
@@ -614,8 +684,9 @@ export function createApiClient({
     },
     importStatement(accountId: string, file: Blob, fileName: string): Promise<ImportResult> {
       const form = new FormData();
-      form.set('accountId', accountId);
-      form.set('file', file, fileName);
+      // append, not set: React Native's FormData has no set.
+      form.append('accountId', accountId);
+      form.append('file', file, fileName);
       return request('/imports', { method: 'POST', body: form, schema: importResultSchema });
     },
   };
