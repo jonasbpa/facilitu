@@ -107,6 +107,17 @@ export const markNotificationsReadRequestSchema = z.object({
 export const preferencesSchema = z.object({
   notifyByEmail: z.boolean(),
   monthlyReportEmail: z.boolean(),
+  notifyByPush: z.boolean(),
 });
 export type Preferences = z.infer<typeof preferencesSchema>;
 export const updatePreferencesRequestSchema = preferencesSchema.partial();
+
+/** A phone asking for push alerts, with the token Expo gave it. */
+export const pushDeviceRequestSchema = z.object({
+  token: z
+    .string()
+    .max(200)
+    .regex(/^Expo(nent)?PushToken\[[^\]]+\]$/),
+  platform: z.enum(['android', 'ios']),
+});
+export type PushDeviceRequest = z.infer<typeof pushDeviceRequestSchema>;

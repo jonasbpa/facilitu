@@ -29,6 +29,7 @@ import {
   type NotificationsResponse,
   notificationsResponseSchema,
   type Preferences,
+  type PushDeviceRequest,
   type BudgetOverview,
   budgetOverviewSchema,
   type CreateGoalRequest,
@@ -542,6 +543,13 @@ export function createApiClient({
     },
     updatePreferences(body: Partial<Preferences>): Promise<MeResponse> {
       return patch('/auth/preferences', body, meResponseSchema);
+    },
+
+    registerPushDevice(body: PushDeviceRequest): Promise<void> {
+      return post('/auth/push-devices', body, empty);
+    },
+    removePushDevice(token: string): Promise<void> {
+      return request('/auth/push-devices', { method: 'DELETE', body: { token }, schema: empty });
     },
 
     // --- Assistant ---------------------------------------------------------------------------
