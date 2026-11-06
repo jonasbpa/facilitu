@@ -12,7 +12,7 @@ For a look at the screens without a phone, `expo export --platform web` gives a 
 
 Run these once, from `apps/mobile`:
 
-1. `pnpm dlx eas-cli login`, then `pnpm dlx eas-cli init`. Set the project id it prints as `EAS_PROJECT_ID` in the `env` of the `base` profile in `eas.json`.
+1. `pnpm dlx eas-cli login`. The project already exists on EAS, and its id is in `app.config.ts`.
 2. Create a Firebase project with an Android app for `dev.jonasbpa.facilitu`. Upload its `google-services.json` as an EAS file variable named `GOOGLE_SERVICES_JSON`, and its FCM V1 service account key with `pnpm dlx eas-cli credentials`.
 3. `pnpm dlx eas-cli build --platform android --profile development` builds an installable APK. Use the `preview` profile for a build that needs no Metro.
 

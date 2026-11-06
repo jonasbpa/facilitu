@@ -1,6 +1,7 @@
 import type { ExpoConfig } from 'expo/config';
 
-const projectId = process.env.EAS_PROJECT_ID;
+/** Not a secret: it names the project on EAS and goes inside the app. */
+const EAS_PROJECT_ID = '2cde6a74-cbf8-4295-ba82-b3e4fa24b590';
 
 /** Static app identity. `apiUrl` is read at runtime through `expo-constants`. */
 const config: ExpoConfig = {
@@ -58,7 +59,7 @@ const config: ExpoConfig = {
   ],
   extra: {
     apiUrl: process.env.EXPO_PUBLIC_API_URL ?? 'https://facilitu.jonasbpa.dev',
-    ...(projectId ? { eas: { projectId } } : {}),
+    eas: { projectId: EAS_PROJECT_ID },
   },
 };
 
