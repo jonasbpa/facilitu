@@ -1,9 +1,11 @@
 import { queryKeys } from '@facilitu/api-client';
+import { type AuthResponse, isMfaChallenge } from '@facilitu/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
 import { AuthFrame } from '@/components/auth-frame';
+import { MfaStep } from '@/components/mfa';
 import { Button, Col, LinkText, Notice, Text, TextField } from '@/components/ui';
 import { apiClient } from '@/lib/api';
 import { errorMessage, useT } from '@/lib/i18n';
@@ -19,15 +21,35 @@ export default function Login() {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  function signedIn(me: AuthResponse) {
+    // Holding tokens now swaps this stack for the app.
+    queryClient.setQueryData(queryKeys.me(), me);
+    const target = safeRedirect(redirect);
+    if (target) router.replace(target);
+  }
   const login = useMutation({
     mutationFn: () => apiClient.login({ email: email.trim(), password }),
-    onSuccess: (me) => {
-      // Holding tokens now swaps this stack for the app.
-      queryClient.setQueryData(queryKeys.me(), me);
-      const target = safeRedirect(redirect);
-      if (target) router.replace(target);
+    onSuccess: (response) => {
+      if (isMfaChallenge(response)) setMfaToken(response.mfaToken);
+      else signedIn(response);
     },
   });
+
+  if (mfaToken) {
+    return (
+      <AuthFrame title={t('auth.mfa.title')}>
+        <MfaStep
+          mfaToken={mfaToken}
+          onSignedIn={signedIn}
+          onBack={() => {
+            setMfaToken(null);
+            setPassword('');
+          }}
+        />
+      </AuthFrame>
+    );
+  }
 
   return (
     <AuthFrame title={t('auth.login.title')}>

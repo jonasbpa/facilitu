@@ -21,6 +21,7 @@ import { Share, View } from 'react-native';
 
 import { AssistantSettings } from '@/components/assistant-settings';
 import { HouseholdHeader, PhotoActions, PhotoAvatar, type PickedPhoto } from '@/components/photo';
+import { MfaSettings } from '@/components/mfa';
 import { PushSettings } from '@/components/push-settings';
 import {
   Button,
@@ -90,6 +91,7 @@ export default function SettingsPage() {
       {section === 'security' ? (
         <>
           <PasswordSection />
+          <MfaSettings />
           <SessionsSection />
         </>
       ) : null}
