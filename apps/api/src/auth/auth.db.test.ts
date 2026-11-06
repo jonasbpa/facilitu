@@ -164,6 +164,52 @@ describe.skipIf(!hasServices)('auth (PostgreSQL + Redis)', () => {
     expect((await a.post('/api/auth/refresh')).status).toBe(401);
   });
 
+  it('serves native apps with tokens in the body, and ties push devices to the session', async () => {
+    await signup(client());
+    const native = (path: string, init: RequestInit & { token?: string } = {}) =>
+      fetch(`${t.baseUrl}/api/auth/${path}`, {
+        ...init,
+        headers: {
+          'content-type': 'application/json',
+          'x-facilitu-client': 'native',
+          ...(init.token ? { authorization: `Bearer ${init.token}` } : {}),
+        },
+      });
+    const login = await native('login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'ana@example.com', password }),
+    });
+    const { tokens } = authResponseSchema.parse(await login.json());
+    if (!tokens) throw new Error('expected tokens');
+    expect((await native('me', { token: tokens.accessToken })).status).toBe(200);
+
+    const token = 'ExponentPushToken[phone]';
+    const register = await native('push-devices', {
+      method: 'POST',
+      token: tokens.accessToken,
+      body: JSON.stringify({ token, platform: 'android' }),
+    });
+    expect(register.status).toBe(204);
+    const refused = await native('push-devices', {
+      method: 'POST',
+      token: tokens.accessToken,
+      body: JSON.stringify({ token: 'not-a-token', platform: 'android' }),
+    });
+    expect(refused.status).toBe(400);
+
+    // Without a valid access token, the refresh token alone ends the session.
+    const logout = await native('logout', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken: tokens.refreshToken }),
+    });
+    expect(logout.status).toBe(204);
+    const again = await native('refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken: tokens.refreshToken }),
+    });
+    expect(again.status).toBe(401);
+  });
+
   it('verifies the email through the emailed link, once', async () => {
     const c = client();
     await signup(c);

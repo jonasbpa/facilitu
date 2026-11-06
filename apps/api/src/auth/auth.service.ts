@@ -7,6 +7,7 @@ import type {
   SessionInfo,
   SignupRequest,
   WorkspaceSummary,
+  PushDeviceRequest,
 } from '@facilitu/contracts';
 import { type EmailTokenPurpose, Prisma } from '@facilitu/db';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -218,10 +219,29 @@ export class AuthService {
     return this.buildMe(auth.userId, auth.workspaceId);
   }
 
-  /** Email preferences: alerts by email and the monthly summary. */
+  /** This phone receives this person's alerts from now on, under this session. */
+  async registerPushDevice(auth: AuthContext, device: PushDeviceRequest): Promise<void> {
+    const owner = { userId: auth.userId, sessionId: auth.sessionId, platform: device.platform };
+    await this.prisma.pushDevice.upsert({
+      where: { token: device.token },
+      create: { token: device.token, ...owner },
+      update: owner,
+    });
+  }
+
+  /** Stops a phone's alerts. Only its owner can, so a guessed token does nothing. */
+  async removePushDevice(auth: AuthContext, token: string): Promise<void> {
+    await this.prisma.pushDevice.deleteMany({ where: { token, userId: auth.userId } });
+  }
+
+  /** Delivery preferences: alerts by email and push, and the monthly summary. */
   async updatePreferences(
     auth: AuthContext,
-    input: { notifyByEmail?: boolean | undefined; monthlyReportEmail?: boolean | undefined },
+    input: {
+      notifyByEmail?: boolean | undefined;
+      monthlyReportEmail?: boolean | undefined;
+      notifyByPush?: boolean | undefined;
+    },
   ): Promise<MeResponse> {
     await this.prisma.user.update({
       where: { id: auth.userId },
@@ -230,6 +250,7 @@ export class AuthService {
         ...(input.monthlyReportEmail !== undefined
           ? { monthlyReportEmail: input.monthlyReportEmail }
           : {}),
+        ...(input.notifyByPush !== undefined ? { notifyByPush: input.notifyByPush } : {}),
       },
     });
     return this.buildMe(auth.userId, auth.workspaceId);
@@ -405,6 +426,7 @@ export class AuthService {
         emailVerified: user.emailVerifiedAt !== null,
         notifyByEmail: user.notifyByEmail,
         monthlyReportEmail: user.monthlyReportEmail,
+        notifyByPush: user.notifyByPush,
       },
       workspace,
       workspaces,

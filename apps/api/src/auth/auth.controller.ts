@@ -4,6 +4,7 @@ import {
   forgotPasswordRequestSchema,
   loginRequestSchema,
   type MeResponse,
+  pushDeviceRequestSchema,
   refreshRequestSchema,
   resetPasswordRequestSchema,
   type SessionInfo,
@@ -124,6 +125,26 @@ export class AuthController {
     body: z.infer<typeof updatePreferencesRequestSchema>,
   ): Promise<MeResponse> {
     return this.auth.updatePreferences(auth, body);
+  }
+
+  @Post('push-devices')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  registerPushDevice(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(pushDeviceRequestSchema))
+    body: z.infer<typeof pushDeviceRequestSchema>,
+  ): Promise<void> {
+    return this.auth.registerPushDevice(auth, body);
+  }
+
+  @Delete('push-devices')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  removePushDevice(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(pushDeviceRequestSchema.pick({ token: true })))
+    body: { token: string },
+  ): Promise<void> {
+    return this.auth.removePushDevice(auth, body.token);
   }
 
   @Post('workspace')
