@@ -20,12 +20,13 @@ import { Amount } from '../../components/money';
 import {
   Button,
   Card,
-  CompactSelect,
   Dialog,
   Loading,
   Notice,
   PageHeader,
+  Select,
   SelectField,
+  SelectItem,
   TextField,
 } from '../../components/ui';
 import { errorMessage, fieldErrors } from '../../lib/errors';
@@ -65,17 +66,17 @@ function ForecastPage() {
       <PageHeader
         title={t('forecast.title')}
         actions={
-          <CompactSelect
+          <Select
             label={t('forecast.horizon')}
             value={String(days)}
-            onChange={(event) => void navigate({ search: { days: Number(event.target.value) } })}
+            onValueChange={(value) => void navigate({ search: { days: Number(value) } })}
           >
             {horizons.map((value) => (
-              <option key={value} value={value}>
+              <SelectItem key={value} value={String(value)}>
                 {t('forecast.days', { count: value })}
-              </option>
+              </SelectItem>
             ))}
-          </CompactSelect>
+          </Select>
         }
       />
       <p className="text-ink-muted">{t('forecast.body')}</p>
@@ -284,10 +285,10 @@ function RecurringDialog({
         <SelectField
           label={t('forecast.fields.direction')}
           value={direction}
-          onChange={(event) => setDirection(event.target.value as 'in' | 'out')}
+          onValueChange={(value) => setDirection(value as 'in' | 'out')}
         >
-          <option value="out">{t('forecast.fields.expense')}</option>
-          <option value="in">{t('forecast.fields.income')}</option>
+          <SelectItem value="out">{t('forecast.fields.expense')}</SelectItem>
+          <SelectItem value="in">{t('forecast.fields.income')}</SelectItem>
         </SelectField>
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField
@@ -308,9 +309,9 @@ function RecurringDialog({
         <SelectField
           label={t('forecast.fields.category')}
           value={categoryId}
-          onChange={(event) => setCategoryId(event.target.value)}
+          onValueChange={(value) => setCategoryId(value)}
         >
-          <option value="">—</option>
+          <SelectItem value="">—</SelectItem>
           <CategoryOptions
             categories={categories}
             kind={direction === 'in' ? 'INCOME' : 'EXPENSE'}

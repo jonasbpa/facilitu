@@ -20,13 +20,15 @@ import { useCategoryName } from '../../lib/category-name';
 import {
   Button,
   Card,
-  CompactSelect,
   Dialog,
   EmptyState,
   Loading,
   Notice,
   PageHeader,
+  Select,
   SelectField,
+  SelectGroup,
+  SelectItem,
   TextField,
 } from '../../components/ui';
 import { cx, focusRing } from '../../lib/cx';
@@ -77,17 +79,17 @@ function CategoryOptions({ categories }: { categories: Category[] }) {
   return (
     <>
       {tops.map((top) => (
-        <optgroup key={top.id} label={name(top)}>
-          <option value={top.id}>{name(top)}</option>
+        <SelectGroup key={top.id} label={name(top)}>
+          <SelectItem value={top.id}>{name(top)}</SelectItem>
           {visible
             .filter((child) => child.parentId === top.id)
             .sort((a, b) => name(a).localeCompare(name(b), 'pt-BR'))
             .map((child) => (
-              <option key={child.id} value={child.id}>
+              <SelectItem key={child.id} value={child.id}>
                 {name(child)}
-              </option>
+              </SelectItem>
             ))}
-        </optgroup>
+        </SelectGroup>
       ))}
     </>
   );
@@ -203,52 +205,56 @@ function TransactionsPage() {
               )}
             />
           )}
-          <CompactSelect
+          <Select
+            size="sm"
             label={t('transactions.filters.account')}
             value={search.accountId ?? ''}
-            onChange={(event) => setFilter({ accountId: event.target.value || undefined })}
+            onValueChange={(value) => setFilter({ accountId: value || undefined })}
           >
-            <option value="">{t('transactions.filters.allAccounts')}</option>
+            <SelectItem value="">{t('transactions.filters.allAccounts')}</SelectItem>
             {accounts.map((account) => (
-              <option key={account.id} value={account.id}>
+              <SelectItem key={account.id} value={account.id}>
                 {account.name}
-              </option>
+              </SelectItem>
             ))}
-          </CompactSelect>
-          <CompactSelect
+          </Select>
+          <Select
+            size="sm"
             label={t('transactions.filters.category')}
             value={search.categoryId ?? ''}
-            onChange={(event) => setFilter({ categoryId: event.target.value || undefined })}
+            onValueChange={(value) => setFilter({ categoryId: value || undefined })}
           >
-            <option value="">{t('transactions.filters.allCategories')}</option>
-            <option value="none">{t('transactions.uncategorized')}</option>
+            <SelectItem value="">{t('transactions.filters.allCategories')}</SelectItem>
+            <SelectItem value="none">{t('transactions.uncategorized')}</SelectItem>
             <CategoryOptions categories={categories} />
-          </CompactSelect>
+          </Select>
           {members.length > 1 ? (
-            <CompactSelect
+            <Select
+              size="sm"
               label={t('transactions.filters.person')}
               value={search.spentById ?? ''}
-              onChange={(event) => setFilter({ spentById: event.target.value || undefined })}
+              onValueChange={(value) => setFilter({ spentById: value || undefined })}
             >
-              <option value="">{t('transactions.filters.everyone')}</option>
+              <SelectItem value="">{t('transactions.filters.everyone')}</SelectItem>
               {members.map((member) => (
-                <option key={member.userId} value={member.userId}>
+                <SelectItem key={member.userId} value={member.userId}>
                   {member.name}
-                </option>
+                </SelectItem>
               ))}
-            </CompactSelect>
+            </Select>
           ) : null}
-          <CompactSelect
+          <Select
+            size="sm"
             label={t('transactions.filters.direction')}
             value={search.direction ?? ''}
-            onChange={(event) =>
-              setFilter({ direction: (event.target.value || undefined) as Search['direction'] })
+            onValueChange={(value) =>
+              setFilter({ direction: (value || undefined) as Search['direction'] })
             }
           >
-            <option value="">{t('transactions.filters.bothDirections')}</option>
-            <option value="out">{t('transactions.filters.out')}</option>
-            <option value="in">{t('transactions.filters.in')}</option>
-          </CompactSelect>
+            <SelectItem value="">{t('transactions.filters.bothDirections')}</SelectItem>
+            <SelectItem value="out">{t('transactions.filters.out')}</SelectItem>
+            <SelectItem value="in">{t('transactions.filters.in')}</SelectItem>
+          </Select>
         </div>
         <form onSubmit={submitSearch} className="flex gap-2" role="search">
           <input
@@ -304,16 +310,17 @@ function TransactionsPage() {
           <span className="text-body-strong">
             {t('transactions.bulk.selected', { count: selected.size })}
           </span>
-          <CompactSelect
+          <Select
+            size="sm"
             label={t('transactions.bulk.setCategory')}
             value=""
-            onChange={(event) => {
-              if (event.target.value) bulk.mutate({ categoryId: event.target.value });
+            onValueChange={(value) => {
+              if (value) bulk.mutate({ categoryId: value });
             }}
           >
-            <option value="">{t('transactions.bulk.setCategory')}</option>
+            <SelectItem value="">{t('transactions.bulk.setCategory')}</SelectItem>
             <CategoryOptions categories={categories} />
-          </CompactSelect>
+          </Select>
           <Button
             variant="secondary"
             size="sm"
@@ -543,22 +550,22 @@ function EditTransactionDialog({
           label={t('transactions.fields.category')}
           hint={t('transactions.rememberHint')}
           value={categoryId}
-          onChange={(event) => setCategoryId(event.target.value)}
+          onValueChange={(value) => setCategoryId(value)}
         >
-          <option value="">{t('transactions.uncategorized')}</option>
+          <SelectItem value="">{t('transactions.uncategorized')}</SelectItem>
           <CategoryOptions categories={categories} />
         </SelectField>
         {members.length > 1 ? (
           <SelectField
             label={t('transactions.fields.spentBy')}
             value={spentById}
-            onChange={(event) => setSpentById(event.target.value)}
+            onValueChange={(value) => setSpentById(value)}
           >
-            <option value="">{t('transactions.accountOwner')}</option>
+            <SelectItem value="">{t('transactions.accountOwner')}</SelectItem>
             {members.map((member) => (
-              <option key={member.userId} value={member.userId}>
+              <SelectItem key={member.userId} value={member.userId}>
                 {member.name}
-              </option>
+              </SelectItem>
             ))}
           </SelectField>
         ) : null}
@@ -698,9 +705,9 @@ function SplitDialog({
           <SelectField
             label={t('transactions.fields.category')}
             value={part.categoryId}
-            onChange={(event) => update(index, { categoryId: event.target.value })}
+            onValueChange={(value) => update(index, { categoryId: value })}
           >
-            <option value="">{t('transactions.uncategorized')}</option>
+            <SelectItem value="">{t('transactions.uncategorized')}</SelectItem>
             <CategoryOptions categories={categories} />
           </SelectField>
         </div>
@@ -780,12 +787,12 @@ function NewTransactionDialog({
           <SelectField
             label={t('transactions.fields.account')}
             value={accountId || (accounts[0]?.id ?? '')}
-            onChange={(event) => setAccountId(event.target.value)}
+            onValueChange={(value) => setAccountId(value)}
           >
             {accounts.map((account) => (
-              <option key={account.id} value={account.id}>
+              <SelectItem key={account.id} value={account.id}>
                 {account.name}
-              </option>
+              </SelectItem>
             ))}
           </SelectField>
           <TextField
@@ -803,10 +810,10 @@ function NewTransactionDialog({
             <SelectField
               label={t('transactions.filters.direction')}
               value={direction}
-              onChange={(event) => setDirection(event.target.value as 'out' | 'in')}
+              onValueChange={(value) => setDirection(value as 'out' | 'in')}
             >
-              <option value="out">{t('transactions.filters.out')}</option>
-              <option value="in">{t('transactions.filters.in')}</option>
+              <SelectItem value="out">{t('transactions.filters.out')}</SelectItem>
+              <SelectItem value="in">{t('transactions.filters.in')}</SelectItem>
             </SelectField>
             <TextField
               label={t('transactions.fields.amount')}

@@ -17,11 +17,12 @@ import { AssistantSettings } from '../../components/assistant-settings';
 import {
   Button,
   Card,
-  CompactSelect,
   Loading,
   Notice,
   PageHeader,
+  Select,
   SelectField,
+  SelectItem,
   TextField,
 } from '../../components/ui';
 import { errorMessage, fieldErrors } from '../../lib/errors';
@@ -153,19 +154,20 @@ function HouseholdSection() {
                   </span>
                 </span>
                 {canEdit ? (
-                  <CompactSelect
+                  <Select
+                    size="sm"
                     label={t('settings.roleOf', { name: member.name })}
                     value={member.role}
-                    onChange={(event) =>
-                      changeRole.mutate({ userId: member.userId, next: event.target.value as Role })
+                    onValueChange={(value) =>
+                      changeRole.mutate({ userId: member.userId, next: value as Role })
                     }
                   >
                     {assignable.map((value) => (
-                      <option key={value} value={value}>
+                      <SelectItem key={value} value={value}>
                         {t(`roles.${value}`)}
-                      </option>
+                      </SelectItem>
                     ))}
-                  </CompactSelect>
+                  </Select>
                 ) : (
                   <span className="text-caption text-ink-muted uppercase">
                     {t(`roles.${member.role}`)}
@@ -203,12 +205,12 @@ function HouseholdSection() {
             <SelectField
               label={t('settings.role')}
               value={inviteRole}
-              onChange={(event) => setInviteRole(event.target.value as Role)}
+              onValueChange={(value) => setInviteRole(value as Role)}
             >
               {assignable.map((value) => (
-                <option key={value} value={value}>
+                <SelectItem key={value} value={value}>
                   {t(`roles.${value}`)}
-                </option>
+                </SelectItem>
               ))}
             </SelectField>
             <Button type="submit" loading={invite.isPending}>

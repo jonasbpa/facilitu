@@ -31,7 +31,7 @@ import { type ReactNode, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { apiClient, onSessionExpired } from '../api';
-import { CompactSelect, IconButton, Notice } from '../components/ui';
+import { IconButton, Notice, Select, SelectItem } from '../components/ui';
 import { cx, focusRing } from '../lib/cx';
 import { HideValuesProvider } from '../lib/hide-values';
 import { useHideValues } from '../lib/hide-values-context';
@@ -244,18 +244,19 @@ function Shell() {
           </div>
           <div className="px-4 pb-3">
             {me.workspaces.length > 1 ? (
-              <CompactSelect
+              <Select
+                size="sm"
                 label={t('nav.household')}
                 value={me.workspace?.id ?? ''}
-                onChange={(event) => switchWorkspace.mutate(event.target.value)}
+                onValueChange={(value) => switchWorkspace.mutate(value)}
                 className="w-full"
               >
                 {me.workspaces.map((workspace) => (
-                  <option key={workspace.id} value={workspace.id}>
+                  <SelectItem key={workspace.id} value={workspace.id}>
                     {workspace.name}
-                  </option>
+                  </SelectItem>
                 ))}
-              </CompactSelect>
+              </Select>
             ) : (
               <p className="truncate text-caption text-ink-muted uppercase">{me.workspace?.name}</p>
             )}

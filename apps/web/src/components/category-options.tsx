@@ -1,8 +1,9 @@
 import type { Category, CategoryKind } from '@facilitu/contracts';
 
 import { useCategoryName } from '../lib/category-name';
+import { SelectGroup, SelectItem } from './form';
 
-/** Categories as a two-level list for selects: parents, then their children indented. */
+/** Categories as a two-level list for selects: each parent heads a group, children indented. */
 export function CategoryOptions({
   categories,
   kind,
@@ -20,17 +21,17 @@ export function CategoryOptions({
   return (
     <>
       {tops.map((top) => (
-        <optgroup key={top.id} label={name(top)}>
-          <option value={top.id}>{name(top)}</option>
+        <SelectGroup key={top.id} label={name(top)}>
+          <SelectItem value={top.id}>{name(top)}</SelectItem>
           {visible
             .filter((child) => child.parentId === top.id)
             .sort((a, b) => name(a).localeCompare(name(b), 'pt-BR'))
             .map((child) => (
-              <option key={child.id} value={child.id}>
-                {`· ${name(child)}`}
-              </option>
+              <SelectItem key={child.id} value={child.id} indent>
+                {name(child)}
+              </SelectItem>
             ))}
-        </optgroup>
+        </SelectGroup>
       ))}
     </>
   );

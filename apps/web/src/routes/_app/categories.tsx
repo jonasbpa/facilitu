@@ -22,6 +22,7 @@ import {
   Notice,
   PageHeader,
   SelectField,
+  SelectItem,
   TextField,
 } from '../../components/ui';
 import { errorMessage, fieldErrors } from '../../lib/errors';
@@ -231,32 +232,32 @@ function CategoryDialog({
             <SelectField
               label={t('categoriesPage.fields.kind')}
               value={kind}
-              onChange={(event) => {
-                setKind(event.target.value as CategoryKind);
+              onValueChange={(value) => {
+                setKind(value as CategoryKind);
                 setParentId('');
               }}
             >
               {kinds.map((value) => (
-                <option key={value} value={value}>
+                <SelectItem key={value} value={value}>
                   {t(`categoriesPage.kinds.${value}`)}
-                </option>
+                </SelectItem>
               ))}
             </SelectField>
             <SelectField
               label={t('categoriesPage.fields.parent')}
               value={parentId}
-              onChange={(event) => setParentId(event.target.value)}
+              onValueChange={(value) => setParentId(value)}
             >
-              <option value="">{t('categoriesPage.noParent')}</option>
+              <SelectItem value="">{t('categoriesPage.noParent')}</SelectItem>
               {categories
                 .filter(
                   (candidate) =>
                     !candidate.parentId && candidate.kind === kind && !candidate.archived,
                 )
                 .map((candidate) => (
-                  <option key={candidate.id} value={candidate.id}>
+                  <SelectItem key={candidate.id} value={candidate.id}>
                     {name(candidate)}
-                  </option>
+                  </SelectItem>
                 ))}
             </SelectField>
           </>
@@ -337,30 +338,30 @@ function RuleDialog({
         <SelectField
           label={t('categoriesPage.fields.category')}
           value={categoryId}
-          onChange={(event) => setCategoryId(event.target.value)}
+          onValueChange={(value) => setCategoryId(value)}
         >
-          <option value="" disabled>
+          <SelectItem value="" disabled>
             {t('categoriesPage.chooseCategory')}
-          </option>
+          </SelectItem>
           {categories
             .filter((category) => !category.archived)
             .sort((a, b) => name(a).localeCompare(name(b), 'pt-BR'))
             .map((category) => (
-              <option key={category.id} value={category.id}>
+              <SelectItem key={category.id} value={category.id}>
                 {name(category)}
-              </option>
+              </SelectItem>
             ))}
         </SelectField>
         <SelectField
           label={t('categoriesPage.fields.account')}
           value={accountId}
-          onChange={(event) => setAccountId(event.target.value)}
+          onValueChange={(value) => setAccountId(value)}
         >
-          <option value="">{t('transactions.filters.allAccounts')}</option>
+          <SelectItem value="">{t('transactions.filters.allAccounts')}</SelectItem>
           {accounts.map((account) => (
-            <option key={account.id} value={account.id}>
+            <SelectItem key={account.id} value={account.id}>
               {account.name}
-            </option>
+            </SelectItem>
           ))}
         </SelectField>
         {result !== null ? (

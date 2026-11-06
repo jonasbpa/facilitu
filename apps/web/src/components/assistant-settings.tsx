@@ -19,7 +19,7 @@ import { useTranslation } from 'react-i18next';
 
 import { apiClient } from '../api';
 import { errorMessage, fieldErrors } from '../lib/errors';
-import { Button, Card, Loading, Notice, SelectField, TextField } from './ui';
+import { Button, Card, Loading, Notice, SelectField, SelectItem, TextField } from './ui';
 
 /** The household's AI: everyone sees where data goes, admins pick the provider and the key. */
 export function AssistantSettings() {
@@ -112,17 +112,17 @@ function Manage({ settings }: { settings: AiSettings }) {
         <SelectField
           label={t('settings.ai.provider')}
           value={provider}
-          onChange={(event) => {
-            setProvider(event.target.value as AiProvider);
+          onValueChange={(value) => {
+            setProvider(value as AiProvider);
             setApiKey('');
             setModel(null);
             save.reset();
           }}
         >
           {aiProviders.map((name) => (
-            <option key={name} value={name}>
+            <SelectItem key={name} value={name}>
               {t(`settings.ai.providers.${name}`)}
-            </option>
+            </SelectItem>
           ))}
         </SelectField>
         <TextField

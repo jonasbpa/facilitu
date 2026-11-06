@@ -30,6 +30,7 @@ import {
   Notice,
   PageHeader,
   SelectField,
+  SelectItem,
   StatusPill,
   TextField,
 } from '../../components/ui';
@@ -384,12 +385,12 @@ function AccountDialog({
           <SelectField
             label={t('accounts.fields.type')}
             value={type}
-            onChange={(event) => setType(event.target.value as AccountType)}
+            onValueChange={(value) => setType(value as AccountType)}
           >
             {accountTypes.map((value) => (
-              <option key={value} value={value}>
+              <SelectItem key={value} value={value}>
                 {t(`accounts.types.${value}`)}
-              </option>
+              </SelectItem>
             ))}
           </SelectField>
         )}
@@ -425,10 +426,10 @@ function AccountDialog({
             label={t('accounts.fields.visibility')}
             hint={t('accounts.visibilityHint')}
             value={visibility}
-            onChange={(event) => setVisibility(event.target.value as Visibility)}
+            onValueChange={(value) => setVisibility(value as Visibility)}
           >
-            <option value="SHARED">{t('accounts.visibility.SHARED')}</option>
-            <option value="PRIVATE">{t('accounts.visibility.PRIVATE')}</option>
+            <SelectItem value="SHARED">{t('accounts.visibility.SHARED')}</SelectItem>
+            <SelectItem value="PRIVATE">{t('accounts.visibility.PRIVATE')}</SelectItem>
           </SelectField>
         ) : null}
         {save.isError ? <Notice tone="danger">{errorMessage(t, save.error)}</Notice> : null}

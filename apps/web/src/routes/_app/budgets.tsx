@@ -21,6 +21,7 @@ import {
   Notice,
   PageHeader,
   SelectField,
+  SelectItem,
   StatusPill,
   TextField,
 } from '../../components/ui';
@@ -228,11 +229,11 @@ function BudgetDialog({
           label={t('budgets.category')}
           value={categoryId}
           disabled={budget !== null}
-          onChange={(event) => setCategoryId(event.target.value)}
+          onValueChange={(value) => setCategoryId(value)}
         >
-          <option value="" disabled>
+          <SelectItem value="" disabled>
             {t('categoriesPage.chooseCategory')}
-          </option>
+          </SelectItem>
           <CategoryOptions categories={categories} kind="EXPENSE" />
         </SelectField>
         <TextField

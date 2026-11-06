@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { apiClient } from '../../api';
 import { BarList } from '../../components/charts';
 import { Amount, CategoryChip } from '../../components/money';
-import { Button, Card, CompactSelect, Loading, Notice, PageHeader } from '../../components/ui';
+import { Button, Card, Loading, Notice, PageHeader, Select, SelectItem } from '../../components/ui';
 import { useCategoryName } from '../../lib/category-name';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
@@ -59,18 +59,17 @@ function IrpfPage() {
         title={t('irpf.title')}
         actions={
           <>
-            <CompactSelect
+            <Select
               label={t('irpf.year')}
               value={String(year)}
-              onChange={(event) => void navigate({ search: { year: Number(event.target.value) } })}
-              className="h-10"
+              onValueChange={(value) => void navigate({ search: { year: Number(value) } })}
             >
               {years.map((value) => (
-                <option key={value} value={value}>
+                <SelectItem key={value} value={String(value)}>
                   {value}
-                </option>
+                </SelectItem>
               ))}
-            </CompactSelect>
+            </Select>
             <a
               href={apiClient.irpfExportUrl(year)}
               className={cx(

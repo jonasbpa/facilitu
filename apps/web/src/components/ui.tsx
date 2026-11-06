@@ -1,28 +1,38 @@
-import { LoaderCircle } from 'lucide-react';
+import { LoaderCircle, X } from 'lucide-react';
 import {
   type ButtonHTMLAttributes,
-  type InputHTMLAttributes,
   type ReactNode,
-  type SelectHTMLAttributes,
-  type TextareaHTMLAttributes,
   useEffect,
   useId,
   useRef,
+  useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cx, focusRing } from '../lib/cx';
 
-const buttonStyles = {
-  primary: 'bg-brand text-on-brand hover:bg-brand-hover disabled:opacity-60',
-  secondary:
-    'border border-line-strong bg-surface-raised text-ink hover:bg-surface-sunken disabled:opacity-60',
-  ghost: 'text-ink hover:bg-surface-sunken disabled:opacity-60',
-  danger: 'bg-danger text-on-danger hover:opacity-90 disabled:opacity-60',
-} as const;
+import { type ButtonVariant, buttonClass } from '../lib/controls';
+import { PortalContainer } from '../lib/portal-container';
+
+export {
+  Checkbox,
+  CheckboxField,
+  DateField,
+  FieldShell,
+  MonthField,
+  MonthPicker,
+  SearchInput,
+  SegmentedControl,
+  Select,
+  SelectField,
+  SelectGroup,
+  SelectItem,
+  TextArea,
+  TextField,
+} from './form';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: keyof typeof buttonStyles;
+  variant?: ButtonVariant;
   size?: 'md' | 'sm';
   loading?: boolean;
   icon?: ReactNode;
@@ -45,13 +55,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={cx(
-        'inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors',
-        size === 'md' ? 'h-10 px-4 text-body' : 'h-8 px-3 text-caption',
-        buttonStyles[variant],
-        focusRing,
-        className,
-      )}
+      className={buttonClass(variant, size, className)}
       {...props}
     >
       {loading ? <LoaderCircle aria-hidden className="size-4 animate-spin" /> : icon}
@@ -92,121 +96,6 @@ export function IconButton({
     >
       {children}
     </button>
-  );
-}
-
-const controlStyles = cx(
-  'rounded-sm border border-line-strong bg-surface-raised px-3 text-body text-ink',
-  'placeholder:text-ink-muted aria-[invalid=true]:border-danger',
-  focusRing,
-);
-
-interface FieldShellProps {
-  label: string;
-  hint?: string | undefined;
-  error?: string | undefined;
-  children: (ids: { id: string; describedBy: string | undefined }) => ReactNode;
-}
-
-function FieldShell({ label, hint, error, children }: FieldShellProps) {
-  const id = useId();
-  const hintId = hint ? `${id}-hint` : undefined;
-  const errorId = error ? `${id}-error` : undefined;
-  const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-body-strong text-ink">
-        {label}
-      </label>
-      {children({ id, describedBy })}
-      {hint && !error ? (
-        <p id={hintId} className="text-caption text-ink-muted normal-case">
-          {hint}
-        </p>
-      ) : null}
-      {error ? (
-        <p id={errorId} className="text-caption text-danger normal-case">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-export interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
-  label: string;
-  hint?: string | undefined;
-  error?: string | undefined;
-}
-
-export function TextField({ label, hint, error, className, ...props }: TextFieldProps) {
-  return (
-    <FieldShell label={label} hint={hint} error={error}>
-      {({ id, describedBy }) => (
-        <input
-          id={id}
-          aria-describedby={describedBy}
-          aria-invalid={error ? true : undefined}
-          className={cx(controlStyles, 'h-10 w-full', className)}
-          {...props}
-        />
-      )}
-    </FieldShell>
-  );
-}
-
-/** A bare multi-line input, for when the label is placed by hand. */
-export function TextArea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={cx(controlStyles, 'w-full py-2', className)} {...props} />;
-}
-
-export interface SelectFieldProps extends SelectHTMLAttributes<HTMLSelectElement> {
-  label: string;
-  hint?: string | undefined;
-  error?: string | undefined;
-  children: ReactNode;
-}
-
-export function SelectField({
-  label,
-  hint,
-  error,
-  className,
-  children,
-  ...props
-}: SelectFieldProps) {
-  return (
-    <FieldShell label={label} hint={hint} error={error}>
-      {({ id, describedBy }) => (
-        <select
-          id={id}
-          aria-describedby={describedBy}
-          aria-invalid={error ? true : undefined}
-          className={cx(controlStyles, 'h-10 w-full', className)}
-          {...props}
-        >
-          {children}
-        </select>
-      )}
-    </FieldShell>
-  );
-}
-
-/** A bare select for toolbars, labelled for screen readers only. */
-export function CompactSelect({
-  label,
-  className,
-  children,
-  ...props
-}: SelectHTMLAttributes<HTMLSelectElement> & { label: string }) {
-  return (
-    <select
-      aria-label={label}
-      className={cx(controlStyles, 'h-9 max-w-full', className)}
-      {...props}
-    >
-      {children}
-    </select>
   );
 }
 
@@ -316,7 +205,10 @@ export function Notice({
   );
 }
 
-/** Modal built on the native <dialog>: focus trap, Escape and inert background for free. */
+/**
+ * Modal built on the native <dialog>: focus trap, Escape and inert background for free.
+ * Menus and pickers inside portal into the dialog, since the top layer hides anything else.
+ */
 export function Dialog({
   open,
   title,
@@ -328,7 +220,9 @@ export function Dialog({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
   const ref = useRef<HTMLDialogElement>(null);
+  const [node, setNode] = useState<HTMLDialogElement | null>(null);
   const titleId = useId();
   useEffect(() => {
     const dialog = ref.current;
@@ -338,18 +232,33 @@ export function Dialog({
   }, [open]);
   return (
     <dialog
-      ref={ref}
+      ref={(element) => {
+        ref.current = element;
+        setNode(element);
+      }}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg border border-line bg-surface-raised p-0 text-ink shadow-lg backdrop:bg-ink/40"
+      className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg border border-line bg-surface-raised p-0 text-ink shadow-lg backdrop:bg-ink/50"
     >
       {open ? (
-        <div className="flex flex-col gap-4 p-6">
-          <h2 id={titleId} className="text-heading">
-            {title}
-          </h2>
-          {children}
-        </div>
+        <PortalContainer value={node}>
+          <div className="flex flex-col gap-5 p-6">
+            <div className="flex items-start justify-between gap-4">
+              <h2 id={titleId} className="text-heading">
+                {title}
+              </h2>
+              <IconButton
+                label={t('common.close')}
+                size="sm"
+                onClick={onClose}
+                className="-mt-1.5 -mr-2"
+              >
+                <X aria-hidden className="size-5" />
+              </IconButton>
+            </div>
+            {children}
+          </div>
+        </PortalContainer>
       ) : null}
     </dialog>
   );

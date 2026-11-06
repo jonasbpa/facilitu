@@ -16,6 +16,7 @@ import {
   Notice,
   PageHeader,
   SelectField,
+  SelectItem,
 } from '../../components/ui';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
@@ -80,12 +81,12 @@ function ImportPage() {
             <SelectField
               label={t('importPage.account')}
               value={target}
-              onChange={(event) => setAccountId(event.target.value)}
+              onValueChange={(value) => setAccountId(value)}
             >
               {targets.map((account) => (
-                <option key={account.id} value={account.id}>
+                <SelectItem key={account.id} value={account.id}>
                   {account.name}
-                </option>
+                </SelectItem>
               ))}
             </SelectField>
             <div className="flex flex-col gap-1">

@@ -21,6 +21,16 @@
     "edit": "Editar",
     "loadMore": "Carregar mais"
   },
+  "picker": {
+    "clear": "Limpar busca",
+    "previousMonth": "Mês anterior",
+    "nextMonth": "Próximo mês",
+    "previousYear": "Ano anterior",
+    "nextYear": "Próximo ano",
+    "chooseMonth": "Escolha um mês",
+    "chooseDate": "Escolha uma data",
+    "clearDate": "Limpar data"
+  },
   "nav": {
     "menu": "Menu principal",
     "overview": "Visão geral",

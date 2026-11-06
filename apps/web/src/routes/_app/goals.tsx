@@ -18,6 +18,7 @@ import {
   Notice,
   PageHeader,
   SelectField,
+  SelectItem,
   StatusPill,
   TextField,
 } from '../../components/ui';
@@ -284,10 +285,10 @@ function GoalDialog({
           <SelectField
             label={t('goals.fields.kind')}
             value={kind}
-            onChange={(event) => setKind(event.target.value as GoalKind)}
+            onValueChange={(value) => setKind(value as GoalKind)}
           >
-            <option value="SAVINGS">{t('goals.kinds.SAVINGS')}</option>
-            <option value="EMERGENCY_FUND">{t('goals.kinds.EMERGENCY_FUND')}</option>
+            <SelectItem value="SAVINGS">{t('goals.kinds.SAVINGS')}</SelectItem>
+            <SelectItem value="EMERGENCY_FUND">{t('goals.kinds.EMERGENCY_FUND')}</SelectItem>
           </SelectField>
         )}
         <TextField
@@ -307,13 +308,13 @@ function GoalDialog({
         <SelectField
           label={t('goals.fields.account')}
           value={accountId}
-          onChange={(event) => setAccountId(event.target.value)}
+          onValueChange={(value) => setAccountId(value)}
         >
-          <option value="">{t('goals.fields.noAccount')}</option>
+          <SelectItem value="">{t('goals.fields.noAccount')}</SelectItem>
           {savable.map((account) => (
-            <option key={account.id} value={account.id}>
+            <SelectItem key={account.id} value={account.id}>
               {account.name}
-            </option>
+            </SelectItem>
           ))}
         </SelectField>
         {accountId ? null : (
