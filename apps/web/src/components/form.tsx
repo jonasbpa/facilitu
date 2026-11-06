@@ -200,7 +200,8 @@ export function Select({
   const container = usePortalContainer();
   return (
     <SelectPrimitive.Root
-      value={toRadix(value)}
+      // With a placeholder, "" means nothing chosen yet; Radix shows the placeholder for "".
+      value={value === '' && placeholder !== undefined ? '' : toRadix(value)}
       onValueChange={(next) => onValueChange(fromRadix(next))}
       disabled={disabled}
     >

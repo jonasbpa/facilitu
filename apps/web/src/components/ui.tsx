@@ -102,14 +102,23 @@ export function IconButton({
 export function Card({
   children,
   className,
+  flush = false,
   as: Tag = 'section',
 }: {
   children: ReactNode;
   className?: string;
+  /** No inner padding: for lists and tables that run edge to edge. */
+  flush?: boolean;
   as?: 'section' | 'div' | 'article';
 }) {
   return (
-    <Tag className={cx('rounded-md border border-line bg-surface-raised p-4', className)}>
+    <Tag
+      className={cx(
+        'rounded-md border border-line bg-surface-raised',
+        flush ? 'overflow-hidden' : 'p-4',
+        className,
+      )}
+    >
       {children}
     </Tag>
   );
@@ -238,7 +247,7 @@ export function Dialog({
       }}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg border border-line bg-surface-raised p-0 text-ink shadow-lg backdrop:bg-ink/50"
+      className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-lg border border-line bg-surface-raised p-0 text-ink shadow-lg backdrop:bg-surface-sunken/80 backdrop:backdrop-blur-sm"
     >
       {open ? (
         <PortalContainer value={node}>
