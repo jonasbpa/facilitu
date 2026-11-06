@@ -13,7 +13,7 @@ const pillStyles: Record<Status, string> = {
 
 /** Shows whether the API answers. The state is always spelled out, never only a color. */
 export function ApiStatus({ client = apiClient }: { client?: ApiClient }) {
-  const { t } = useTranslation();
+  const { t } = useTranslation(['common', 'errors', 'categories']);
   const health = useHealthQuery(client);
   const status: Status = health.isSuccess ? 'online' : health.isError ? 'unavailable' : 'checking';
 

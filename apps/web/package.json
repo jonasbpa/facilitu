@@ -14,6 +14,8 @@
   },
   "dependencies": {
     "@facilitoo/api-client": "workspace:*",
+    "@facilitoo/contracts": "workspace:*",
+    "@facilitoo/domain": "workspace:*",
     "@facilitoo/i18n": "workspace:*",
     "@facilitoo/tokens": "workspace:*",
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",
@@ -21,9 +23,12 @@
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "^1.170.46",
     "i18next": "catalog:",
+    "lucide-react": "^1.66.0",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "react-i18next": "^17.1.12"
+    "react-i18next": "^17.1.12",
+    "socket.io-client": "^4.8.3",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@facilitoo/config": "workspace:*",

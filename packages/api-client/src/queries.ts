@@ -63,6 +63,14 @@ export function workspaceQueryOptions(client: ApiClient) {
   });
 }
 
+export function invitePreviewQueryOptions(client: ApiClient, token: string) {
+  return queryOptions({
+    queryKey: queryKeys.invitePreview(token),
+    queryFn: ({ signal }) => client.previewInvite(token, signal),
+    retry: false,
+  });
+}
+
 export function sessionsQueryOptions(client: ApiClient) {
   return queryOptions({
     queryKey: queryKeys.sessions(),

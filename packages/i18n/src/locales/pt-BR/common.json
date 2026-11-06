@@ -18,6 +18,328 @@
     "title": "Algo deu errado",
     "description": "Atualize a página e tente de novo."
   },
+  "common": {
+    "loading": "Carregando",
+    "save": "Salvar",
+    "cancel": "Cancelar",
+    "close": "Fechar",
+    "delete": "Excluir",
+    "edit": "Editar",
+    "loadMore": "Carregar mais"
+  },
+  "nav": {
+    "menu": "Menu principal",
+    "overview": "Visão geral",
+    "accounts": "Contas",
+    "transactions": "Lançamentos",
+    "categories": "Categorias",
+    "import": "Importar extrato",
+    "settings": "Configurações",
+    "logout": "Sair",
+    "hideValues": "Ocultar valores",
+    "showValues": "Mostrar valores",
+    "household": "Casa"
+  },
+  "roles": {
+    "OWNER": "Dono",
+    "ADMIN": "Administrador",
+    "MEMBER": "Membro",
+    "VIEWER": "Leitor"
+  },
+  "auth": {
+    "fields": {
+      "name": "Seu nome",
+      "email": "E-mail",
+      "password": "Senha",
+      "passwordHint": "Pelo menos {{minimum}} caracteres.",
+      "newPassword": "Nova senha",
+      "currentPassword": "Senha atual",
+      "workspaceName": "Nome da casa"
+    },
+    "login": {
+      "title": "Entrar",
+      "submit": "Entrar",
+      "forgot": "Esqueci a senha",
+      "noAccount": "Ainda não tem conta?",
+      "signup": "Criar conta"
+    },
+    "signup": {
+      "title": "Criar conta",
+      "submit": "Criar conta",
+      "haveAccount": "Já tem conta?",
+      "login": "Entrar",
+      "workspaceHint": "Por exemplo: Casa da Ana e do João.",
+      "inviteTitle": "Entrar na casa {{workspace}}",
+      "inviteBody": "{{inviter}} convidou você. Crie sua conta com o e-mail {{email}}."
+    },
+    "forgot": {
+      "title": "Redefinir senha",
+      "body": "Informe seu e-mail. Se houver uma conta, enviaremos um link para escolher uma nova senha.",
+      "submit": "Enviar link",
+      "sent": "Se houver uma conta com este e-mail, o link chega em alguns minutos.",
+      "back": "Voltar para entrar"
+    },
+    "reset": {
+      "title": "Escolher nova senha",
+      "submit": "Salvar nova senha",
+      "done": "Senha alterada. Entre com a nova senha em todos os aparelhos.",
+      "missingToken": "Este link está incompleto. Peça um novo."
+    },
+    "verify": {
+      "title": "Confirmação de e-mail",
+      "done": "E-mail confirmado.",
+      "continue": "Continuar"
+    },
+    "verifyBanner": {
+      "text": "Confirme seu e-mail pelo link que enviamos.",
+      "resend": "Enviar de novo",
+      "sent": "Enviamos um novo link para o seu e-mail."
+    },
+    "invite": {
+      "title": "Convite",
+      "body": "{{inviter}} convidou você para a casa {{workspace}} como {{role}}.",
+      "accept": "Aceitar convite",
+      "signup": "Criar conta para aceitar",
+      "login": "Já tenho conta: entrar para aceitar",
+      "wrongAccount": "Você entrou com outro e-mail. Saia e entre com {{email}} para aceitar.",
+      "status": {
+        "ACCEPTED": "Este convite já foi aceito.",
+        "EXPIRED": "Este convite expirou. Peça um novo.",
+        "REVOKED": "Este convite foi cancelado."
+      }
+    }
+  },
+  "overview": {
+    "title": "Visão geral",
+    "emptyTitle": "Comece conectando um banco",
+    "emptyBody": "Conecte suas contas pelo Meu Pluggy ou importe um extrato OFX ou CSV.",
+    "connect": "Conectar banco",
+    "import": "Importar extrato",
+    "balance": "Saldo das contas",
+    "cards": "Cartões de crédito",
+    "uncategorized_one": "{{count}} lançamento deste mês está sem categoria.",
+    "uncategorized_other": "{{count}} lançamentos deste mês estão sem categoria.",
+    "review": "Revisar",
+    "recent": "Últimos lançamentos",
+    "seeAll": "Ver todos"
+  },
+  "accounts": {
+    "title": "Contas",
+    "connect": "Conectar banco",
+    "addManual": "Adicionar conta manual",
+    "emptyTitle": "Nenhuma conta ainda",
+    "emptyBody": "Conecte um banco pelo Meu Pluggy ou crie uma conta manual para dinheiro e extratos importados.",
+    "manualTitle": "Contas manuais",
+    "unnamedBank": "Banco",
+    "lastSync": "Atualizado em {{date}}",
+    "neverSynced": "Ainda não sincronizado",
+    "ownedBy": "Conexão de {{name}}",
+    "private": "Conta privada",
+    "archived": "Arquivada",
+    "syncNow": "Buscar dados agora",
+    "removeConnection": "Remover conexão",
+    "removeTitle": "Remover a conexão com {{bank}}",
+    "removeBody": "As contas e os lançamentos desta conexão saem do Facilitoo. A autorização no Meu Pluggy continua até você revogá-la lá.",
+    "removeConfirm": "Remover conexão",
+    "connectTitle": "Conectar banco pelo Meu Pluggy",
+    "connectSteps": {
+      "one": "No Meu Pluggy, conecte o banco com a sua conta.",
+      "two": "No painel da Pluggy, em Demo, use Connect Account com o conector MeuPluggy.",
+      "three": "Copie o id do item conectado e cole abaixo."
+    },
+    "itemId": "Id do item",
+    "itemIdHint": "Formato: 0f0e0d0c-0b0a-4908-8706-050403020100.",
+    "connectSubmit": "Conectar banco",
+    "editTitle": "Editar conta",
+    "addManualTitle": "Adicionar conta manual",
+    "visibilityHint": "Uma conta privada aparece só para você, inclusive nos totais.",
+    "archive": "Arquivar conta",
+    "unarchive": "Desarquivar conta",
+    "fields": {
+      "name": "Nome da conta",
+      "type": "Tipo",
+      "balance": "Saldo atual",
+      "closingDay": "Dia de fechamento",
+      "dueDay": "Dia de vencimento",
+      "visibility": "Quem vê esta conta"
+    },
+    "visibility": {
+      "SHARED": "Todos da casa",
+      "PRIVATE": "Só eu"
+    },
+    "types": {
+      "CHECKING": "Conta corrente",
+      "SAVINGS": "Poupança",
+      "CREDIT_CARD": "Cartão de crédito",
+      "INVESTMENT": "Investimentos",
+      "LOAN": "Empréstimo",
+      "CASH": "Dinheiro",
+      "OTHER": "Outra"
+    },
+    "status": {
+      "SYNCING": "Sincronizando",
+      "PENDING": "Aguardando",
+      "UPDATING": "Atualizando",
+      "UPDATED": "Atualizada",
+      "LOGIN_ERROR": "Autorizar de novo",
+      "OUTDATED": "Desatualizada",
+      "WAITING_USER_INPUT": "Ação pendente",
+      "ERROR": "Erro",
+      "DELETED": "Removida"
+    },
+    "attention": {
+      "reauthorize": "Não conseguimos atualizar {{bank}}. Autorize de novo no Meu Pluggy para voltar a sincronizar.",
+      "consent": "A autorização de {{bank}} no Meu Pluggy termina em {{date}}. Renove antes para não interromper a sincronização.",
+      "error": "A sincronização de {{bank}} falhou. Tente buscar os dados de novo em alguns minutos.",
+      "notConfigured": "A integração com a Pluggy ainda não foi configurada neste servidor. A conexão sincroniza assim que ela for ativada."
+    }
+  },
+  "transactions": {
+    "title": "Lançamentos",
+    "add": "Adicionar lançamento",
+    "export": "Exportar CSV",
+    "uncategorized": "Sem categoria",
+    "transfer": "Transferência",
+    "pending": "Pendente",
+    "accountOwner": "Dono da conta",
+    "emptyTitle": "Nenhum lançamento neste filtro",
+    "emptyBody": "Mude o mês ou os filtros, conecte um banco ou importe um extrato.",
+    "select": "Selecionar {{description}}",
+    "editTitle": "Editar lançamento",
+    "rememberHint": "A categoria escolhida vale também para os próximos lançamentos deste estabelecimento.",
+    "tagsHint": "Separe as tags por vírgula.",
+    "split": "Dividir lançamento",
+    "unsplit": "Desfazer divisão",
+    "unlinkTransfer": "Não é transferência",
+    "splitTitle": "Dividir lançamento",
+    "splitBody": "As partes precisam somar",
+    "addPart": "Adicionar parte",
+    "remaining": "Falta distribuir:",
+    "splitSubmit": "Dividir",
+    "addTitle": "Adicionar lançamento",
+    "needsManualAccount": "Lançamentos manuais vão para contas manuais. Crie uma em Contas.",
+    "addSubmit": "Adicionar lançamento",
+    "filters": {
+      "month": "Mês",
+      "account": "Conta",
+      "allAccounts": "Todas as contas",
+      "category": "Categoria",
+      "allCategories": "Todas as categorias",
+      "person": "Pessoa",
+      "everyone": "Todas as pessoas",
+      "direction": "Tipo",
+      "bothDirections": "Entradas e saídas",
+      "out": "Saídas",
+      "in": "Entradas",
+      "search": "Buscar por descrição ou observação",
+      "searchSubmit": "Buscar"
+    },
+    "totals": {
+      "in": "Entradas",
+      "out": "Saídas",
+      "count": "Lançamentos"
+    },
+    "bulk": {
+      "selected_one": "{{count}} selecionado",
+      "selected_other": "{{count}} selecionados",
+      "setCategory": "Mudar categoria",
+      "ignore": "Ignorar nos totais",
+      "clear": "Limpar seleção"
+    },
+    "fields": {
+      "account": "Conta",
+      "date": "Data",
+      "amount": "Valor",
+      "description": "Descrição",
+      "category": "Categoria",
+      "spentBy": "Quem gastou",
+      "tags": "Tags",
+      "notes": "Observações",
+      "ignored": "Ignorar nos totais e relatórios",
+      "taxDeductible": "Dedutível no Imposto de Renda"
+    }
+  },
+  "categoriesPage": {
+    "title": "Categorias",
+    "add": "Criar categoria",
+    "addRule": "Criar regra",
+    "rulesTitle": "Regras",
+    "rulesBody": "Uma regra categoriza automaticamente os lançamentos cuja descrição contém um texto.",
+    "noRules": "Nenhuma regra ainda.",
+    "ruleText": "Contém \"{{text}}\":",
+    "deleteRule": "Excluir a regra \"{{text}}\"",
+    "archived": "Arquivada",
+    "archive": "Arquivar categoria",
+    "unarchive": "Desarquivar categoria",
+    "editTitle": "Editar categoria",
+    "addTitle": "Criar categoria",
+    "renameHint": "Deixe em branco para voltar a {{name}}.",
+    "noParent": "Nenhuma (categoria principal)",
+    "ruleTitle": "Criar regra",
+    "matchHint": "Sem diferença entre maiúsculas, minúsculas e acentos.",
+    "chooseCategory": "Escolha uma categoria",
+    "ruleApplied_one": "Regra criada. {{count}} lançamento foi atualizado.",
+    "ruleApplied_other": "Regra criada. {{count}} lançamentos foram atualizados.",
+    "ruleSubmit": "Criar regra",
+    "kinds": {
+      "EXPENSE": "Despesas",
+      "INCOME": "Receitas",
+      "TRANSFER": "Transferências"
+    },
+    "fields": {
+      "name": "Nome",
+      "kind": "Tipo",
+      "parent": "Dentro de",
+      "matchText": "A descrição contém",
+      "category": "Categoria",
+      "account": "Só nesta conta"
+    }
+  },
+  "importPage": {
+    "title": "Importar extrato",
+    "body": "Envie um extrato OFX ou CSV de uma conta sem conexão. Lançamentos já importados são ignorados, então você pode enviar períodos que se sobrepõem.",
+    "noAccountTitle": "Crie uma conta manual primeiro",
+    "noAccountBody": "Extratos são importados para contas manuais, como um banco que não está no Meu Pluggy.",
+    "createAccount": "Ir para Contas",
+    "account": "Conta",
+    "file": "Arquivo",
+    "fileHint": "OFX ou CSV com colunas de data, descrição e valor, até 5 MB.",
+    "submit": "Importar extrato",
+    "result": "{{imported}} importados, {{duplicates}} já existiam.",
+    "problems_one": "{{count}} linha não foi lida (linha {{lines}}).",
+    "problems_other": "{{count}} linhas não foram lidas (linhas {{lines}}).",
+    "history": "Importações recentes"
+  },
+  "settings": {
+    "title": "Configurações",
+    "household": "Casa",
+    "members": "Pessoas",
+    "you": "você",
+    "roleOf": "Papel de {{name}}",
+    "role": "Papel",
+    "leave": "Sair da casa",
+    "remove": "Remover",
+    "invite": "Convidar pessoa",
+    "inviteSubmit": "Enviar convite",
+    "inviteLink": "Convite criado. Se o e-mail não chegar, envie este link:",
+    "copy": "Copiar link",
+    "copied": "Link copiado",
+    "expires": "Vale até {{date}}",
+    "revoke": "Cancelar convite",
+    "newHousehold": "Nova casa",
+    "newHouseholdBody": "Crie outra casa com finanças separadas. Você pode trocar de casa no menu.",
+    "createHousehold": "Criar casa",
+    "householdCreated": "Casa criada. Troque para ela no menu.",
+    "password": "Senha",
+    "changePassword": "Alterar senha",
+    "passwordChanged": "Senha alterada. Os outros aparelhos foram desconectados.",
+    "sessions": "Aparelhos conectados",
+    "sessionsBody": "Desconecte um aparelho que você não reconhece.",
+    "unknownDevice": "Aparelho desconhecido",
+    "lastUsed": "Último uso em {{date}}",
+    "thisDevice": "Este aparelho",
+    "signOutDevice": "Desconectar"
+  },
   "export": {
     "date": "Data",
     "account": "Conta",

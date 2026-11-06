@@ -22,7 +22,7 @@ function Message({ title, description }: { title: string; description: string })
 }
 
 function NotFound() {
-  const { t } = useTranslation();
+  const { t } = useTranslation(['common', 'errors', 'categories']);
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 px-4">
       <Message title={t('notFound.title')} description={t('notFound.description')} />
@@ -37,7 +37,7 @@ function NotFound() {
 }
 
 function RouteError() {
-  const { t } = useTranslation();
+  const { t } = useTranslation(['common', 'errors', 'categories']);
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 px-4">
       <Message title={t('routeError.title')} description={t('routeError.description')} />
