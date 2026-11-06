@@ -12,8 +12,9 @@ import { formatDate, formatMoney, formatMonth } from '@facilitu/i18n';
 import { space } from '@facilitu/tokens';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { type ReactNode, useState } from 'react';
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, CreditCard, Scale } from 'lucide-react-native';
+import { Pressable, View } from 'react-native';
 
 import {
   BarList,
@@ -36,12 +37,14 @@ import {
   Notice,
   Row,
   Screen,
+  StatTile,
   Text,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
 import { useCategoryName } from '@/lib/category';
 import { useHideValues } from '@/lib/hide-values-context';
 import { errorMessage, useT } from '@/lib/i18n';
+import { useTheme } from '@/lib/theme';
 
 /** At most this many categories by name; the rest fold into "Outros". */
 const TOP_CATEGORIES = 6;
@@ -65,48 +68,29 @@ function VerifyBanner() {
   );
 }
 
-function Tile({
-  label,
-  cents,
-  previous,
-  previousMonth,
-  signed = false,
-}: {
-  label: string;
-  cents: number;
-  previous?: number;
-  previousMonth: string;
-  signed?: boolean;
-}) {
+/** "− R$ 5.034,05 em relação a outubro de 2026", or nothing when the month did not change. */
+function useDelta(previousMonth: string) {
   const t = useT();
   const { hidden } = useHideValues();
-  const delta = previous === undefined ? null : cents - previous;
-  return (
-    <Col gap={2}>
-      <Text variant="caption" color="inkMuted" upper>
-        {label}
-      </Text>
-      <Amount cents={cents} signed={signed} />
-      {delta !== null && delta !== 0 ? (
-        <Text variant="caption" color="inkMuted">
-          {t('dashboard.vsPrevious', {
-            amount: formatMoney(delta, { sign: 'always', hidden }),
-            month: formatMonth(previousMonth, 'long'),
-          })}
-        </Text>
-      ) : null}
-    </Col>
-  );
+  return (cents: number, previous: number) =>
+    cents === previous
+      ? undefined
+      : t('dashboard.vsPrevious', {
+          amount: formatMoney(cents - previous, { sign: 'always', hidden }),
+          month: formatMonth(previousMonth, 'long'),
+        });
 }
 
 /** Month dashboard: totals, 12-month trend, and spending by category, person and card. */
-function MonthDashboard({ month }: { month: string }) {
+function MonthDashboard({ month, aside }: { month: string; aside?: ReactNode }) {
   const t = useT();
   const summary = useQuery(summaryQueryOptions(apiClient, month));
   const categories = useQuery(categoriesQueryOptions(apiClient));
   const workspace = useQuery(workspaceQueryOptions(apiClient));
   const accounts = useQuery(accountsQueryOptions(apiClient));
   const categoryName = useCategoryName();
+  const previousMonth = addMonths(month, -1);
+  const delta = useDelta(previousMonth);
 
   if (summary.isPending) return <Loading />;
   if (summary.isError) {
@@ -118,7 +102,6 @@ function MonthDashboard({ month }: { month: string }) {
     );
   }
   const data = summary.data;
-  const previousMonth = addMonths(month, -1);
   const series: Series[] = [
     { key: 'in', label: t('dashboard.income'), color: 'cat1' },
     { key: 'out', label: t('dashboard.spending'), color: 'cat2' },
@@ -167,26 +150,29 @@ function MonthDashboard({ month }: { month: string }) {
 
   return (
     <>
-      <Card>
-        <Tile
+      <Col gap={space[3]}>
+        <StatTile
+          icon={ArrowDownLeft}
+          tone="positive"
           label={t('dashboard.income')}
-          cents={data.inCents}
-          previous={data.previous.inCents}
-          previousMonth={previousMonth}
+          value={<Amount cents={data.inCents} size="heading" />}
+          detail={delta(data.inCents, data.previous.inCents)}
         />
-        <Tile
+        <StatTile
+          icon={ArrowUpRight}
+          tone="neutral"
           label={t('dashboard.spending')}
-          cents={data.outCents}
-          previous={data.previous.outCents}
-          previousMonth={previousMonth}
+          value={<Amount cents={data.outCents} size="heading" />}
+          detail={delta(data.outCents, data.previous.outCents)}
         />
-        <Tile
+        <StatTile
+          icon={Scale}
+          tone="brand"
           label={t('dashboard.net')}
-          cents={data.inCents - data.outCents}
-          previousMonth={previousMonth}
-          signed
+          value={<Amount cents={data.inCents - data.outCents} signed size="heading" />}
         />
-      </Card>
+      </Col>
+      {aside}
       <Card>
         <ChartFrame
           title={t('dashboard.trendTitle')}
@@ -196,7 +182,12 @@ function MonthDashboard({ month }: { month: string }) {
         </ChartFrame>
       </Card>
       <Card>
-        <Text variant="heading">{t('dashboard.byCategory')}</Text>
+        <Row justify="space-between">
+          <Text variant="heading">{t('dashboard.byCategory')}</Text>
+          <LinkText onPress={() => router.push({ pathname: '/report', params: { month } })}>
+            {t('dashboard.seeReport')}
+          </LinkText>
+        </Row>
         {categoryItems.length > 0 ? (
           <BarList items={categoryItems} total={data.outCents} />
         ) : (
@@ -215,15 +206,13 @@ function MonthDashboard({ month }: { month: string }) {
           <BarList items={cards} />
         </Card>
       ) : null}
-      <LinkText onPress={() => router.push({ pathname: '/report', params: { month } })}>
-        {t('dashboard.seeReport')}
-      </LinkText>
     </>
   );
 }
 
 export default function Overview() {
   const t = useT();
+  const { colors } = useTheme();
   const [month, setMonth] = useState(thisMonth());
   const accounts = useQuery(accountsQueryOptions(apiClient));
   const connections = useQuery(connectionsQueryOptions(apiClient));
@@ -283,6 +272,80 @@ export default function Overview() {
   );
   const count = uncategorized.data?.totals.count ?? 0;
   const rows = recent.data?.pages.flatMap((page) => page.items) ?? [];
+  const balances = (
+    <Card gap={0} style={{ padding: 0 }}>
+      <Col gap={2} style={{ padding: space[4] }}>
+        <Text variant="bodyStrong" color="inkMuted">
+          {t('overview.balance')}
+        </Text>
+        <Amount cents={sumCents(cash.map((account) => account.balanceCents))} display />
+      </Col>
+      <Divider />
+      <Col style={{ paddingVertical: space[1] }}>
+        {cash.map((account) => (
+          <Row
+            key={account.id}
+            justify="space-between"
+            gap={space[3]}
+            style={{ paddingHorizontal: space[4], paddingVertical: space[2] }}
+          >
+            <Text numberOfLines={1} style={{ flexShrink: 1 }}>
+              {account.name}
+            </Text>
+            <Amount cents={account.balanceCents} />
+          </Row>
+        ))}
+      </Col>
+      {cards.length > 0 ? (
+        <>
+          <Divider />
+          <View style={{ paddingHorizontal: space[4], paddingTop: space[3] }}>
+            <Text variant="caption" color="inkMuted" upper>
+              {t('overview.cards')}
+            </Text>
+          </View>
+          <Col style={{ paddingVertical: space[1] }}>
+            {cards.map((account) => (
+              <Pressable
+                key={account.id}
+                accessibilityRole="button"
+                onPress={() => router.push(`/cards/${account.id}`)}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: space[2],
+                  paddingHorizontal: space[4],
+                  paddingVertical: space[2],
+                  backgroundColor: pressed ? colors.surfaceSunken : 'transparent',
+                })}
+              >
+                <CreditCard size={16} color={colors.inkMuted} strokeWidth={1.75} />
+                <Text numberOfLines={1} style={{ flex: 1 }}>
+                  {account.name}
+                </Text>
+                <Amount cents={account.balanceCents} />
+              </Pressable>
+            ))}
+          </Col>
+        </>
+      ) : null}
+      <Divider />
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.push('/accounts')}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: space[4],
+          backgroundColor: pressed ? colors.surfaceSunken : 'transparent',
+        })}
+      >
+        <Text color="link">{t('overview.seeAccounts')}</Text>
+        <ArrowRight size={16} color={colors.link} strokeWidth={1.75} />
+      </Pressable>
+    </Card>
+  );
 
   return (
     <Screen>
@@ -295,40 +358,6 @@ export default function Overview() {
           )}
         </Notice>
       ))}
-      <Card>
-        <Col gap={2}>
-          <Text variant="caption" color="inkMuted" upper>
-            {t('overview.balance')}
-          </Text>
-          <Amount cents={sumCents(cash.map((account) => account.balanceCents))} display />
-        </Col>
-        {cash.map((account) => (
-          <View key={account.id}>
-            <Divider />
-            <Row justify="space-between" gap={space[3]} style={{ paddingTop: space[2] }}>
-              <Text numberOfLines={1} style={{ flexShrink: 1 }}>
-                {account.name}
-              </Text>
-              <Amount cents={account.balanceCents} />
-            </Row>
-          </View>
-        ))}
-      </Card>
-      {cards.length > 0 ? (
-        <Card>
-          <Text variant="heading">{t('overview.cards')}</Text>
-          {cards.map((account) => (
-            <Row key={account.id} justify="space-between" gap={space[3]}>
-              <Text numberOfLines={1} style={{ flexShrink: 1 }}>
-                {account.name}
-              </Text>
-              <Amount cents={account.balanceCents} />
-            </Row>
-          ))}
-        </Card>
-      ) : null}
-      <MonthStepper month={month} onChange={setMonth} />
-      <MonthDashboard month={month} />
       {count > 0 ? (
         <Notice
           tone="warning"
@@ -345,6 +374,8 @@ export default function Overview() {
           {t('overview.uncategorized', { count })}
         </Notice>
       ) : null}
+      <MonthStepper month={month} onChange={setMonth} />
+      <MonthDashboard month={month} aside={balances} />
       <Card gap={0}>
         <Row justify="space-between" style={{ paddingBottom: space[2] }}>
           <Text variant="heading">{t('overview.recent')}</Text>
