@@ -80,7 +80,16 @@ Cloudflare (handled by the lead): proxied DNS record for `facilitu`, SSL/TLS mod
 
 Register the webhook once with the Pluggy API (`POST https://api.pluggy.ai/webhooks` with the API key): `url` `https://facilitu.jonasbpa.dev/api/webhooks/pluggy`, `event` `all`, and `headers` `{ "x-facilitu-webhook-secret": "<PLUGGY_WEBHOOK_SECRET>" }`. The Pluggy source IP (52.67.145.81) can also be enforced with a Cloudflare WAF rule on that path.
 
-Email is log-only in production until a provider is chosen: invites are shared through the link the settings page shows, and password resets are not delivered yet.
+### Email (Resend)
+
+Email stays log-only (`MAIL_TRANSPORT=log`) until Resend is set up; invites can always be shared through the link the settings page shows. To send for real:
+
+1. In Resend, add the domain `facilitu.jonasbpa.dev` (or `jonasbpa.dev`) and create the DNS records it lists on Cloudflare (SPF, DKIM, and optionally DMARC), all DNS-only.
+2. Create an API key with sending access only.
+3. In `/srv/facilitu/.env`: `MAIL_TRANSPORT=resend`, `RESEND_API_KEY=<key>`, and `MAIL_FROM` on the verified domain.
+4. Run `deploy.sh` again (or wait for the next deploy). The api and the worker refuse to start with `resend` and no key.
+
+The api sends account emails (verification, password reset, invites); the worker sends alert digests and the monthly summary on the 1st at 08:00 (America/Sao_Paulo), with links to `APP_ORIGIN`.
 
 ## One-time setup: GitHub
 

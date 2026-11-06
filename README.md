@@ -6,7 +6,9 @@ It starts as a personal tool for one household and is built as a multi-tenant Sa
 
 ## Status
 
-Phases 1 to 4 are done: foundation, accounts and households with row-level security, the Pluggy (MeuPluggy) sync, and transactions with categorization, transfer matching and OFX/CSV imports. Phase 5 (credit cards) is next. See the [plan](docs/PLAN.md).
+Phases 1 to 7 are done: foundation, accounts and households with row-level security, the Pluggy (MeuPluggy) sync, transactions with categorization, transfer matching and OFX/CSV imports, credit cards (bills, installments, commitments), planning (budgets, goals, cash flow forecast, net worth) and insights (dashboard, monthly report, alerts, IRPF helper). The AI assistant from Phase 7 waits for an LLM provider decision. Phase 8 (mobile) is next. See the [plan](docs/PLAN.md).
+
+The project was called Facilitoo until November 2026.
 
 ## Documentation
 

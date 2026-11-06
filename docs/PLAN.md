@@ -1,6 +1,6 @@
 # Facilitu — product and technical plan
 
-Status: Phases 1–4 done · last updated 2026-11-05
+Status: Phases 1–7 done (AI assistant deferred) · last updated 2026-11-06
 
 ## 1. Product
 
@@ -149,13 +149,13 @@ Each phase lands as one or more pull requests to `main`.
 | 2 | Auth and workspace (done) | Sign-up and login, sessions, household, invites, roles, RLS, private accounts |
 | 3 | Pluggy (MeuPluggy) (done; data check pending) | Data check per bank, connections, accounts, initial and incremental sync, webhooks, BullMQ, live sync status |
 | 4 | Transactions (done) | List, filters, bulk edit, split; categorization, rules, merchant memory; transfer matching; OFX/CSV import; manual accounts; export |
-| 5 | Credit cards | Bills (provider and derived), installments, projections, best purchase day |
-| 6 | Planning | Budgets, goals and emergency fund, recurring entries, cash flow forecast, net worth |
-| 7 | Insights | Dashboard, monthly report (page and email), anomaly alerts, IRPF helper, AI assistant |
+| 5 | Credit cards (done) | Bills (provider and derived), installments, projections, best purchase day |
+| 6 | Planning (done) | Budgets, goals and emergency fund, recurring entries, cash flow forecast, net worth |
+| 7 | Insights (done; AI assistant deferred) | Dashboard, monthly report (page and email), anomaly alerts, IRPF helper, AI assistant |
 | 8 | Mobile | Expo app with the core screens, push alerts |
 | 9 | SaaS hardening | Pluggy Connect in production, billing, LGPD, admin, observability, backups, store release |
 
-How each phase is implemented (branching, worktrees, PR split) is decided per phase; Phases 1 to 4 landed as small commits directly on `main`.
+How each phase is implemented (branching, worktrees, PR split) is decided per phase; Phases 1 to 7 landed as small commits directly on `main`.
 
 ### Phase 1 summary
 
@@ -174,7 +174,16 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 - **Sync (Phase 3):** `FinancialDataProvider` and a fetch-based `PluggyProvider` (API key cached in Redis, `/v2/transactions` cursor paging). The first sync reads 365 days once; later syncs read the days since the last one plus a 7-day overlap. Webhooks are authenticated, stored once per `eventId` and only queue a BullMQ job; a daily reconcile catches missed ones. The worker pushes `sync:progress` and `transactions:changed` through Redis pub/sub to the api's socket rooms. Connections are registered by MeuPluggy item id (GET /v2/items is not available for MeuPluggy).
 - **Transactions (Phase 4):** system category tree seeded per workspace with a Pluggy category map; enrichment order rules, then merchant memory, then provider category; transfer matching between the household's own accounts (card bill payments included); filters, cursor pages and totals that skip transfers and ignored rows; bulk edits, splits, manual entries, OFX/CSV import (UTF-8 or Windows-1252, idempotent) and a pt-BR CSV export.
 - **Web:** auth pages, app shell with household switcher and "Ocultar valores", live sync status, accounts, transactions, categories and rules, imports and settings.
-- **Still open from these phases:** the per-bank data check with real MeuPluggy data (sign of card amounts, bills, investments), XLSX export, and an email provider.
+- **Still open from these phases:** the per-bank data check with real MeuPluggy data (sign of card amounts, bills, investments). XLSX export and an email provider (Resend) landed with Phase 5.
+
+### Phases 5–7 summary
+
+- **Rename:** the project became **Facilitu** (package scope `@facilitu`, database role `facilitu_app`, host `facilitu.jonasbpa.dev`). Production was redeployed from an empty database, so the first migrations were renamed in place.
+- **Leftovers of Phase 4:** XLSX export next to the CSV (exceljs, real dates and numbers, no formulas). Email goes through `packages/mail` (render from the `emails` catalog; log, Mailpit or Resend over plain fetch), shared by the api and the worker.
+- **Credit cards (Phase 5):** bills are named by the month they close in; a purchase before the closing date belongs to that bill, one on the closing day or later to the next ("melhor dia de compra" = closing day). Bills are derived from transactions (`packages/domain` cards.ts); provider bills (Pluggy `/bills`, read at most every 20 h per card for the 30-call quota) override the total of the bill with the same due date and add the minimum payment and finance charges. Payments in the next cycle pay a bill; without payment data in the card feed a past bill is never called overdue. Installments carry no purchase id, so purchases are grouped by account, merchant, count, amount and first bill, for both cycle-dated and purchase-dated feeds (to confirm in the data check); installments still to come give the open bill's expected total, six projected bills and the commitments per month.
+- **Planning (Phase 6):** budgets per expense category (subcategories count toward the parent; overlapping budgets refused), goals that follow a linked account's balance when the viewer can see it, the emergency fund suggested at six months of average spending, recurring entries, a day-by-day cash flow forecast of checking, savings and cash through recurring entries and unpaid card bills, and net worth from balances with a monthly history. Balance snapshots are stored per account (daily job) so history respects private accounts.
+- **Insights (Phase 7):** one definition of income and spending everywhere (`packages/db` spending.ts: no transfers, ignored rows, split originals or transfer-kind categories). Dashboard on the overview (month totals against the previous month, 12-month trend, by category, person and card), the monthly report page and email (1st of the month, 08:00, opt-out per member), and the IRPF helper (health, health insurance and education; never pharmacy; CSV export). Alerts are evaluated per member with that member's view after syncs, edits and imports (30 s debounce) and daily at 07:00: budgets at 80% and past 100%, duplicate charges (R$ 20 or more), subscription price increases, fees (IOF, interest, late, annual, bank), card bills due in three days and consents about to expire. One notification per finding (dedupe key), pushed over the socket; the important ones go out in one digest email.
+- **Deferred:** the AI assistant and the LLM categorization fallback wait for the choice of LLM provider.
 
 ## 9. Infrastructure
 
@@ -213,8 +222,7 @@ See [design-system.md](design-system.md). `packages/tokens` (`tokens.json`) is t
 ## 13. Open questions
 
 - What MeuPluggy returns per bank (bills, investments, loans, the sign of card amounts): answered by the Phase 3 data check once the Pluggy credentials are in place.
-- Email provider for reports and alerts.
-- LLM provider and data-minimization rules for the AI assistant.
+- LLM provider and data-minimization rules for the AI assistant (Phase 7 item deferred until this is decided).
 - A per-zone custom Authenticated Origin Pulls certificate, if 443 on the host ever opens beyond Cloudflare (ADR 0012).
 - Move to TypeScript 7 once typescript-eslint supports it (ADR 0011).
 - Backup strategy (deferred).
