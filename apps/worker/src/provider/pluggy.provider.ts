@@ -101,12 +101,22 @@ function accountType(account: PluggyAccount): AccountType {
   return 'OTHER';
 }
 
-/** Day of the month of a provider date, in the household's time zone. */
-function dayOf(value: string | null | undefined): number | null {
-  if (!value) return null;
+/**
+ * Calendar day of a provider date. Bill and card dates are plain dates that Pluggy sends as UTC
+ * midnight (`2026-10-20T00:00:00.000Z`): read in São Paulo they would fall on the day before, so
+ * they are taken as written. Other instants are read in the household's time zone.
+ */
+export function calendarDate(value: string): string | null {
+  if (/^\d{4}-\d{2}-\d{2}(T00:00:00(\.0+)?Z)?$/.test(value)) return value.slice(0, 10);
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return Number(todayIn(HOUSEHOLD_TIME_ZONE, date).slice(8, 10));
+  return todayIn(HOUSEHOLD_TIME_ZONE, date);
+}
+
+/** Day of the month of a provider date. */
+function dayOf(value: string | null | undefined): number | null {
+  const date = value ? calendarDate(value) : null;
+  return date ? Number(date.slice(8, 10)) : null;
 }
 
 const cents = (value: number | null | undefined) =>
@@ -166,7 +176,7 @@ export const pluggyMappers = {
   bill(bill: PluggyBill): ProviderBill {
     return {
       externalId: bill.id,
-      dueDate: todayIn(HOUSEHOLD_TIME_ZONE, new Date(bill.dueDate)),
+      dueDate: calendarDate(bill.dueDate) ?? todayIn(HOUSEHOLD_TIME_ZONE),
       totalCents: Math.abs(cents(bill.totalAmount) ?? 0),
       minimumPaymentCents: cents(bill.minimumPaymentAmount),
       financeCharges: (bill.financeCharges ?? [])

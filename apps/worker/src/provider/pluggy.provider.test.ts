@@ -41,6 +41,20 @@ describe('pluggyMappers', () => {
     });
   });
 
+  it('keeps plain dates sent as UTC midnight on their own day', () => {
+    expect(pluggyMappers.bill({ id: 'b', dueDate: '2026-10-20T00:00:00.000Z' }).dueDate).toBe(
+      '2026-10-20',
+    );
+    expect(
+      pluggyMappers.account({
+        id: 'a',
+        type: 'CREDIT',
+        subtype: 'CREDIT_CARD',
+        creditData: { balanceDueDate: '2026-10-20' },
+      }).dueDay,
+    ).toBe(20);
+  });
+
   it('maps items, keeping only codes', () => {
     expect(
       pluggyMappers.item({
