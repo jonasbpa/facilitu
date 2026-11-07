@@ -20,8 +20,10 @@ import { Route as AppForecastRouteImport } from './routes/_app/forecast'
 import { Route as AppGoalsRouteImport } from './routes/_app/goals'
 import { Route as AppImportRouteImport } from './routes/_app/import'
 import { Route as AppIrpfRouteImport } from './routes/_app/irpf'
+import { Route as AppMoreRouteImport } from './routes/_app/more'
 import { Route as AppNetWorthRouteImport } from './routes/_app/net-worth'
 import { Route as AppNotificationsRouteImport } from './routes/_app/notifications'
+import { Route as AppPlanRouteImport } from './routes/_app/plan'
 import { Route as AppReportRouteImport } from './routes/_app/report'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTransactionsRouteImport } from './routes/_app/transactions'
@@ -89,6 +91,11 @@ const AppIrpfRoute = AppIrpfRouteImport.update({
   path: '/irpf',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMoreRoute = AppMoreRouteImport.update({
+  id: '/more',
+  path: '/more',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppNetWorthRoute = AppNetWorthRouteImport.update({
   id: '/net-worth',
   path: '/net-worth',
@@ -97,6 +104,11 @@ const AppNetWorthRoute = AppNetWorthRouteImport.update({
 const AppNotificationsRoute = AppNotificationsRouteImport.update({
   id: '/notifications',
   path: '/notifications',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPlanRoute = AppPlanRouteImport.update({
+  id: '/plan',
+  path: '/plan',
   getParentRoute: () => AppRoute,
 } as any)
 const AppReportRoute = AppReportRouteImport.update({
@@ -175,8 +187,10 @@ export interface FileRoutesByFullPath {
   '/goals': typeof AppGoalsRoute
   '/import': typeof AppImportRoute
   '/irpf': typeof AppIrpfRoute
+  '/more': typeof AppMoreRoute
   '/net-worth': typeof AppNetWorthRoute
   '/notifications': typeof AppNotificationsRoute
+  '/plan': typeof AppPlanRoute
   '/report': typeof AppReportRoute
   '/settings': typeof AppSettingsRoute
   '/transactions': typeof AppTransactionsRoute
@@ -201,8 +215,10 @@ export interface FileRoutesByTo {
   '/goals': typeof AppGoalsRoute
   '/import': typeof AppImportRoute
   '/irpf': typeof AppIrpfRoute
+  '/more': typeof AppMoreRoute
   '/net-worth': typeof AppNetWorthRoute
   '/notifications': typeof AppNotificationsRoute
+  '/plan': typeof AppPlanRoute
   '/report': typeof AppReportRoute
   '/settings': typeof AppSettingsRoute
   '/transactions': typeof AppTransactionsRoute
@@ -229,8 +245,10 @@ export interface FileRoutesById {
   '/_app/goals': typeof AppGoalsRoute
   '/_app/import': typeof AppImportRoute
   '/_app/irpf': typeof AppIrpfRoute
+  '/_app/more': typeof AppMoreRoute
   '/_app/net-worth': typeof AppNetWorthRoute
   '/_app/notifications': typeof AppNotificationsRoute
+  '/_app/plan': typeof AppPlanRoute
   '/_app/report': typeof AppReportRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/transactions': typeof AppTransactionsRoute
@@ -258,8 +276,10 @@ export interface FileRouteTypes {
     | '/goals'
     | '/import'
     | '/irpf'
+    | '/more'
     | '/net-worth'
     | '/notifications'
+    | '/plan'
     | '/report'
     | '/settings'
     | '/transactions'
@@ -284,8 +304,10 @@ export interface FileRouteTypes {
     | '/goals'
     | '/import'
     | '/irpf'
+    | '/more'
     | '/net-worth'
     | '/notifications'
+    | '/plan'
     | '/report'
     | '/settings'
     | '/transactions'
@@ -311,8 +333,10 @@ export interface FileRouteTypes {
     | '/_app/goals'
     | '/_app/import'
     | '/_app/irpf'
+    | '/_app/more'
     | '/_app/net-worth'
     | '/_app/notifications'
+    | '/_app/plan'
     | '/_app/report'
     | '/_app/settings'
     | '/_app/transactions'
@@ -413,6 +437,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIrpfRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/more': {
+      id: '/_app/more'
+      path: '/more'
+      fullPath: '/more'
+      preLoaderRoute: typeof AppMoreRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/net-worth': {
       id: '/_app/net-worth'
       path: '/net-worth'
@@ -425,6 +456,13 @@ declare module '@tanstack/react-router' {
       path: '/notifications'
       fullPath: '/notifications'
       preLoaderRoute: typeof AppNotificationsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/plan': {
+      id: '/_app/plan'
+      path: '/plan'
+      fullPath: '/plan'
+      preLoaderRoute: typeof AppPlanRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/report': {
@@ -530,8 +568,10 @@ interface AppRouteChildren {
   AppGoalsRoute: typeof AppGoalsRoute
   AppImportRoute: typeof AppImportRoute
   AppIrpfRoute: typeof AppIrpfRoute
+  AppMoreRoute: typeof AppMoreRoute
   AppNetWorthRoute: typeof AppNetWorthRoute
   AppNotificationsRoute: typeof AppNotificationsRoute
+  AppPlanRoute: typeof AppPlanRoute
   AppReportRoute: typeof AppReportRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppTransactionsRoute: typeof AppTransactionsRoute
@@ -549,8 +589,10 @@ const AppRouteChildren: AppRouteChildren = {
   AppGoalsRoute: AppGoalsRoute,
   AppImportRoute: AppImportRoute,
   AppIrpfRoute: AppIrpfRoute,
+  AppMoreRoute: AppMoreRoute,
   AppNetWorthRoute: AppNetWorthRoute,
   AppNotificationsRoute: AppNotificationsRoute,
+  AppPlanRoute: AppPlanRoute,
   AppReportRoute: AppReportRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppTransactionsRoute: AppTransactionsRoute,

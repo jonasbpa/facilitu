@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { cx, focusRing } from '../lib/cx';
 
 import { type ButtonVariant, buttonClass } from '../lib/controls';
+import { usePageTitle } from '../lib/page-title';
 import { PortalContainer } from '../lib/portal-container';
 
 export {
@@ -129,11 +130,17 @@ export function Card({
   );
 }
 
-/** Page title in Bricolage Grotesque: the one display face of the screen. */
+/** Page title in Bricolage Grotesque; on phones it moves to the top bar and the actions stay. */
 export function PageHeader({ title, actions }: { title: string; actions?: ReactNode }) {
+  usePageTitle(title);
   return (
-    <header className="flex flex-wrap items-center justify-between gap-4">
-      <h1 className="font-display text-display-title text-ink">{title}</h1>
+    <header
+      className={cx(
+        'flex flex-wrap items-center justify-between gap-4',
+        actions ? undefined : 'max-md:contents',
+      )}
+    >
+      <h1 className="font-display text-display-title text-ink max-md:sr-only">{title}</h1>
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
     </header>
   );

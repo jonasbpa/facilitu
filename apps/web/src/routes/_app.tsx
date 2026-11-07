@@ -1,22 +1,27 @@
-import {
-  isApiError,
-  meQueryOptions,
-  notificationsQueryOptions,
-  queryKeys,
-} from '@facilitu/api-client';
+import { isApiError, meQueryOptions, notificationsQueryOptions } from '@facilitu/api-client';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, Outlet, redirect, useNavigate } from '@tanstack/react-router';
+import {
+  createFileRoute,
+  Outlet,
+  redirect,
+  useNavigate,
+  useRouterState,
+} from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { apiClient, onSessionExpired } from '../api';
+import { MobileTabBar, MobileTopBar } from '../components/mobile-shell';
 import { NewHouseholdDialog } from '../components/new-household-dialog';
 import { Sidebar } from '../components/sidebar';
 import { Notice } from '../components/ui';
 import { cx, focusRing } from '../lib/cx';
 import { HideValuesProvider } from '../lib/hide-values';
+import { isTabRoot } from '../lib/mobile-routes';
+import { PageTitleContext } from '../lib/page-title';
 import { useRealtime } from '../lib/realtime';
 import { RealtimeStatusContext } from '../lib/realtime-status';
+import { useSessionActions } from '../lib/session-actions';
 import { useSidebarCollapsed } from '../lib/sidebar-collapsed';
 import { useWebPushSession } from '../lib/web-push';
 
@@ -66,62 +71,60 @@ function Shell() {
     [navigate, queryClient],
   );
 
-  const logout = useMutation({
-    mutationFn: () => apiClient.logout(),
-    onSettled: async () => {
-      queryClient.clear();
-      await navigate({ to: '/login' });
-    },
-  });
-  const switchWorkspace = useMutation({
-    mutationFn: (workspaceId: string) => apiClient.switchWorkspace(workspaceId),
-    onSuccess: async (next) => {
-      queryClient.setQueryData(queryKeys.me(), next);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.finance() });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.workspace() });
-    },
-  });
+  const { logout, switchWorkspace } = useSessionActions();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const tabRoot = isTabRoot(pathname);
+  const [pageTitle, setPageTitle] = useState<string | null>(null);
   const [creatingHousehold, setCreatingHousehold] = useState(false);
   const resend = useMutation({ mutationFn: () => apiClient.resendVerification() });
 
   return (
     <RealtimeStatusContext value={syncing}>
-      <div className="min-h-(--app-height) bg-surface-sunken md:flex">
-        <Sidebar
-          me={me}
-          unread={unread}
-          collapsed={collapsed}
-          onCollapsedChange={setCollapsed}
-          onSwitchWorkspace={(workspaceId) => switchWorkspace.mutate(workspaceId)}
-          onCreateWorkspace={() => setCreatingHousehold(true)}
-          onLogout={() => logout.mutate()}
-        />
-        <div className="min-w-0 flex-1 md:py-2 md:pr-2">
-          <main className="min-h-(--app-height) border-t border-line bg-surface md:h-[calc(var(--app-height)-1rem)] md:min-h-0 md:overflow-y-auto md:rounded-lg md:border">
-            <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
-              {!me.user.emailVerified ? (
-                <Notice tone="warning">
-                  {resend.isSuccess ? t('auth.verifyBanner.sent') : t('auth.verifyBanner.text')}{' '}
-                  {resend.isSuccess ? null : (
-                    <button
-                      type="button"
-                      className={cx('rounded-sm underline underline-offset-4', focusRing)}
-                      onClick={() => resend.mutate()}
-                    >
-                      {t('auth.verifyBanner.resend')}
-                    </button>
-                  )}
-                </Notice>
-              ) : null}
-              {me.workspace ? (
-                <Outlet />
-              ) : (
-                <Notice tone="warning">{t('errors:NO_WORKSPACE')}</Notice>
+      <PageTitleContext value={setPageTitle}>
+        <div className="min-h-(--app-height) bg-surface md:flex md:bg-surface-sunken">
+          <Sidebar
+            me={me}
+            unread={unread}
+            collapsed={collapsed}
+            onCollapsedChange={setCollapsed}
+            onSwitchWorkspace={(workspaceId) => switchWorkspace.mutate(workspaceId)}
+            onCreateWorkspace={() => setCreatingHousehold(true)}
+            onLogout={() => logout.mutate()}
+          />
+          <MobileTopBar pathname={pathname} title={pageTitle} unread={unread} />
+          <div className="min-w-0 flex-1 md:py-2 md:pr-2">
+            <main
+              className={cx(
+                'bg-surface md:h-[calc(var(--app-height)-1rem)] md:overflow-y-auto md:rounded-lg md:border md:border-line',
+                tabRoot && 'max-md:pb-16',
               )}
-            </div>
-          </main>
+            >
+              <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-2 pb-6 md:px-8 md:py-8">
+                {!me.user.emailVerified ? (
+                  <Notice tone="warning">
+                    {resend.isSuccess ? t('auth.verifyBanner.sent') : t('auth.verifyBanner.text')}{' '}
+                    {resend.isSuccess ? null : (
+                      <button
+                        type="button"
+                        className={cx('rounded-sm underline underline-offset-4', focusRing)}
+                        onClick={() => resend.mutate()}
+                      >
+                        {t('auth.verifyBanner.resend')}
+                      </button>
+                    )}
+                  </Notice>
+                ) : null}
+                {me.workspace ? (
+                  <Outlet />
+                ) : (
+                  <Notice tone="warning">{t('errors:NO_WORKSPACE')}</Notice>
+                )}
+              </div>
+            </main>
+          </div>
+          {tabRoot ? <MobileTabBar /> : null}
         </div>
-      </div>
+      </PageTitleContext>
       {creatingHousehold ? (
         <NewHouseholdDialog
           onClose={() => setCreatingHousehold(false)}

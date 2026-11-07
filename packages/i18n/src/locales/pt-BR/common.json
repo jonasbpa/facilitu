@@ -39,6 +39,7 @@
   },
   "nav": {
     "menu": "Menu principal",
+    "back": "Voltar",
     "overview": "Visão geral",
     "accounts": "Contas",
     "transactions": "Lançamentos",

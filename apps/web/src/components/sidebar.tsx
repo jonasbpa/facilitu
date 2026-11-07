@@ -27,7 +27,7 @@ import {
   Tags,
   Target,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { cx, focusRing } from '../lib/cx';
@@ -123,14 +123,12 @@ function NavItem({
   label,
   exact = false,
   collapsed,
-  badge,
 }: {
-  to: NavTo | '/notifications';
+  to: NavTo;
   icon: LucideIcon;
   label: string;
   exact?: boolean;
   collapsed: boolean;
-  badge?: ReactNode;
 }) {
   return (
     <Link
@@ -148,7 +146,6 @@ function NavItem({
     >
       <Icon aria-hidden className="size-[18px] shrink-0" strokeWidth={1.75} />
       {collapsed ? null : <span className="flex-1">{label}</span>}
-      {badge}
     </Link>
   );
 }
@@ -176,23 +173,11 @@ export function Sidebar({
   const [accountOpen, setAccountOpen] = useState(false);
   const household = me.workspace?.name ?? '';
 
-  const unreadBadge =
-    unread > 0 ? (
-      <span
-        className={cx(
-          'rounded-full bg-danger text-[11px] leading-4 font-semibold text-on-danger tabular-nums',
-          collapsed ? 'absolute -top-0.5 -right-0.5 min-w-4 px-1' : 'px-1.5',
-        )}
-      >
-        <span className="sr-only">{t('notifications.unread', { count: unread })}</span>
-        <span aria-hidden>{unread}</span>
-      </span>
-    ) : null;
-
   return (
     <aside
       className={cx(
-        'flex shrink-0 flex-col gap-4 px-3 pt-4 pb-3',
+        // Phones get the tab bar and top bar instead (mobile-shell.tsx).
+        'hidden shrink-0 flex-col gap-4 px-3 pt-4 pb-3 md:flex',
         'md:sticky md:top-0 md:h-(--app-height)',
         collapsed ? 'md:w-[60px] md:items-center md:px-2' : 'md:w-60',
       )}
@@ -333,21 +318,16 @@ export function Sidebar({
         </Popover.Portal>
       </Popover.Root>
 
-      <nav
-        aria-label={t('nav.menu')}
-        className={cx(
-          'min-h-0 flex-1 overflow-x-auto md:-mx-1 md:overflow-x-visible md:overflow-y-auto md:px-1',
-        )}
-      >
-        <ul className="flex gap-1 md:flex-col md:gap-4">
+      <nav aria-label={t('nav.menu')} className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+        <ul className="flex flex-col gap-4">
           {navGroups.map((group) => (
-            <li key={group.key} className="contents md:block">
+            <li key={group.key}>
               {collapsed ? null : (
-                <p className="hidden px-2.5 pb-1.5 text-[11px] leading-4 font-semibold tracking-[0.08em] text-ink-muted uppercase md:block">
+                <p className="px-2.5 pb-1.5 text-[11px] leading-4 font-semibold tracking-[0.08em] text-ink-muted uppercase">
                   {t(`nav.groups.${group.key}`)}
                 </p>
               )}
-              <ul className="contents md:flex md:flex-col md:gap-0.5">
+              <ul className="flex flex-col gap-0.5">
                 {group.items.map(({ to, key, icon }) => (
                   <li key={to}>
                     <NavItem
@@ -362,15 +342,6 @@ export function Sidebar({
               </ul>
             </li>
           ))}
-          <li className="md:hidden">
-            <NavItem
-              to="/notifications"
-              icon={Bell}
-              label={t('nav.notifications')}
-              collapsed={false}
-              badge={unreadBadge}
-            />
-          </li>
         </ul>
       </nav>
 
