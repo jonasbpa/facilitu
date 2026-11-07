@@ -1,9 +1,11 @@
 import { meQueryOptions } from '@facilitu/api-client';
+import type { Role } from '@facilitu/contracts';
 import { space } from '@facilitu/tokens';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { Platform, View } from 'react-native';
 
+import { AssistantBubble } from '@/components/assistant-bubble';
 import { Button, Col, ErrorNotice, Loading, Notice } from '@/components/ui';
 import { apiClient } from '@/lib/api';
 import { errorMessage, useT } from '@/lib/i18n';
@@ -18,23 +20,34 @@ function PushBridge() {
   return null;
 }
 
-function Shell({ workspaceId, userId }: { workspaceId: string | null; userId: string }) {
+function Shell({
+  workspaceId,
+  userId,
+  role,
+}: {
+  workspaceId: string | null;
+  userId: string;
+  role: Role | null;
+}) {
   const { colors } = useTheme();
   const syncing = useRealtime(workspaceId, userId);
   return (
     <RealtimeStatusContext value={syncing}>
       {Platform.OS === 'web' ? null : <PushBridge />}
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: colors.surface },
-          headerTintColor: colors.ink,
-          headerTitleStyle: { fontFamily: faces.semibold, fontSize: 18 },
-          headerShadowVisible: false,
-          contentStyle: { backgroundColor: colors.surface },
-        }}
-      >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      </Stack>
+      <View style={{ flex: 1 }}>
+        <Stack
+          screenOptions={{
+            headerStyle: { backgroundColor: colors.surface },
+            headerTintColor: colors.ink,
+            headerTitleStyle: { fontFamily: faces.semibold, fontSize: 18 },
+            headerShadowVisible: false,
+            contentStyle: { backgroundColor: colors.surface },
+          }}
+        >
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        </Stack>
+        <AssistantBubble key={workspaceId} role={role} />
+      </View>
     </RealtimeStatusContext>
   );
 }
@@ -51,7 +64,13 @@ export default function AppLayout() {
   });
 
   if (me.data?.workspace) {
-    return <Shell workspaceId={me.data.workspace.id} userId={me.data.user.id} />;
+    return (
+      <Shell
+        workspaceId={me.data.workspace.id}
+        userId={me.data.user.id}
+        role={me.data.workspace.role}
+      />
+    );
   }
   return (
     <View

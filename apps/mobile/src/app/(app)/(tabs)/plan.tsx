@@ -1,14 +1,6 @@
 import { space } from '@facilitu/tokens';
 import { router } from 'expo-router';
-import {
-  ChartLine,
-  FileText,
-  Gauge,
-  MessageCircle,
-  Receipt,
-  Scale,
-  Target,
-} from 'lucide-react-native';
+import { ChartLine, FileText, Gauge, Receipt, Scale, Target } from 'lucide-react-native';
 import { View } from 'react-native';
 
 import { Card, Col, Divider, NavRow, Screen, SectionLabel } from '@/components/ui';
@@ -51,7 +43,6 @@ export default function Plan() {
         items={[
           { href: '/report', label: t('nav.report'), icon: FileText },
           { href: '/irpf', label: t('nav.irpf'), icon: Receipt },
-          { href: '/assistant', label: t('nav.assistant'), icon: MessageCircle },
         ]}
       />
     </Screen>
