@@ -453,6 +453,8 @@
     "sessions": "Aparelhos conectados",
     "sessionsBody": "Desconecte um aparelho que você não reconhece.",
     "unknownDevice": "Aparelho desconhecido",
+    "deviceName": "{{browser}} no {{system}}",
+    "appDevice": "App Facilitu no {{system}}",
     "lastUsed": "Último uso em {{date}}",
     "thisDevice": "Este aparelho",
     "signOutDevice": "Desconectar",

@@ -3,6 +3,7 @@ export * from './cards.js';
 export * from './categories.js';
 export * from './categorize.js';
 export * from './dates.js';
+export * from './devices.js';
 export * from './imports.js';
 export * from './connections.js';
 export * from './mask-money.js';

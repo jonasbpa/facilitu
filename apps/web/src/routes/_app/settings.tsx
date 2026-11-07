@@ -12,6 +12,7 @@ import {
   roles,
   type WorkspacePhotoSlot,
 } from '@facilitu/contracts';
+import { describeUserAgent } from '@facilitu/domain';
 import { formatDate } from '@facilitu/i18n';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -52,7 +53,7 @@ import {
   TextField,
 } from '../../components/ui';
 import { cx, focusRing } from '../../lib/cx';
-import { errorMessage, fieldErrors } from '../../lib/errors';
+import { type AppT, errorMessage, fieldErrors } from '../../lib/errors';
 
 const sections = [
   'profile',
@@ -822,12 +823,14 @@ function PasswordSection() {
   );
 }
 
-/**
- * Phones and the Expo app identify themselves; anything else counts as a computer. Android builds
- * before the app named itself sent OkHttp's default.
- */
-function isMobile(userAgent: string | null): boolean {
-  return /android|iphone|ipad|mobile|facilitu\/|okhttp\//i.test(userAgent ?? '');
+/** "Edge no Windows" from the session's User-Agent; the raw header when it is not recognised. */
+function deviceLabel(t: AppT, userAgent: string | null): string {
+  const device = describeUserAgent(userAgent);
+  if (device.client === 'app') return t('settings.appDevice', { system: device.system });
+  if (device.browser && device.system) {
+    return t('settings.deviceName', { browser: device.browser, system: device.system });
+  }
+  return userAgent ?? t('settings.unknownDevice');
 }
 
 function SessionsSection() {
@@ -842,7 +845,7 @@ function SessionsSection() {
     <SettingsSection title={t('settings.sessions')} description={t('settings.sessionsBody')}>
       <ul className="-mx-5 -mb-5 flex flex-col divide-y divide-line border-t border-line">
         {(sessions.data ?? []).map((session) => {
-          const Icon = isMobile(session.userAgent) ? Smartphone : Monitor;
+          const Icon = describeUserAgent(session.userAgent).mobile ? Smartphone : Monitor;
           return (
             <li key={session.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
               <span
@@ -852,7 +855,9 @@ function SessionsSection() {
                 <Icon className="size-[18px]" strokeWidth={1.75} />
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{session.userAgent ?? t('settings.unknownDevice')}</span>
+                <span className="truncate" title={session.userAgent ?? undefined}>
+                  {deviceLabel(t, session.userAgent)}
+                </span>
                 <span className="text-caption text-ink-muted normal-case">
                   {t('settings.lastUsed', { date: formatDate(session.lastUsedAt, 'sentence') })}
                 </span>

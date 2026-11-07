@@ -1,6 +1,7 @@
 import { queryKeys } from '@facilitu/api-client';
 import type { AuthResponse } from '@facilitu/contracts';
 import { isMfaChallenge } from '@facilitu/contracts';
+import { describeUserAgent } from '@facilitu/domain';
 import { formatDate } from '@facilitu/i18n';
 import {
   browserSupportsWebAuthn,
@@ -15,7 +16,7 @@ import { Fingerprint, KeyRound } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { apiClient } from '../api';
-import { errorMessage } from '../lib/errors';
+import { type AppT, errorMessage } from '../lib/errors';
 import { SettingsSection } from './settings-layout';
 import { Button, Notice, StatusPill } from './ui';
 
@@ -28,28 +29,8 @@ function cancelled(error: unknown): boolean {
 }
 
 /** "Chrome no Windows": enough to tell passkeys apart in the list. */
-function deviceName(t: (key: string, options?: Record<string, string>) => string): string {
-  const ua = navigator.userAgent;
-  const browser = /Edg\//.test(ua)
-    ? 'Edge'
-    : /Firefox\//.test(ua)
-      ? 'Firefox'
-      : /Chrome\//.test(ua)
-        ? 'Chrome'
-        : /Safari\//.test(ua)
-          ? 'Safari'
-          : null;
-  const system = /Windows/.test(ua)
-    ? 'Windows'
-    : /Android/.test(ua)
-      ? 'Android'
-      : /iPhone|iPad/.test(ua)
-        ? 'iOS'
-        : /Mac OS/.test(ua)
-          ? 'macOS'
-          : /Linux/.test(ua)
-            ? 'Linux'
-            : null;
+function deviceName(t: AppT): string {
+  const { browser, system } = describeUserAgent(navigator.userAgent);
   return browser && system
     ? t('settings.passkeys.defaultName', { browser, system })
     : t('settings.passkeys.unknownDevice');
@@ -116,7 +97,7 @@ export function PasskeySettings() {
       });
       return apiClient.registerPasskey(
         credential as unknown as Record<string, unknown>,
-        deviceName(t as never),
+        deviceName(t),
       );
     },
     onSuccess: refresh,
