@@ -17,7 +17,6 @@ import {
   LayoutDashboard,
   LogOut,
   type LucideIcon,
-  MessageCircle,
   MoreVertical,
   PanelLeft,
   Plus,
@@ -46,7 +45,6 @@ type NavTo =
   | '/net-worth'
   | '/report'
   | '/irpf'
-  | '/assistant'
   | '/categories'
   | '/import'
   | '/settings';
@@ -62,7 +60,6 @@ type NavKey =
   | 'netWorth'
   | 'report'
   | 'irpf'
-  | 'assistant'
   | 'categories'
   | 'import'
   | 'settings';
@@ -96,7 +93,6 @@ const navGroups: NavGroup[] = [
     items: [
       { to: '/report', key: 'report', icon: FileText },
       { to: '/irpf', key: 'irpf', icon: Receipt },
-      { to: '/assistant', key: 'assistant', icon: MessageCircle },
     ],
   },
   {

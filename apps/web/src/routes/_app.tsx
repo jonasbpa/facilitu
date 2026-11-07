@@ -7,14 +7,16 @@ import {
   useNavigate,
   useRouterState,
 } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { apiClient, onSessionExpired } from '../api';
+import { AssistantWidget } from '../components/assistant-widget';
 import { MobileTabBar, MobileTopBar } from '../components/mobile-shell';
 import { NewHouseholdDialog } from '../components/new-household-dialog';
 import { Sidebar } from '../components/sidebar';
 import { Notice } from '../components/ui';
+import { AssistantStateContext } from '../lib/assistant-state';
 import { cx, focusRing } from '../lib/cx';
 import { HideValuesProvider } from '../lib/hide-values';
 import { isTabRoot } from '../lib/mobile-routes';
@@ -75,58 +77,67 @@ function Shell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const tabRoot = isTabRoot(pathname);
   const [pageTitle, setPageTitle] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const assistant = useMemo(() => ({ conversationId, setConversationId }), [conversationId]);
   const [creatingHousehold, setCreatingHousehold] = useState(false);
   const resend = useMutation({ mutationFn: () => apiClient.resendVerification() });
 
   return (
     <RealtimeStatusContext value={syncing}>
       <PageTitleContext value={setPageTitle}>
-        <div className="min-h-(--app-height) bg-surface md:flex md:bg-surface-sunken">
-          <Sidebar
-            me={me}
-            unread={unread}
-            collapsed={collapsed}
-            onCollapsedChange={setCollapsed}
-            onSwitchWorkspace={(workspaceId) => switchWorkspace.mutate(workspaceId)}
-            onCreateWorkspace={() => setCreatingHousehold(true)}
-            onLogout={() => logout.mutate()}
-          />
-          <MobileTopBar pathname={pathname} title={pageTitle} unread={unread} />
-          <div className="min-w-0 flex-1 md:py-2 md:pr-2">
-            <main
-              className={cx(
-                'bg-surface md:h-[calc(var(--app-height)-1rem)] md:overflow-y-auto md:rounded-lg md:border md:border-line',
-                tabRoot && 'max-md:pb-16',
-              )}
-            >
-              <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-2 pb-6 md:px-8 md:py-8">
-                {/* Phones show it on the overview only, like the Android app. */}
-                {!me.user.emailVerified ? (
-                  <div className={pathname === '/' ? undefined : 'max-md:hidden'}>
-                    <Notice tone="warning">
-                      {resend.isSuccess ? t('auth.verifyBanner.sent') : t('auth.verifyBanner.text')}{' '}
-                      {resend.isSuccess ? null : (
-                        <button
-                          type="button"
-                          className={cx('rounded-sm underline underline-offset-4', focusRing)}
-                          onClick={() => resend.mutate()}
-                        >
-                          {t('auth.verifyBanner.resend')}
-                        </button>
-                      )}
-                    </Notice>
-                  </div>
-                ) : null}
-                {me.workspace ? (
-                  <Outlet />
-                ) : (
-                  <Notice tone="warning">{t('errors:NO_WORKSPACE')}</Notice>
+        <AssistantStateContext value={assistant}>
+          <div className="min-h-(--app-height) bg-surface md:flex md:bg-surface-sunken">
+            <Sidebar
+              me={me}
+              unread={unread}
+              collapsed={collapsed}
+              onCollapsedChange={setCollapsed}
+              onSwitchWorkspace={(workspaceId) => switchWorkspace.mutate(workspaceId)}
+              onCreateWorkspace={() => setCreatingHousehold(true)}
+              onLogout={() => logout.mutate()}
+            />
+            <MobileTopBar pathname={pathname} title={pageTitle} unread={unread} />
+            <div className="min-w-0 flex-1 md:py-2 md:pr-2">
+              <main
+                className={cx(
+                  'bg-surface md:h-[calc(var(--app-height)-1rem)] md:overflow-y-auto md:rounded-lg md:border md:border-line',
+                  tabRoot && 'max-md:pb-16',
                 )}
-              </div>
-            </main>
+              >
+                <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-2 pb-6 md:px-8 md:py-8">
+                  {/* Phones show it on the overview only, like the Android app. */}
+                  {!me.user.emailVerified ? (
+                    <div className={pathname === '/' ? undefined : 'max-md:hidden'}>
+                      <Notice tone="warning">
+                        {resend.isSuccess
+                          ? t('auth.verifyBanner.sent')
+                          : t('auth.verifyBanner.text')}{' '}
+                        {resend.isSuccess ? null : (
+                          <button
+                            type="button"
+                            className={cx('rounded-sm underline underline-offset-4', focusRing)}
+                            onClick={() => resend.mutate()}
+                          >
+                            {t('auth.verifyBanner.resend')}
+                          </button>
+                        )}
+                      </Notice>
+                    </div>
+                  ) : null}
+                  {me.workspace ? (
+                    <Outlet />
+                  ) : (
+                    <Notice tone="warning">{t('errors:NO_WORKSPACE')}</Notice>
+                  )}
+                </div>
+              </main>
+            </div>
+            {tabRoot ? <MobileTabBar /> : null}
+            {me.workspace ? (
+              <AssistantWidget key={me.workspace.id} role={me.workspace.role} pathname={pathname} />
+            ) : null}
           </div>
-          {tabRoot ? <MobileTabBar /> : null}
-        </div>
+        </AssistantStateContext>
       </PageTitleContext>
       {creatingHousehold ? (
         <NewHouseholdDialog

@@ -64,7 +64,10 @@ export function MobileTopBar({
         aria-hidden
         className="fixed inset-x-0 top-0 z-30 h-[env(safe-area-inset-top)] bg-surface md:hidden"
       />
-      <header className="sticky top-[env(safe-area-inset-top)] z-30 flex h-14 items-center gap-1 bg-surface px-2 md:hidden">
+      <header
+        data-mobile-topbar
+        className="sticky top-[env(safe-area-inset-top)] z-30 flex h-14 items-center gap-1 bg-surface px-2 md:hidden"
+      >
         {root ? null : (
           <IconButton label={t('nav.back')} onClick={back}>
             <ArrowLeft aria-hidden className="size-5" strokeWidth={1.75} />
@@ -123,6 +126,7 @@ export function MobileTabBar() {
   const { t } = useTranslation('common');
   return (
     <nav
+      data-mobile-tabbar
       aria-label={t('nav.menu')}
       className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface-raised pb-[env(safe-area-inset-bottom)] md:hidden"
     >

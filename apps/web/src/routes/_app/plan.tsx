@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { ChartLine, FileText, Gauge, MessageCircle, Receipt, Scale, Target } from 'lucide-react';
+import { ChartLine, FileText, Gauge, Receipt, Scale, Target } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { NavList } from '../../components/nav-list';
@@ -29,7 +29,6 @@ function PlanPage() {
         items={[
           { to: '/report', label: t('nav.report'), icon: FileText },
           { to: '/irpf', label: t('nav.irpf'), icon: Receipt },
-          { to: '/assistant', label: t('nav.assistant'), icon: MessageCircle },
         ]}
       />
     </>

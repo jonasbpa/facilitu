@@ -834,6 +834,11 @@
   },
   "assistant": {
     "title": "Assistente",
+    "open": "Abrir o assistente",
+    "close": "Fechar o assistente",
+    "expand": "Abrir em tela cheia",
+    "back": "Voltar para a conversa",
+    "bubbleHint": "Toque para abrir. Arraste para mudar de lugar.",
     "new": "Nova conversa",
     "conversations": "Conversas",
     "noConversations": "Suas conversas aparecem aqui. Só você as vê.",
