@@ -137,7 +137,9 @@ export async function loadCardStates(
       id: row.id,
       date,
       amountCents,
-      isPayment: row.transferPairId !== null || row.category?.key === 'card_payment',
+      // Only money arriving on the card pays a bill; what leaves it is always a charge.
+      isPayment:
+        amountCents > 0 && (row.transferPairId !== null || row.category?.key === 'card_payment'),
       categoryId: row.categoryId,
     });
     movements.set(row.accountId, list);
