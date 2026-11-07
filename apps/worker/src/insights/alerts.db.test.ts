@@ -180,6 +180,22 @@ describe.skipIf(!url)('alerts and monthly reports (PostgreSQL)', () => {
       expect(pushes).toHaveLength(0);
     });
 
+    it('hands over the encryption keys of a browser', async () => {
+      await device(ana, 'https://web.push.apple.com/ana');
+      await db.pushDevice.update({
+        where: { token: 'https://web.push.apple.com/ana' },
+        data: { platform: 'web', webP256dh: 'p256dh', webAuth: 'auth' },
+      });
+      await setup();
+      await alerts.evaluate(workspaceId, now);
+      expect(pushes).toMatchObject([
+        {
+          to: 'https://web.push.apple.com/ana',
+          webKeys: { p256dh: 'p256dh', auth: 'auth' },
+        },
+      ]);
+    });
+
     it('skips members who turned push off and phones that signed out', async () => {
       await device(ana, 'ExponentPushToken[signed-out]', now);
       await device(bia, 'ExponentPushToken[bia]');

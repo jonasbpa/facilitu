@@ -201,7 +201,8 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 - **Sessions:** tokens in secure storage through a `TokenStore` in `packages/api-client`. A refresh that cannot reach the API no longer ends the session, on the web too.
 - **Push:** `PushDevice` per session, `notifyByPush` per member, and one generic message per alert evaluation through Expo.
 - **Checked on an Android phone (first EAS build, 2026-11-06):** push and opening the alerts screen from it, staying signed in, the assistant's streaming, statement import, export sharing, icon and splash screen.
-- **Still open:** `assetlinks.json` for links from emails, iOS, and a store release (Phase 9).
+- **iOS without a paid account ([ADR 0016](adr/0016-installable-web-and-web-push.md)):** the site installs from Safari to the Home Screen and receives alerts through web push.
+- **Still open:** `assetlinks.json` for links from emails, the native iOS app, and a store release (Phase 9).
 
 ## 9. Infrastructure
 

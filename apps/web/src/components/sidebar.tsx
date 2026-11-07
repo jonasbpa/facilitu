@@ -193,7 +193,7 @@ export function Sidebar({
     <aside
       className={cx(
         'flex shrink-0 flex-col gap-4 px-3 pt-4 pb-3',
-        'md:sticky md:top-0 md:h-dvh',
+        'md:sticky md:top-0 md:h-(--app-height)',
         collapsed ? 'md:w-[60px] md:items-center md:px-2' : 'md:w-60',
       )}
     >

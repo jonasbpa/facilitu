@@ -314,7 +314,7 @@ export class AlertsService {
         userId: user.id,
         session: { revokedAt: null, expiresAt: { gt: now } },
       },
-      select: { token: true },
+      select: { token: true, webP256dh: true, webAuth: true },
     });
     if (devices.length === 0) return;
     const { t } = createI18n({ escapeValue: false });
@@ -325,11 +325,12 @@ export class AlertsService {
         : translate('notifications.push.many', { count: worth.length });
     try {
       const { invalidTokens } = await this.push.send(
-        devices.map(({ token }) => ({
+        devices.map(({ token, webP256dh, webAuth }) => ({
           to: token,
           title: translate('notifications.push.title'),
           body,
           url: '/notifications',
+          ...(webP256dh && webAuth ? { webKeys: { p256dh: webP256dh, auth: webAuth } } : {}),
         })),
       );
       if (invalidTokens.length > 0) {

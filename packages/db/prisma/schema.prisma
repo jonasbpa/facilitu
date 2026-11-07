@@ -248,14 +248,18 @@ model Session {
   @@index([userId])
 }
 
-/// A phone that receives push alerts. Tied to its session: signing out stops the messages.
+/// A phone or browser that receives push alerts. Tied to its session: signing out stops the messages.
 model PushDevice {
   id        String   @id @default(uuid(7)) @db.Uuid
   userId    String   @db.Uuid
   sessionId String   @db.Uuid
-  /// Expo push token. Unique: a phone that changes hands belongs to whoever signed in last.
+  /// Expo push token, or the push service endpoint when platform is "web". Unique: a phone that
+  /// changes hands belongs to whoever signed in last.
   token     String   @unique
   platform  String
+  /// Web only: the browser's encryption keys (RFC 8291). They only encrypt messages to it.
+  webP256dh String?
+  webAuth   String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

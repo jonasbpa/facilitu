@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import {
+  isWebPushEndpoint,
   apiErrorSchema,
   errorCodes,
   errorStatus,
@@ -106,5 +107,34 @@ describe('socket contract', () => {
 
   it('names workspace rooms', () => {
     expect(workspaceRoom('abc')).toBe('workspace:abc');
+  });
+});
+
+describe('isWebPushEndpoint', () => {
+  it('accepts the push services of the major browsers', () => {
+    for (const endpoint of [
+      'https://web.push.apple.com/QF3kq',
+      'https://fcm.googleapis.com/fcm/send/abc:def',
+      'https://updates.push.services.mozilla.com/wpush/v2/abc',
+      'https://wns2-par02p.notify.windows.com/w/?token=abc',
+    ]) {
+      expect(isWebPushEndpoint(endpoint), endpoint).toBe(true);
+    }
+  });
+
+  it('refuses anything else the worker could be aimed at', () => {
+    for (const endpoint of [
+      'http://web.push.apple.com/a',
+      'https://web.push.apple.com:8443/a',
+      'https://web.push.apple.com.evil.example/a',
+      'https://evil.example/web.push.apple.com/a',
+      'https://web.push.apple.com@evil.example/a',
+      'https://evil.example\\@web.push.apple.com/a',
+      'https://evilpush.apple.com/a',
+      'https://169.254.169.254/latest',
+      'not a url',
+    ]) {
+      expect(isWebPushEndpoint(endpoint), endpoint).toBe(false);
+    }
   });
 });

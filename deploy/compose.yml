@@ -96,6 +96,8 @@ services:
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       # Android app origins for passkeys (android:apk-key-hash:...); empty keeps them web-only.
       PASSKEY_ANDROID_ORIGINS: ${PASSKEY_ANDROID_ORIGINS:-}
+      # Web push in browsers and the installed site; empty hides the option.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
     ports:
       - '127.0.0.1:${API_PORT:-3100}:3000'
     read_only: true
@@ -128,6 +130,8 @@ services:
       MAIL_FROM: ${MAIL_FROM:-nao-responda@facilitu.jonasbpa.dev}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       AI_KEY_SECRET: ${AI_KEY_SECRET:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
     read_only: true
     tmpfs: [/tmp]
     networks: [backend, egress]

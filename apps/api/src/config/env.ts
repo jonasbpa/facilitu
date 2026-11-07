@@ -114,6 +114,8 @@ export const envSchema = z
           .map((origin) => origin.trim())
           .filter((origin) => origin.startsWith('android:apk-key-hash:')),
       ),
+    /** Web push: public half of the worker's VAPID pair. Empty: browsers cannot subscribe. */
+    VAPID_PUBLIC_KEY: optionalSecret,
     AI_KEY_SECRET: z.preprocess(
       (value) => (value === '' ? undefined : value),
       z.string().min(32).optional(),

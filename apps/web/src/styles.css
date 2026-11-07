@@ -8,8 +8,24 @@
 }
 
 @layer base {
+  /* The screen minus the notch and home indicator, which the installed app draws under. */
+  :root {
+    --app-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+
   body {
     @apply bg-surface font-sans text-body text-ink antialiased;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+      env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  }
+
+  /* iOS zooms the page when a focused field's text is under 16px. */
+  @media (pointer: coarse) {
+    input,
+    select,
+    textarea {
+      font-size: max(16px, 1em) !important;
+    }
   }
 
   /* Tailwind v4 resets buttons to the default cursor; every clickable control shows the hand. */

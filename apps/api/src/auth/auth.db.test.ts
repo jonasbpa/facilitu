@@ -197,6 +197,27 @@ describe.skipIf(!hasServices)('auth (PostgreSQL + Redis)', () => {
     });
     expect(refused.status).toBe(400);
 
+    // A browser subscribes with the keys it generated, only at a real push service.
+    const keys = {
+      p256dh:
+        'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4',
+      auth: 'BTBZMqHH6r4Tts7J_aSIgg',
+    };
+    const endpoint = 'https://web.push.apple.com/subscription';
+    const web = (method: string, body: unknown) =>
+      native('push-devices/web', {
+        method,
+        token: tokens.accessToken,
+        body: JSON.stringify(body),
+      });
+    expect((await web('POST', { endpoint, keys })).status).toBe(204);
+    expect((await web('POST', { endpoint: 'https://169.254.169.254/latest', keys })).status).toBe(
+      400,
+    );
+    expect(await t.prisma.pushDevice.count({ where: { token: endpoint } })).toBe(1);
+    expect((await web('DELETE', { endpoint })).status).toBe(204);
+    expect(await t.prisma.pushDevice.count({ where: { token: endpoint } })).toBe(0);
+
     // Without a valid access token, the refresh token alone ends the session.
     const logout = await native('logout', {
       method: 'POST',
