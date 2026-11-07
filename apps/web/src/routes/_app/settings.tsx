@@ -84,7 +84,7 @@ function SettingsPage() {
   return (
     <>
       <PageHeader title={t('settings.title')} />
-      <div className="grid gap-6 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-10">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-10">
         <nav aria-label={t('settings.sectionsLabel')}>
           <ul className="flex gap-1 overflow-x-auto md:sticky md:top-0 md:flex-col">
             {sections.map((key) => {
