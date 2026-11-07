@@ -18,6 +18,7 @@ import { HideValuesProvider } from '../lib/hide-values';
 import { useRealtime } from '../lib/realtime';
 import { RealtimeStatusContext } from '../lib/realtime-status';
 import { useSidebarCollapsed } from '../lib/sidebar-collapsed';
+import { useWebPushSession } from '../lib/web-push';
 
 /** Every page under this layout needs a session; without one, go to the login. */
 export const Route = createFileRoute('/_app')({
@@ -49,6 +50,7 @@ function Shell() {
   const { data: me } = useSuspenseQuery(meQueryOptions(apiClient));
   const [collapsed, setCollapsed] = useSidebarCollapsed();
   const syncing = useRealtime(me.workspace?.id ?? null, me.user.id);
+  useWebPushSession(me.user.notifyByPush);
   const notifications = useQuery({
     ...notificationsQueryOptions(apiClient),
     enabled: me.workspace !== null,

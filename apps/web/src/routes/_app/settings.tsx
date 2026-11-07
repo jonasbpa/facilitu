@@ -38,6 +38,7 @@ import { ProviderMark } from '../../components/oauth-buttons';
 import { PasskeySettings } from '../../components/passkeys';
 import { Avatar, Cover, PhotoActions } from '../../components/photo';
 import { SettingRow, SettingsSection } from '../../components/settings-layout';
+import { WebPushSettings } from '../../components/web-push-settings';
 import {
   Button,
   Loading,
@@ -124,7 +125,12 @@ function SettingsPage() {
           ) : null}
           {section === 'members' ? <MembersSection /> : null}
           {section === 'assistant' ? <AssistantSettings /> : null}
-          {section === 'notifications' ? <EmailPreferencesSection /> : null}
+          {section === 'notifications' ? (
+            <>
+              <WebPushSettings />
+              <EmailPreferencesSection />
+            </>
+          ) : null}
           {section === 'security' ? (
             <>
               <SignInMethodsSection />

@@ -498,6 +498,13 @@
       "openSettings": "Abrir configurações",
       "unavailable": "Avisos só funcionam em um celular de verdade, com o app instalado."
     },
+    "webPush": {
+      "title": "Avisos neste aparelho",
+      "toggle": "Receber avisos neste aparelho",
+      "denied": "As notificações estão bloqueadas para o Facilitu. Libere nas configurações do aparelho ou do navegador.",
+      "install": "No iPhone, os avisos só funcionam com o Facilitu na Tela de Início. No Safari, toque em Compartilhar e em Adicionar à Tela de Início, abra o Facilitu por lá e volte a esta tela.",
+      "unavailable": "Este navegador não recebe avisos."
+    },
     "profile": {
       "title": "Seu perfil",
       "body": "Seu nome aparece para as pessoas das suas casas."
