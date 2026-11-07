@@ -150,6 +150,16 @@ describe('matchTransfers', () => {
     ).toEqual([['out', 'in']]);
   });
 
+  it('never pairs a card purchase with money arriving elsewhere', () => {
+    expect(
+      matchTransfers([
+        tx('purchase', 'card', '2026-03-28', -700, 'CREDIT_CARD'),
+        tx('pix', 'checking', '2026-03-28', 700),
+        tx('other-card', 'card-2', '2026-03-29', 700, 'CREDIT_CARD'),
+      ]),
+    ).toEqual([]);
+  });
+
   it('takes the closest match and never reuses a leg', () => {
     expect(
       matchTransfers([

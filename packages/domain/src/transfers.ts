@@ -24,6 +24,10 @@ export interface TransferMatchOptions {
  *
  * Greedy and deterministic: outflows in date order, each takes the closest unpaired inflow of
  * the exact opposite amount on another account. Callers pass only unpaired, non-ignored rows.
+ *
+ * Money only leaves a credit card as a purchase or a fee, never toward another account: a card
+ * leg is always the inflow (the bill payment), so card outflows are never paired. Without this
+ * guard a small purchase matched any Pix of the same amount and counted as a negative payment.
  */
 export function matchTransfers(
   candidates: readonly TransferCandidate[],
@@ -31,7 +35,7 @@ export function matchTransfers(
 ): [outflowId: string, inflowId: string][] {
   const inflows = candidates.filter((candidate) => candidate.amountCents > 0);
   const outflows = candidates
-    .filter((candidate) => candidate.amountCents < 0)
+    .filter((candidate) => candidate.amountCents < 0 && candidate.accountType !== 'CREDIT_CARD')
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const used = new Set<string>();
   const pairs: [string, string][] = [];
