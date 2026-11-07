@@ -1,4 +1,4 @@
-import { type DateOnly, daysBetween } from './dates.js';
+import { type DateOnly, daysBetween, nextBusinessDay } from './dates.js';
 import type { Cents } from './money.js';
 import { addMonths, dayInMonth, type Month, monthOf, monthsBetween } from './months.js';
 import { foldText, merchantKeyOf } from './text.js';
@@ -114,7 +114,8 @@ export function billStatus(
 ): BillStatus {
   if (today < bill.closingDate) return 'OPEN';
   if (totalCents <= 0 || paidCents >= totalCents - PAID_TOLERANCE_CENTS) return 'PAID';
-  if (today > bill.dueDate && paymentsTracked) return 'OVERDUE';
+  // A due date on a weekend or bank holiday can be paid on the next business day.
+  if (today > nextBusinessDay(bill.dueDate) && paymentsTracked) return 'OVERDUE';
   return 'CLOSED';
 }
 

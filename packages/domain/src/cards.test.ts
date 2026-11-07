@@ -5,6 +5,7 @@ import {
   bestPurchaseDay,
   billForDate,
   billOfMonth,
+  billStatus,
   type CardMovement,
   closingDateFromDue,
   dayInMonth,
@@ -13,6 +14,7 @@ import {
   type InstallmentMovement,
   monthsBetween,
   monthsUntil,
+  nextBusinessDay,
   parseInstallment,
   projectCommitments,
 } from './index.js';
@@ -130,6 +132,29 @@ describe('derived bills', () => {
       '2026-11-20',
     );
     expect(unknown?.status).toBe('CLOSED');
+  });
+
+  it('waits for the next business day before calling a bill overdue', () => {
+    const period = billOfMonth('2026-11', { closingDay: 30, dueDay: 7 });
+    // Due Monday 7 December 2026: still on time that day, late on the 8th.
+    expect(billStatus(period, '2026-12-07', 10_000, 0, true)).toBe('CLOSED');
+    expect(billStatus(period, '2026-12-08', 10_000, 0, true)).toBe('OVERDUE');
+    // Due Saturday 5 June 2027: payable on Monday the 7th.
+    const weekend = { ...period, dueDate: '2027-06-05' };
+    expect(billStatus(weekend, '2027-06-07', 10_000, 0, true)).toBe('CLOSED');
+    expect(billStatus(weekend, '2027-06-08', 10_000, 0, true)).toBe('OVERDUE');
+  });
+});
+
+describe('business days', () => {
+  it('skips weekends and national bank holidays', () => {
+    expect(nextBusinessDay('2026-11-06')).toBe('2026-11-06');
+    expect(nextBusinessDay('2026-11-07')).toBe('2026-11-09');
+    expect(nextBusinessDay('2026-11-20')).toBe('2026-11-23');
+    expect(nextBusinessDay('2026-04-03')).toBe('2026-04-06');
+    expect(nextBusinessDay('2026-02-16')).toBe('2026-02-18');
+    expect(nextBusinessDay('2026-06-04')).toBe('2026-06-05');
+    expect(nextBusinessDay('2026-12-25')).toBe('2026-12-28');
   });
 });
 
