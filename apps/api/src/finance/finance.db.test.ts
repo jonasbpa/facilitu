@@ -209,6 +209,13 @@ describe.skipIf(!hasServices)('finance api (PostgreSQL + Redis)', () => {
 
     expect((await page(ana, `?categoryId=${groceries?.id ?? ''}`)).items).toHaveLength(2);
     expect((await page(ana, '?categoryId=none')).items).toHaveLength(0);
+
+    const poupanca = await account(ana, { name: 'Poupança' });
+    await transaction(ana, { accountId: poupanca.id, description: 'Livraria' });
+    expect((await page(ana, `?categoryId=${groceries?.id ?? ''},none`)).items).toHaveLength(3);
+    expect((await page(ana, `?accountId=${conta.id},${poupanca.id}`)).items).toHaveLength(3);
+    expect((await page(ana, `?accountId=${poupanca.id}`)).items).toHaveLength(1);
+    expect((await ana.get('/api/transactions?accountId=x,y')).status).toBe(400);
     expect((await page(ana, '?q=padaria&tag=casa')).items).toHaveLength(1);
   });
 

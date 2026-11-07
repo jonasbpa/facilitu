@@ -192,12 +192,23 @@ const booleanQuery = z
   .optional();
 
 /** Query string of `GET /transactions` and its exports (`export.csv`, `export.xlsx`). */
+/** One value or several joined by commas ("a,b"): any of them matches. */
+function listQuery<T extends z.ZodType<string, string>>(item: T) {
+  return z
+    .string()
+    .max(2000)
+    .transform((value) => value.split(',').filter(Boolean))
+    .pipe(z.array(item).min(1).max(50))
+    .optional();
+}
+
 export const transactionQuerySchema = z.object({
   from: dateOnlySchema.optional(),
   to: dateOnlySchema.optional(),
-  accountId: z.uuid().optional(),
-  /** A category id, or `none` for uncategorized. */
-  categoryId: z.union([z.uuid(), z.literal('none')]).optional(),
+  /** Account ids, comma separated. */
+  accountId: listQuery(z.uuid()),
+  /** Category ids, comma separated; `none` stands for uncategorized. */
+  categoryId: listQuery(z.union([z.uuid(), z.literal('none')])),
   spentById: z.uuid().optional(),
   tag: z.string().trim().min(1).max(40).optional(),
   q: z.string().trim().min(1).max(80).optional(),
@@ -212,7 +223,9 @@ export const transactionQuerySchema = z.object({
 export interface TransactionQuery {
   from?: string | undefined;
   to?: string | undefined;
+  /** One account id or several joined by commas. */
   accountId?: string | undefined;
+  /** One category id (or `none`) or several joined by commas. */
   categoryId?: string | undefined;
   spentById?: string | undefined;
   tag?: string | undefined;

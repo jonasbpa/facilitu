@@ -63,9 +63,13 @@ export function transactionWhere(
       },
     });
   }
-  if (filters.accountId) and.push({ accountId: filters.accountId });
+  if (filters.accountId) and.push({ accountId: { in: filters.accountId } });
   if (filters.categoryId) {
-    and.push({ categoryId: filters.categoryId === 'none' ? null : filters.categoryId });
+    const ids = filters.categoryId.filter((id) => id !== 'none');
+    const or: Prisma.TransactionWhereInput[] = [];
+    if (ids.length > 0) or.push({ categoryId: { in: ids } });
+    if (ids.length < filters.categoryId.length) or.push({ categoryId: null });
+    and.push({ OR: or });
   }
   if (filters.spentById) {
     // Nobody set means the account owner spent it.
