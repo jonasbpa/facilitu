@@ -1,7 +1,21 @@
 import type { Category, CategoryKind } from '@facilitu/contracts';
 
-import { useCategoryName } from '../lib/category-name';
+import { useCategoryTree } from '../lib/category-tree';
+import { categoryMark } from '../lib/chart-colors';
+import { cx } from '../lib/cx';
 import { SelectGroup, SelectItem } from './form';
+
+function Dot({ category, categories }: { category: Category; categories: readonly Category[] }) {
+  return (
+    <span
+      aria-hidden
+      className={cx(
+        'mr-2 inline-block size-2 shrink-0 rounded-full align-middle',
+        categoryMark(category, categories),
+      )}
+    />
+  );
+}
 
 /** Categories as a two-level list for selects: each parent heads a group, children indented. */
 export function CategoryOptions({
@@ -11,26 +25,21 @@ export function CategoryOptions({
   categories: readonly Category[];
   kind?: CategoryKind;
 }) {
-  const name = useCategoryName();
-  const visible = categories.filter(
-    (category) => !category.archived && (!kind || category.kind === kind),
-  );
-  const tops = visible
-    .filter((category) => !category.parentId)
-    .sort((a, b) => name(a).localeCompare(name(b), 'pt-BR'));
+  const { name, tree } = useCategoryTree(categories, kind);
   return (
     <>
-      {tops.map((top) => (
+      {tree.map(({ top, children }) => (
         <SelectGroup key={top.id} label={name(top)}>
-          <SelectItem value={top.id}>{name(top)}</SelectItem>
-          {visible
-            .filter((child) => child.parentId === top.id)
-            .sort((a, b) => name(a).localeCompare(name(b), 'pt-BR'))
-            .map((child) => (
-              <SelectItem key={child.id} value={child.id} indent>
-                {name(child)}
-              </SelectItem>
-            ))}
+          <SelectItem value={top.id}>
+            <Dot category={top} categories={categories} />
+            {name(top)}
+          </SelectItem>
+          {children.map((child) => (
+            <SelectItem key={child.id} value={child.id} indent>
+              <Dot category={child} categories={categories} />
+              {name(child)}
+            </SelectItem>
+          ))}
         </SelectGroup>
       ))}
     </>

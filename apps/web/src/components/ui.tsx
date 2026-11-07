@@ -23,6 +23,8 @@ export {
   FileDrop,
   MonthField,
   MonthPicker,
+  MultiSelect,
+  type MultiSelectOption,
   SearchInput,
   SegmentedControl,
   Select,

@@ -32,7 +32,10 @@
     "clearDate": "Limpar data",
     "chooseFile": "Escolha um arquivo",
     "dropHere": "ou arraste para cá",
-    "removeFile": "Remover arquivo"
+    "removeFile": "Remover arquivo",
+    "selectedCount_one": "{{count}} selecionada",
+    "selectedCount_other": "{{count}} selecionadas",
+    "clearSelection": "Limpar seleção"
   },
   "nav": {
     "menu": "Menu principal",

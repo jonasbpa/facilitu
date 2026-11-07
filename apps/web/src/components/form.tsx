@@ -394,6 +394,139 @@ export function SelectField({ label, hint, error, className, ...props }: SelectF
   );
 }
 
+/* --------------------------------------------- MultiSelect -------------------------------- */
+
+export interface MultiSelectOption {
+  value: string;
+  label: string;
+  /** A heading the option sits under (parent category); consecutive options share it. */
+  group?: string | undefined;
+  /** A child entry under its group's parent (subcategories). */
+  indent?: boolean | undefined;
+  /** Background class of a color dot before the label (category color). */
+  mark?: string | undefined;
+}
+
+/**
+ * A filter that takes several values: a trigger like a Select that opens a checklist. Nothing
+ * checked means no filter, so the trigger then shows `allLabel`.
+ */
+export function MultiSelect({
+  label,
+  allLabel,
+  values,
+  onValuesChange,
+  options,
+  size = 'md',
+  className,
+}: {
+  label: string;
+  allLabel: string;
+  values: readonly string[];
+  onValuesChange: (values: string[]) => void;
+  options: readonly MultiSelectOption[];
+  size?: ControlSize;
+  className?: string | undefined;
+}) {
+  const container = usePortalContainer();
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const chosen = new Set(values);
+  const first = options.find((option) => chosen.has(option.value));
+  const summary =
+    values.length === 0
+      ? allLabel
+      : values.length === 1 && first
+        ? first.label
+        : t('picker.selectedCount', { count: values.length });
+  const toggle = (value: string, on: boolean) =>
+    onValuesChange(on ? [...values, value] : values.filter((candidate) => candidate !== value));
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        aria-label={`${label}: ${summary}`}
+        className={triggerStyles(size, cx('group justify-between', className))}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          {values.length === 1 && first?.mark ? (
+            <span aria-hidden className={cx('size-2 shrink-0 rounded-full', first.mark)} />
+          ) : null}
+          <span className="truncate">{summary}</span>
+        </span>
+        <ChevronDown
+          aria-hidden
+          className="size-4 shrink-0 text-ink-muted transition-transform group-data-[state=open]:rotate-180"
+        />
+      </Popover.Trigger>
+      <Popover.Portal container={container}>
+        <Popover.Content
+          sideOffset={4}
+          align="start"
+          collisionPadding={8}
+          className={cx(
+            floatingStyles,
+            'flex max-h-[min(24rem,var(--radix-popover-content-available-height))] w-64 flex-col',
+          )}
+        >
+          <ul aria-label={label} className="flex-1 overflow-y-auto p-1">
+            {options.map((option, index) => {
+              const heading =
+                option.group !== undefined && option.group !== options[index - 1]?.group
+                  ? option.group
+                  : null;
+              return (
+                <li key={option.value}>
+                  {heading !== null ? (
+                    <span
+                      className={cx(
+                        'block px-2 pt-1.5 pb-1 text-caption text-ink-muted uppercase',
+                        index > 0 && 'mt-1 border-t border-line pt-2',
+                      )}
+                    >
+                      {heading}
+                    </span>
+                  ) : null}
+                  <label
+                    className={cx(
+                      'flex min-h-9 cursor-pointer items-center gap-2 rounded-sm py-1.5 pr-2 text-body text-ink hover:bg-surface-sunken',
+                      option.indent ? 'pl-6' : 'pl-2',
+                    )}
+                  >
+                    <Checkbox
+                      checked={chosen.has(option.value)}
+                      onCheckedChange={(on) => toggle(option.value, on)}
+                    />
+                    {option.mark ? (
+                      <span
+                        aria-hidden
+                        className={cx('size-2 shrink-0 rounded-full', option.mark)}
+                      />
+                    ) : null}
+                    <span className="truncate">{option.label}</span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+          {values.length > 0 ? (
+            <div className="border-t border-line p-1">
+              <button
+                type="button"
+                onClick={() => onValuesChange([])}
+                className={cx(
+                  'flex h-9 w-full items-center rounded-sm px-2 text-body text-link hover:bg-surface-sunken',
+                  focusRing,
+                )}
+              >
+                {t('picker.clearSelection')}
+              </button>
+            </div>
+          ) : null}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 /* --------------------------------------------- Checkbox ----------------------------------- */
 
 export interface CheckboxProps {

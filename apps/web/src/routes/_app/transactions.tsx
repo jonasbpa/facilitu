@@ -45,6 +45,7 @@ import {
   Loading,
   MoneyField,
   MonthPicker,
+  MultiSelect,
   Notice,
   PageHeader,
   SearchInput,
@@ -54,6 +55,7 @@ import {
   SelectItem,
   TextField,
 } from '../../components/ui';
+import { useCategoryMultiOptions } from '../../lib/category-tree';
 import { buttonClass } from '../../lib/controls';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
@@ -67,6 +69,7 @@ const searchSchema = z.object({
   /** A custom period (a card bill's cycle) replaces the month. */
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
+  /** One id or several joined by commas, as the API takes them. */
   accountId: z.string().optional(),
   categoryId: z.string().optional(),
   spentById: z.string().optional(),
@@ -75,6 +78,9 @@ const searchSchema = z.object({
   tag: z.string().optional(),
 });
 type Search = z.infer<typeof searchSchema>;
+
+const splitList = (value: string | undefined) => value?.split(',').filter(Boolean) ?? [];
+const joinList = (values: readonly string[]) => (values.length > 0 ? values.join(',') : undefined);
 
 export const Route = createFileRoute('/_app/transactions')({
   validateSearch: searchSchema,
@@ -154,8 +160,17 @@ function TransactionsPage() {
   const [creating, setCreating] = useState(false);
   const [text, setText] = useState(search.q ?? '');
   const accountById = new Map(accounts.map((account) => [account.id, account]));
+  const accountIds = splitList(search.accountId);
+  const categoryIds = splitList(search.categoryId);
+  const categoryOptions = useCategoryMultiOptions(categories);
   const filtered = Boolean(
-    search.accountId || search.categoryId || search.spentById || search.q || search.direction,
+    search.accountId ||
+    search.categoryId ||
+    search.spentById ||
+    search.q ||
+    search.direction ||
+    search.tag ||
+    period,
   );
 
   const setFilter = (patch: Partial<Search>) => {
@@ -166,6 +181,8 @@ function TransactionsPage() {
   const clearFilters = () => {
     setText('');
     setFilter({
+      from: undefined,
+      to: undefined,
       accountId: undefined,
       categoryId: undefined,
       spentById: undefined,
@@ -306,31 +323,31 @@ function TransactionsPage() {
           </form>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Select
+          <MultiSelect
             size="sm"
             label={t('transactions.filters.account')}
-            value={search.accountId ?? ''}
-            onValueChange={(value) => setFilter({ accountId: value || undefined })}
+            allLabel={t('transactions.filters.allAccounts')}
+            values={accountIds}
+            onValuesChange={(values) => setFilter({ accountId: joinList(values) })}
+            options={accounts.map((account) => ({ value: account.id, label: account.name }))}
             className="w-full sm:w-48"
-          >
-            <SelectItem value="">{t('transactions.filters.allAccounts')}</SelectItem>
-            {accounts.map((account) => (
-              <SelectItem key={account.id} value={account.id}>
-                {account.name}
-              </SelectItem>
-            ))}
-          </Select>
-          <Select
+          />
+          <MultiSelect
             size="sm"
             label={t('transactions.filters.category')}
-            value={search.categoryId ?? ''}
-            onValueChange={(value) => setFilter({ categoryId: value || undefined })}
+            allLabel={t('transactions.filters.allCategories')}
+            values={categoryIds}
+            onValuesChange={(values) => setFilter({ categoryId: joinList(values) })}
+            options={[
+              {
+                value: 'none',
+                label: t('transactions.uncategorized'),
+                mark: 'border border-line-strong',
+              },
+              ...categoryOptions,
+            ]}
             className="w-full sm:w-52"
-          >
-            <SelectItem value="">{t('transactions.filters.allCategories')}</SelectItem>
-            <SelectItem value="none">{t('transactions.uncategorized')}</SelectItem>
-            <CategoryOptions categories={categories} />
-          </Select>
+          />
           {members.length > 1 ? (
             <Select
               size="sm"

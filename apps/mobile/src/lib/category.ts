@@ -36,6 +36,8 @@ export interface CategoryOption {
   label: string;
   /** Children are drawn indented under their parent. */
   indent: boolean;
+  /** The category's color, drawn as a dot before the label. */
+  color: ColorName;
 }
 
 /** Categories as a two-level list for pickers: each parent, then its children. */
@@ -47,9 +49,19 @@ export function useCategoryOptions(categories: readonly Category[], kind?: Categ
   const byName = (a: Category, b: Category) => name(a).localeCompare(name(b), 'pt-BR');
   const options: CategoryOption[] = [];
   for (const top of visible.filter((category) => !category.parentId).sort(byName)) {
-    options.push({ value: top.id, label: name(top), indent: false });
+    options.push({
+      value: top.id,
+      label: name(top),
+      indent: false,
+      color: categoryColor(top, categories),
+    });
     for (const child of visible.filter((category) => category.parentId === top.id).sort(byName)) {
-      options.push({ value: child.id, label: name(child), indent: true });
+      options.push({
+        value: child.id,
+        label: name(child),
+        indent: true,
+        color: categoryColor(child, categories),
+      });
     }
   }
   return options;

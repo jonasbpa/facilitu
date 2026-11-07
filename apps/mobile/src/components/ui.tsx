@@ -480,6 +480,20 @@ export interface SelectOption {
   value: string;
   label: string;
   indent?: boolean;
+  /** A color dot before the label (category color). */
+  color?: ColorName;
+}
+
+function OptionDot({ color }: { color: ColorName | undefined }) {
+  const { colors } = useTheme();
+  if (!color) return null;
+  return (
+    <View
+      style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors[color] }}
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+    />
+  );
 }
 
 /** A native-feeling select: the field opens a sheet with the options. */
@@ -529,9 +543,12 @@ export function SelectField({
           gap: space[2],
         }}
       >
-        <Text numberOfLines={1} color={selected ? 'ink' : 'inkMuted'} style={{ flexShrink: 1 }}>
-          {selected?.label ?? placeholder ?? label}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[2], flexShrink: 1 }}>
+          <OptionDot color={selected?.color} />
+          <Text numberOfLines={1} color={selected ? 'ink' : 'inkMuted'} style={{ flexShrink: 1 }}>
+            {selected?.label ?? placeholder ?? label}
+          </Text>
+        </View>
         <ChevronDown size={16} color={colors.inkMuted} strokeWidth={1.75} />
       </Pressable>
       {error ? (
@@ -562,17 +579,143 @@ export function SelectField({
                 backgroundColor: pressed ? colors.surfaceSunken : 'transparent',
               })}
             >
-              <Text
-                variant={item.indent ? 'body' : 'bodyStrong'}
-                style={{ flexShrink: 1, paddingVertical: space[2] }}
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', gap: space[2], flexShrink: 1 }}
               >
-                {item.label}
-              </Text>
+                <OptionDot color={item.color} />
+                <Text
+                  variant={item.indent ? 'body' : 'bodyStrong'}
+                  style={{ flexShrink: 1, paddingVertical: space[2] }}
+                >
+                  {item.label}
+                </Text>
+              </View>
               {item.value === value ? (
                 <Check size={18} color={colors.brand} strokeWidth={1.75} />
               ) : null}
             </Pressable>
           )}
+        />
+      </Sheet>
+    </Col>
+  );
+}
+
+/**
+ * A field that takes several values: opens a sheet with a checklist that stays open while
+ * toggling. Nothing checked means no filter, so the field then shows `allLabel`.
+ */
+export function MultiSelectField({
+  label,
+  allLabel,
+  values,
+  options,
+  onChange,
+}: {
+  label: string;
+  allLabel: string;
+  values: readonly string[];
+  options: readonly SelectOption[];
+  onChange: (values: string[]) => void;
+}) {
+  const t = useT();
+  const { colors } = useTheme();
+  const [open, setOpen] = useState(false);
+  const chosen = new Set(values);
+  const first = options.find((option) => chosen.has(option.value));
+  const summary =
+    values.length === 0
+      ? allLabel
+      : values.length === 1 && first
+        ? first.label
+        : t('picker.selectedCount', { count: values.length });
+  return (
+    <Col gap={space[1]}>
+      <FieldLabel>{label}</FieldLabel>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${summary}`}
+        onPress={() => setOpen(true)}
+        style={{
+          minHeight: 44,
+          paddingHorizontal: space[3],
+          borderRadius: radius.sm,
+          borderWidth: 1,
+          borderColor: colors.lineStrong,
+          backgroundColor: colors.surfaceRaised,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: space[2],
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[2], flexShrink: 1 }}>
+          {values.length === 1 ? <OptionDot color={first?.color} /> : null}
+          <Text numberOfLines={1} style={{ flexShrink: 1 }}>
+            {summary}
+          </Text>
+        </View>
+        <ChevronDown size={16} color={colors.inkMuted} strokeWidth={1.75} />
+      </Pressable>
+      <Sheet
+        title={label}
+        open={open}
+        onClose={() => setOpen(false)}
+        scroll={false}
+        footer={
+          values.length > 0 ? (
+            <Button variant="secondary" onPress={() => onChange([])}>
+              {t('picker.clearSelection')}
+            </Button>
+          ) : undefined
+        }
+      >
+        <FlatList
+          data={options}
+          keyExtractor={(option) => option.value}
+          renderItem={({ item }) => {
+            const on = chosen.has(item.value);
+            return (
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: on }}
+                onPress={() =>
+                  onChange(
+                    on
+                      ? values.filter((candidate) => candidate !== item.value)
+                      : [...values, item.value],
+                  )
+                }
+                style={({ pressed }) => ({
+                  minHeight: 44,
+                  paddingLeft: item.indent ? space[6] : space[1],
+                  paddingRight: space[1],
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  backgroundColor: pressed ? colors.surfaceSunken : 'transparent',
+                })}
+              >
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: space[2],
+                    flexShrink: 1,
+                  }}
+                >
+                  <OptionDot color={item.color} />
+                  <Text
+                    variant={item.indent ? 'body' : 'bodyStrong'}
+                    style={{ flexShrink: 1, paddingVertical: space[2] }}
+                  >
+                    {item.label}
+                  </Text>
+                </View>
+                {on ? <Check size={18} color={colors.brand} strokeWidth={1.75} /> : null}
+              </Pressable>
+            );
+          }}
         />
       </Sheet>
     </Col>

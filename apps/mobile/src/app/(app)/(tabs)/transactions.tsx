@@ -19,6 +19,7 @@ import {
   Check,
   Download,
   EyeOff,
+  FilterX,
   Lock,
   Plus,
   Scale,
@@ -41,6 +42,7 @@ import {
   IconButton,
   Loading,
   MoneyField,
+  MultiSelectField,
   Notice,
   Row,
   SegmentedControl,
@@ -70,6 +72,9 @@ interface Search {
   direction?: 'in' | 'out';
   tag?: string;
 }
+
+const splitList = (value: string | undefined) => value?.split(',').filter(Boolean) ?? [];
+const joinList = (values: readonly string[]) => (values.length > 0 ? values.join(',') : undefined);
 
 /** "Sexta, 6 de novembro": the day heading of the statement. */
 function dayHeading(date: string): string {
@@ -174,6 +179,21 @@ export default function TransactionsPage() {
   const activeFilters = [search.accountId, search.categoryId, search.spentById].filter(
     Boolean,
   ).length;
+  const filtered =
+    activeFilters > 0 || Boolean(search.q || search.direction || search.tag || period);
+  const clearFilters = () => {
+    setText('');
+    setFilter({
+      from: undefined,
+      to: undefined,
+      accountId: undefined,
+      categoryId: undefined,
+      spentById: undefined,
+      q: undefined,
+      direction: undefined,
+      tag: undefined,
+    });
+  };
 
   const header = (
     <Col gap={space[3]} style={{ paddingBottom: space[3] }}>
@@ -241,6 +261,11 @@ export default function TransactionsPage() {
           onPress={() => setExporting(true)}
         />
       </Row>
+      {filtered ? (
+        <Button variant="ghost" size="sm" icon={FilterX} onPress={clearFilters}>
+          {t('transactions.filters.clear')}
+        </Button>
+      ) : null}
       {totals ? (
         <Card gap={space[3]}>
           <StatRow
@@ -388,6 +413,7 @@ export default function TransactionsPage() {
           members={members}
           categoryOptions={categoryOptions}
           onChange={setFilter}
+          onClear={activeFilters > 0 ? clearFilters : undefined}
           onClose={() => setFiltering(false)}
         />
       ) : null}
@@ -440,6 +466,7 @@ function FiltersSheet({
   members,
   categoryOptions,
   onChange,
+  onClear,
   onClose,
 }: {
   search: Search;
@@ -447,29 +474,39 @@ function FiltersSheet({
   members: Member[];
   categoryOptions: SelectOption[];
   onChange: (patch: Partial<Search>) => void;
+  onClear: (() => void) | undefined;
   onClose: () => void;
 }) {
   const t = useT();
   return (
-    <Sheet open title={t('mobile.filters')} onClose={onClose}>
-      <SelectField
+    <Sheet
+      open
+      title={t('mobile.filters')}
+      onClose={onClose}
+      footer={
+        onClear ? (
+          <Button variant="secondary" icon={FilterX} onPress={onClear}>
+            {t('transactions.filters.clear')}
+          </Button>
+        ) : undefined
+      }
+    >
+      <MultiSelectField
         label={t('transactions.filters.account')}
-        value={search.accountId ?? ''}
-        options={[
-          { value: '', label: t('transactions.filters.allAccounts') },
-          ...accounts.map((account) => ({ value: account.id, label: account.name })),
-        ]}
-        onChange={(value) => onChange({ accountId: value || undefined })}
+        allLabel={t('transactions.filters.allAccounts')}
+        values={splitList(search.accountId)}
+        options={accounts.map((account) => ({ value: account.id, label: account.name }))}
+        onChange={(values) => onChange({ accountId: joinList(values) })}
       />
-      <SelectField
+      <MultiSelectField
         label={t('transactions.filters.category')}
-        value={search.categoryId ?? ''}
+        allLabel={t('transactions.filters.allCategories')}
+        values={splitList(search.categoryId)}
         options={[
-          { value: '', label: t('transactions.filters.allCategories') },
-          { value: 'none', label: t('transactions.uncategorized') },
+          { value: 'none', label: t('transactions.uncategorized'), color: 'lineStrong' },
           ...categoryOptions,
         ]}
-        onChange={(value) => onChange({ categoryId: value || undefined })}
+        onChange={(values) => onChange({ categoryId: joinList(values) })}
       />
       {members.length > 1 ? (
         <SelectField
