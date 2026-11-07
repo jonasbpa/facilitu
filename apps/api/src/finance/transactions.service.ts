@@ -131,9 +131,15 @@ export class TransactionsService {
           ],
         }
       : where;
-    // Totals never count transfers or ignored rows, whatever the list shows.
+    // Totals follow the dashboard's rule (flowWhere): no ignored rows, no transfers between own
+    // accounts and no transfer-kind categories (card payments, investments), whatever the list
+    // shows.
     const totalsWhere: Prisma.TransactionWhereInput = {
-      AND: [where, { ignored: false, transferPairId: null }],
+      AND: [
+        where,
+        { ignored: false, transferPairId: null },
+        { OR: [{ categoryId: null }, { category: { kind: { not: 'TRANSFER' } } }] },
+      ],
     };
 
     const [rows, inflow, outflow, count] = await this.prisma.tenant(scope, (tx) =>
