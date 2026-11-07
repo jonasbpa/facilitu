@@ -117,7 +117,7 @@ function CardTile({ card }: { card: CardSummary }) {
           params={{ accountId: card.account.id }}
           className={cx('rounded-sm text-link underline underline-offset-4', focusRing)}
         >
-          {t('cards.details')}
+          {t(card.configured ? 'cards.details' : 'cards.detailsInstallments')}
         </Link>
       </div>
       {!card.configured ? <Notice tone="warning">{t('cards.notConfigured')}</Notice> : null}

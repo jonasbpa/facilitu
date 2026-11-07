@@ -137,7 +137,7 @@ function CardTile({ card }: { card: CardSummary }) {
             router.push({ pathname: '/cards/[accountId]', params: { accountId: card.account.id } })
           }
         >
-          {t('cards.details')}
+          {t(card.configured ? 'cards.details' : 'cards.detailsInstallments')}
         </LinkText>
       </Row>
       {!card.configured ? <Notice tone="warning">{t('cards.notConfigured')}</Notice> : null}

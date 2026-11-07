@@ -599,6 +599,7 @@
     "commitmentsBody": "Parcelas de compras já feitas que ainda vão entrar nas faturas.",
     "noCommitments": "Nenhuma parcela futura.",
     "details": "Ver faturas",
+    "detailsInstallments": "Ver parcelas",
     "back": "Voltar para cartões",
     "billsTitle": "Faturas",
     "bill": "Fatura de {{month}}",
