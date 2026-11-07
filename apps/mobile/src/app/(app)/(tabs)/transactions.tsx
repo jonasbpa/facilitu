@@ -660,7 +660,8 @@ function TransactionSheet({
       .map((tag) => tag.trim())
       .filter(Boolean),
     ignored,
-    taxDeductible,
+    // Saving other fields must not settle an IRPF decision nobody made (null = not reviewed).
+    ...(taxDeductible !== (row?.taxDeductible ?? false) ? { taxDeductible } : {}),
     spentById: spentByValue || null,
   });
   const save = useMutation({

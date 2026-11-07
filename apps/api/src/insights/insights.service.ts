@@ -124,7 +124,7 @@ export class InsightsService {
           take: IRPF_LIST_LIMIT,
         }),
         tx.transaction.findMany({
-          where: { ...base, taxDeductible: false, categoryId: { in: candidateIds } },
+          where: { ...base, taxDeductible: null, categoryId: { in: candidateIds } },
           orderBy: [{ date: 'desc' }, { id: 'desc' }],
           take: IRPF_LIST_LIMIT,
         }),

@@ -418,7 +418,7 @@ export class TransactionsService {
           notes: input.notes || null,
           tags: normalizeTags(input.tags ?? []),
           ignored: input.ignored ?? false,
-          taxDeductible: input.taxDeductible ?? false,
+          taxDeductible: input.taxDeductible ?? null,
           spentById: input.spentById === undefined ? auth.userId : input.spentById,
         },
       });

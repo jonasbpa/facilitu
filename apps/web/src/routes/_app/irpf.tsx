@@ -44,7 +44,7 @@ function IrpfPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const mark = useMutation({
-    mutationFn: ({ ids, value }: { ids: string[]; value: boolean }) =>
+    mutationFn: ({ ids, value }: { ids: string[]; value: boolean | null }) =>
       apiClient.bulkUpdateTransactions({ ids, patch: { taxDeductible: value } }),
     onSuccess: async () => {
       setSelected(new Set());
@@ -119,7 +119,16 @@ function IrpfPage() {
                 <p className="text-ink-muted">{t('irpf.candidatesBody')}</p>
               </div>
               {irpf.data.candidates.length > 0 ? (
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={selected.size === 0}
+                    loading={mark.isPending}
+                    onClick={() => mark.mutate({ ids: [...selected], value: false })}
+                  >
+                    {t('irpf.markNotDeductible')}
+                  </Button>
                   <Button
                     variant="secondary"
                     size="sm"
@@ -152,6 +161,15 @@ function IrpfPage() {
                 selected={selected}
                 onToggle={toggle}
                 categories={categories.data ?? []}
+                action={(row) => (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => mark.mutate({ ids: [row.id], value: false })}
+                  >
+                    {t('irpf.notDeductible')}
+                  </Button>
+                )}
               />
             )}
           </Card>
@@ -168,7 +186,7 @@ function IrpfPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => mark.mutate({ ids: [row.id], value: false })}
+                    onClick={() => mark.mutate({ ids: [row.id], value: null })}
                   >
                     {t('irpf.unmark')}
                   </Button>

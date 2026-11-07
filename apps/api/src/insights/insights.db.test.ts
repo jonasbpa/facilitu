@@ -117,7 +117,7 @@ describe.skipIf(!hasServices)('insights api (PostgreSQL + Redis)', () => {
 
   it('lists deductible expenses and likely ones for the IRPF, and exports them', async () => {
     const consulta = await add('2025-03-10', -35_000, 'Consulta', 'health');
-    await add('2025-04-10', -120_000, 'Escola', 'education');
+    const escola = await add('2025-04-10', -120_000, 'Escola', 'education');
     await add('2025-04-11', -5_000, 'Farmácia', 'pharmacy');
     await ana.patch(`/api/transactions/${consulta.id}`, { taxDeductible: true });
 
@@ -130,6 +130,20 @@ describe.skipIf(!hasServices)('insights api (PostgreSQL + Redis)', () => {
     expect(csv.status).toBe(200);
     expect(csv.text).toContain('Consulta');
     expect(csv.text).not.toContain('Escola');
+
+    // Saying no settles it: the row leaves the candidates without becoming deductible.
+    await ana.post('/api/transactions/bulk', { ids: [escola.id], patch: { taxDeductible: false } });
+    const settled = irpfSchema.parse((await ana.get('/api/insights/irpf?year=2025')).body);
+    expect(settled.candidates).toEqual([]);
+    expect(settled.totalCents).toBe(35_000);
+
+    // Unmarking goes back to "not reviewed", so the expense is a candidate again.
+    await ana.post('/api/transactions/bulk', {
+      ids: [consulta.id],
+      patch: { taxDeductible: null },
+    });
+    const unmarked = irpfSchema.parse((await ana.get('/api/insights/irpf?year=2025')).body);
+    expect(unmarked.candidates.map((row) => row.description)).toEqual(['Consulta']);
   });
 
   it('lists only the member’s notifications and marks them read', async () => {

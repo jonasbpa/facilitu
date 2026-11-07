@@ -175,7 +175,8 @@ export const transactionSchema = z.object({
   notes: z.string().nullable(),
   tags: z.array(z.string()),
   ignored: z.boolean(),
-  taxDeductible: z.boolean(),
+  /** null until reviewed; false = reviewed, not deductible. */
+  taxDeductible: z.boolean().nullable(),
   spentById: z.uuid().nullable(),
   transferPairId: z.uuid().nullable(),
   parentId: z.uuid().nullable(),
@@ -244,7 +245,7 @@ export const updateTransactionRequestSchema = z.object({
   notes: notesSchema.nullable().optional(),
   tags: z.array(tagSchema).max(20).optional(),
   ignored: z.boolean().optional(),
-  taxDeductible: z.boolean().optional(),
+  taxDeductible: z.boolean().nullable().optional(),
   spentById: z.uuid().nullable().optional(),
   /** When the category changes, remember it for this merchant (default) or not. */
   rememberMerchant: z.boolean().default(true),
@@ -257,7 +258,7 @@ export const bulkUpdateTransactionsRequestSchema = z.object({
     .object({
       categoryId: z.uuid().nullable().optional(),
       ignored: z.boolean().optional(),
-      taxDeductible: z.boolean().optional(),
+      taxDeductible: z.boolean().nullable().optional(),
       spentById: z.uuid().nullable().optional(),
       addTags: z.array(tagSchema).max(20).optional(),
     })
@@ -290,7 +291,7 @@ export const createTransactionRequestSchema = z.object({
   notes: notesSchema.optional(),
   tags: z.array(tagSchema).max(20).optional(),
   ignored: z.boolean().optional(),
-  taxDeductible: z.boolean().optional(),
+  taxDeductible: z.boolean().nullable().optional(),
   /** Who spent it; the author when left out. */
   spentById: z.uuid().nullable().optional(),
 });

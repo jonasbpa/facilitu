@@ -41,7 +41,7 @@ export default function IrpfPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const mark = useMutation({
-    mutationFn: ({ ids, value }: { ids: string[]; value: boolean }) =>
+    mutationFn: ({ ids, value }: { ids: string[]; value: boolean | null }) =>
       apiClient.bulkUpdateTransactions({ ids, patch: { taxDeductible: value } }),
     onSuccess: async () => {
       setSelected(new Set());
@@ -140,11 +140,29 @@ export default function IrpfPage() {
                     {t('irpf.markAll')}
                   </Button>
                 </Row>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={selected.size === 0}
+                  loading={mark.isPending}
+                  onPress={() => mark.mutate({ ids: [...selected], value: false })}
+                >
+                  {t('irpf.markNotDeductible')}
+                </Button>
                 <TransactionRows
                   rows={irpf.data.candidates}
                   selected={selected}
                   onToggle={toggle}
                   categories={categories.data ?? []}
+                  action={(row) => (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onPress={() => mark.mutate({ ids: [row.id], value: false })}
+                    >
+                      {t('irpf.notDeductible')}
+                    </Button>
+                  )}
                 />
               </>
             )}
@@ -162,7 +180,7 @@ export default function IrpfPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onPress={() => mark.mutate({ ids: [row.id], value: false })}
+                    onPress={() => mark.mutate({ ids: [row.id], value: null })}
                   >
                     {t('irpf.unmark')}
                   </Button>

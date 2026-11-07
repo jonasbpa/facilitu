@@ -475,7 +475,8 @@ model Transaction {
   notes             String?
   tags              String[]          @default([])
   ignored           Boolean           @default(false)
-  taxDeductible     Boolean           @default(false)
+  /// null until someone decides; false = not deductible (leaves the IRPF candidates).
+  taxDeductible     Boolean?
   spentById         String?           @db.Uuid
   /// Both legs of a transfer between the household's own accounts share this id.
   transferPairId    String?           @db.Uuid

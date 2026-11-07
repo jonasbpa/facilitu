@@ -812,10 +812,12 @@
     "items": "Despesas marcadas como dedutíveis",
     "noItems": "Nenhuma despesa marcada neste ano.",
     "candidates": "Possíveis dedutíveis",
-    "candidatesBody": "Despesas de saúde e educação ainda não marcadas. Farmácia não entra: a Receita não aceita.",
+    "candidatesBody": "Despesas de saúde e educação que você ainda não avaliou. Farmácia não entra: a Receita não aceita.",
     "noCandidates": "Nenhuma despesa de saúde ou educação pendente.",
     "markSelected": "Marcar como dedutíveis",
     "markAll": "Marcar todas",
+    "markNotDeductible": "Não são dedutíveis",
+    "notDeductible": "Não é dedutível",
     "unmark": "Desmarcar",
     "select": "Selecionar {{description}}"
   },
