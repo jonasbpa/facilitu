@@ -705,9 +705,12 @@ function PasswordSection() {
   );
 }
 
-/** Phones and this app identify themselves; anything else counts as a computer. */
+/**
+ * Phones and this app identify themselves; anything else counts as a computer. Android builds
+ * before the app named itself sent OkHttp's default.
+ */
 function isMobile(userAgent: string | null): boolean {
-  return /android|iphone|ipad|mobile|facilitu\//i.test(userAgent ?? '');
+  return /android|iphone|ipad|mobile|facilitu\/|okhttp\//i.test(userAgent ?? '');
 }
 
 function SessionsSection() {
