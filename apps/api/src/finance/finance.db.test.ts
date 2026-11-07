@@ -212,6 +212,38 @@ describe.skipIf(!hasServices)('finance api (PostgreSQL + Redis)', () => {
     expect((await page(ana, '?q=padaria&tag=casa')).items).toHaveLength(1);
   });
 
+  it('gives every installment of a purchase the category set on one of them', async () => {
+    const card = await account(ana, { type: 'CREDIT_CARD', name: 'Cartão' });
+    const categories = z.array(categorySchema).parse((await ana.get('/api/categories')).body);
+    const groceries = categories.find((c) => c.key === 'groceries');
+    const clothing = categories.find((c) => c.key === 'clothing');
+    const installments = await Promise.all(
+      ['2026-09-10', '2026-10-10', '2026-11-03'].map((date, index) =>
+        transaction(ana, {
+          accountId: card.id,
+          date,
+          description: `LOJA AZUL PARC 0${String(index + 1)}/03`,
+        }),
+      ),
+    );
+    await transaction(ana, { accountId: card.id, description: 'Mercado Verde' });
+    const idsIn = async (categoryId: string | undefined) =>
+      (await page(ana, `?categoryId=${categoryId ?? ''}`)).items.map((row) => row.id).sort();
+    const all = installments.map((row) => row.id).sort();
+
+    await ana.patch(`/api/transactions/${installments[1]?.id ?? ''}`, {
+      categoryId: groceries?.id,
+    });
+    expect(await idsIn(groceries?.id)).toEqual(all);
+
+    await ana.post('/api/transactions/bulk', {
+      ids: [installments[2]?.id],
+      patch: { categoryId: clothing?.id },
+    });
+    expect(await idsIn(clothing?.id)).toEqual(all);
+    expect(await idsIn(groceries?.id)).toEqual([]);
+  });
+
   it('pages with a cursor', async () => {
     const conta = await account(ana, {});
     for (const day of ['01', '02', '03']) {

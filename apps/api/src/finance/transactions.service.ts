@@ -11,11 +11,12 @@ import {
   centsFromDb,
   centsToDb,
   enrichTransaction,
+  loadCardStates,
   loadCategorizationContext,
   type Prisma,
   type Tx,
 } from '@facilitu/db';
-import { fromDateOnly, merchantKeyOf, toDateOnly, validateSplit } from '@facilitu/domain';
+import { fromDateOnly, merchantKeyOf, todayIn, toDateOnly, validateSplit } from '@facilitu/domain';
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 
@@ -232,6 +233,14 @@ export class TransactionsService {
           ...(input.spentById !== undefined ? { spentById: input.spentById } : {}),
         },
       });
+      if (categoryChanged) {
+        await this.categorizeSiblingInstallments(
+          tx,
+          scope.workspaceId,
+          [current.id],
+          input.categoryId ?? null,
+        );
+      }
       if (categoryChanged && input.categoryId && input.rememberMerchant !== false) {
         await this.remember(tx, scope.workspaceId, [current.merchantKey], input.categoryId);
       }
@@ -269,6 +278,9 @@ export class TransactionsService {
             ...(patch.spentById !== undefined ? { spentById: patch.spentById } : {}),
           },
         });
+        if (patch.categoryId !== undefined) {
+          await this.categorizeSiblingInstallments(tx, scope.workspaceId, ids, patch.categoryId);
+        }
         if (patch.addTags && patch.addTags.length > 0) {
           for (const row of rows) {
             await tx.transaction.update({
@@ -459,6 +471,36 @@ export class TransactionsService {
   }
 
   /** Merchant memory: the next transactions from these merchants get this category. */
+  /**
+   * A category set on one installment goes to every installment of the same purchase: they are
+   * one expense spread over bills. Purchases come from the same grouping the cards page uses.
+   */
+  private async categorizeSiblingInstallments(
+    tx: Tx,
+    workspaceId: string,
+    ids: readonly string[],
+    categoryId: string | null,
+  ): Promise<void> {
+    const rows = await tx.transaction.findMany({
+      where: { workspaceId, id: { in: [...ids] }, account: { type: 'CREDIT_CARD' } },
+      select: { accountId: true },
+    });
+    if (rows.length === 0) return;
+    const accountIds = [...new Set(rows.map((row) => row.accountId))];
+    const { states } = await loadCardStates(tx, workspaceId, todayIn(), accountIds);
+    const chosen = new Set(ids);
+    const siblings = states
+      .flatMap((state) => state.plans)
+      .filter((plan) => plan.transactionIds.some((id) => chosen.has(id)))
+      .flatMap((plan) => plan.transactionIds)
+      .filter((id) => !chosen.has(id));
+    if (siblings.length === 0) return;
+    await tx.transaction.updateMany({
+      where: { workspaceId, id: { in: siblings } },
+      data: { categoryId, categorySource: categoryId ? 'USER' : null },
+    });
+  }
+
   private async remember(
     tx: Tx,
     workspaceId: string,
