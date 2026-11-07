@@ -398,6 +398,7 @@ function AccountSheet({ account, onClose }: { account?: Account; onClose: () => 
           <View style={{ flex: 1 }}>
             <TextField
               label={t('accounts.fields.closingDay')}
+              hint={t('accounts.fields.closingDayHint')}
               keyboardType="number-pad"
               value={closingDay}
               onChangeText={(value) => setClosingDay(digits(value))}

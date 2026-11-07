@@ -1,5 +1,6 @@
 import { cardsQueryOptions } from '@facilitu/api-client';
 import type { CardSummary, CreditCardBill } from '@facilitu/contracts';
+import { addDays, todayIn } from '@facilitu/domain';
 import { formatDate, formatMoney, formatMonth } from '@facilitu/i18n';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -86,8 +87,10 @@ function BillLine({ title, bill }: { title: string; bill: CreditCardBill }) {
         <span className="text-caption text-ink-muted uppercase">{title}</span>
         <span className="text-caption text-ink-muted normal-case">
           {bill.status === 'OPEN'
-            ? t('cards.closesOn', { date: formatDate(bill.closingDate, 'sentence') })
-            : t('cards.dueOn', { date: formatDate(bill.dueDate, 'sentence') })}
+            ? t('cards.closesOn', { date: formatDate(addDays(bill.closingDate, -1), 'sentence') })
+            : t(bill.dueDate < todayIn() ? 'cards.duePast' : 'cards.dueOn', {
+                date: formatDate(bill.dueDate, 'sentence'),
+              })}
         </span>
       </div>
       <div className="flex flex-col items-end gap-1">

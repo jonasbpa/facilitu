@@ -406,6 +406,7 @@ function AccountDialog({
           <div className="grid grid-cols-2 gap-3">
             <TextField
               label={t('accounts.fields.closingDay')}
+              hint={t('accounts.fields.closingDayHint')}
               inputMode="numeric"
               value={closingDay}
               error={fields.closingDay}

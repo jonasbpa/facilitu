@@ -1,6 +1,6 @@
 import { cardQueryOptions, categoriesQueryOptions } from '@facilitu/api-client';
 import type { CreditCardBill } from '@facilitu/contracts';
-import { addDays } from '@facilitu/domain';
+import { addDays, todayIn } from '@facilitu/domain';
 import { formatDate, formatMoney, formatMonth } from '@facilitu/i18n';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -171,7 +171,10 @@ function BillDetail({ bill, accountId }: { bill: CreditCardBill; accountId: stri
               from: formatDate(bill.startDate, 'list'),
               to: formatDate(addDays(bill.closingDate, -1), 'list'),
             })}{' '}
-            · {t('cards.dueOn', { date: formatDate(bill.dueDate, 'sentence') })}
+            ·{' '}
+            {t(bill.dueDate < todayIn() ? 'cards.duePast' : 'cards.dueOn', {
+              date: formatDate(bill.dueDate, 'sentence'),
+            })}
           </p>
         </div>
         <BillStatusPill status={bill.status} />
