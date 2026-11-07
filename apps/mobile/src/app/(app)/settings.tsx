@@ -12,6 +12,7 @@ import {
   roles,
   type WorkspacePhotoSlot,
 } from '@facilitu/contracts';
+import { describeUserAgent } from '@facilitu/domain';
 import { formatDate } from '@facilitu/i18n';
 import { radius, space } from '@facilitu/tokens';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -46,7 +47,7 @@ import {
   TextField,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
-import { errorMessage, fieldErrors, useT } from '@/lib/i18n';
+import { type AppT, errorMessage, fieldErrors, useT } from '@/lib/i18n';
 import { runOAuth, throwIfCallbackError, useOAuthProviders } from '@/lib/oauth';
 import { useTheme } from '@/lib/theme';
 
@@ -705,12 +706,14 @@ function PasswordSection() {
   );
 }
 
-/**
- * Phones and this app identify themselves; anything else counts as a computer. Android builds
- * before the app named itself sent OkHttp's default.
- */
-function isMobile(userAgent: string | null): boolean {
-  return /android|iphone|ipad|mobile|facilitu\/|okhttp\//i.test(userAgent ?? '');
+/** "Edge no Windows" from the session's User-Agent; the raw header when it is not recognised. */
+function deviceLabel(t: AppT, userAgent: string | null): string {
+  const device = describeUserAgent(userAgent);
+  if (device.client === 'app') return t('settings.appDevice', { system: device.system });
+  if (device.browser && device.system) {
+    return t('settings.deviceName', { browser: device.browser, system: device.system });
+  }
+  return userAgent ?? t('settings.unknownDevice');
 }
 
 function SessionsSection() {
@@ -727,9 +730,12 @@ function SessionsSection() {
         <View key={session.id}>
           {index > 0 ? <Divider /> : null}
           <Row gap={space[3]} style={{ paddingTop: index > 0 ? space[3] : 0 }}>
-            <IconPlate icon={isMobile(session.userAgent) ? Smartphone : Monitor} size={36} />
+            <IconPlate
+              icon={describeUserAgent(session.userAgent).mobile ? Smartphone : Monitor}
+              size={36}
+            />
             <Col gap={2} style={{ flex: 1 }}>
-              <Text numberOfLines={1}>{session.userAgent ?? t('settings.unknownDevice')}</Text>
+              <Text numberOfLines={1}>{deviceLabel(t, session.userAgent)}</Text>
               <Text variant="caption" color="inkMuted">
                 {t('settings.lastUsed', { date: formatDate(session.lastUsedAt, 'sentence') })}
               </Text>
