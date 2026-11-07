@@ -121,3 +121,40 @@ export const pushDeviceRequestSchema = z.object({
   platform: z.enum(['android', 'ios']),
 });
 export type PushDeviceRequest = z.infer<typeof pushDeviceRequestSchema>;
+
+const WEB_PUSH_HOSTS = ['web.push.apple.com', 'fcm.googleapis.com'];
+const WEB_PUSH_HOST_SUFFIXES = [
+  '.push.apple.com',
+  '.push.services.mozilla.com',
+  '.notify.windows.com',
+];
+
+/**
+ * The worker posts to whatever endpoint a browser hands over, so only the push services of the
+ * major browsers are accepted: anything else would let a member aim the worker at internal hosts.
+ */
+export function isWebPushEndpoint(value: string): boolean {
+  // Only host characters before the path, so no port, credentials or backslash tricks get through.
+  const hostname = /^https:\/\/([a-z0-9.-]+)\/[^\s\\]*$/.exec(value)?.[1];
+  if (!hostname) return false;
+  return (
+    WEB_PUSH_HOSTS.includes(hostname) ||
+    WEB_PUSH_HOST_SUFFIXES.some((suffix) => hostname.endsWith(suffix))
+  );
+}
+
+const base64url = /^[A-Za-z0-9_-]+$/;
+
+/** A browser asking for push alerts: what `PushSubscription.toJSON()` gives. */
+export const webPushSubscriptionRequestSchema = z.object({
+  endpoint: z.string().max(2048).refine(isWebPushEndpoint),
+  keys: z.object({
+    // An uncompressed P-256 point and a 16-byte secret.
+    p256dh: z.string().length(87).regex(base64url),
+    auth: z.string().length(22).regex(base64url),
+  }),
+});
+export type WebPushSubscriptionRequest = z.infer<typeof webPushSubscriptionRequestSchema>;
+
+/** Null when the server has no VAPID keys: browsers cannot subscribe, so the option is hidden. */
+export const webPushKeyResponseSchema = z.object({ publicKey: z.string().nullable() });

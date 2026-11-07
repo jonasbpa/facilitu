@@ -45,6 +45,8 @@ import {
   notificationsResponseSchema,
   type Preferences,
   type PushDeviceRequest,
+  type WebPushSubscriptionRequest,
+  webPushKeyResponseSchema,
   type BudgetOverview,
   budgetOverviewSchema,
   type CreateGoalRequest,
@@ -696,6 +698,22 @@ export function createApiClient({
     },
     removePushDevice(token: string): Promise<void> {
       return request('/auth/push-devices', { method: 'DELETE', body: { token }, schema: empty });
+    },
+
+    getWebPushKey(signal?: AbortSignal): Promise<string | null> {
+      return get('/auth/push-devices/web-key', webPushKeyResponseSchema, signal).then(
+        (body) => body.publicKey,
+      );
+    },
+    registerWebPush(body: WebPushSubscriptionRequest): Promise<void> {
+      return post('/auth/push-devices/web', body, empty);
+    },
+    removeWebPush(endpoint: string): Promise<void> {
+      return request('/auth/push-devices/web', {
+        method: 'DELETE',
+        body: { endpoint },
+        schema: empty,
+      });
     },
 
     // --- Assistant ---------------------------------------------------------------------------

@@ -50,6 +50,9 @@ export const envSchema = z
     RESEND_API_KEY: optionalSecret,
     /** The api's AI_KEY_SECRET: opens the households' LLM keys. Without it nothing is categorized. */
     AI_KEY_SECRET: optionalSecret,
+    /** Web push pair from `node scripts/generate-vapid-keys.mjs`. Without it, browsers get no push. */
+    VAPID_PUBLIC_KEY: optionalSecret,
+    VAPID_PRIVATE_KEY: optionalSecret,
   })
   .superRefine((env, context) => {
     if (env.MAIL_TRANSPORT === 'resend' && !env.RESEND_API_KEY) {
@@ -57,6 +60,13 @@ export const envSchema = z
         code: 'custom',
         path: ['RESEND_API_KEY'],
         message: 'required when MAIL_TRANSPORT=resend',
+      });
+    }
+    if (Boolean(env.VAPID_PUBLIC_KEY) !== Boolean(env.VAPID_PRIVATE_KEY)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['VAPID_PRIVATE_KEY'],
+        message: 'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY go together',
       });
     }
   });

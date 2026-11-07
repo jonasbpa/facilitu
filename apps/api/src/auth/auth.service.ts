@@ -9,6 +9,7 @@ import type {
   SignupRequest,
   WorkspaceSummary,
   PushDeviceRequest,
+  WebPushSubscriptionRequest,
 } from '@facilitu/contracts';
 import { type EmailTokenPurpose, Prisma } from '@facilitu/db';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -263,6 +264,30 @@ export class AuthService {
       create: { token: device.token, ...owner },
       update: owner,
     });
+  }
+
+  /** This browser receives this person's alerts from now on, under this session. */
+  async registerWebPushDevice(
+    auth: AuthContext,
+    { endpoint, keys }: WebPushSubscriptionRequest,
+  ): Promise<void> {
+    const owner = {
+      userId: auth.userId,
+      sessionId: auth.sessionId,
+      platform: 'web',
+      webP256dh: keys.p256dh,
+      webAuth: keys.auth,
+    };
+    await this.prisma.pushDevice.upsert({
+      where: { token: endpoint },
+      create: { token: endpoint, ...owner },
+      update: owner,
+    });
+  }
+
+  /** The key browsers subscribe with. */
+  webPushKey(): { publicKey: string | null } {
+    return { publicKey: this.config.VAPID_PUBLIC_KEY ?? null };
   }
 
   /** Stops a phone's alerts. Only its owner can, so a guessed token does nothing. */

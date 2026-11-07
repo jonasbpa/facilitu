@@ -1,14 +1,20 @@
-import type { Provider } from '@nestjs/common';
+import { Logger, type Provider } from '@nestjs/common';
+
+import type { Env } from '../config/env.js';
+import { WORKER_CONFIG } from '../config/config.module.js';
+import { createWebPushSender } from './web-push.js';
 
 export const PUSH_SENDER = Symbol('PUSH_SENDER');
 
 export interface PushMessage {
-  /** Expo push token. */
+  /** Expo push token, or the push service endpoint of a browser. */
   to: string;
   title: string;
   body: string;
   /** Screen the app opens when the message is tapped. */
   url: string;
+  /** Present for browsers: the keys their message is encrypted to. */
+  webKeys?: { p256dh: string; auth: string };
 }
 
 export interface PushSender {
@@ -71,7 +77,47 @@ export function createExpoPushSender(fetchImpl: typeof fetch = fetch): PushSende
   };
 }
 
+/**
+ * Phones go through Expo and browsers straight to their push service. Either side failing leaves
+ * the other's messages, and the dead tokens it found, intact.
+ */
+export function createPushSender(
+  expo: PushSender,
+  web: PushSender | null,
+  logger: Pick<Logger, 'warn'> = new Logger('Push'),
+): PushSender {
+  return {
+    async send(messages) {
+      const results = await Promise.allSettled([
+        expo.send(messages.filter((message) => !message.webKeys)),
+        // Without VAPID keys the browsers wait: their subscriptions work again if the keys return.
+        web?.send(messages.filter((message) => message.webKeys)) ?? { invalidTokens: [] },
+      ]);
+      const invalidTokens: string[] = [];
+      for (const result of results) {
+        if (result.status === 'fulfilled') invalidTokens.push(...result.value.invalidTokens);
+        else {
+          const reason: unknown = result.reason;
+          logger.warn(`Push not sent: ${reason instanceof Error ? reason.message : 'unknown'}`);
+        }
+      }
+      return { invalidTokens };
+    },
+  };
+}
+
 export const pushSenderProvider: Provider<PushSender> = {
   provide: PUSH_SENDER,
-  useFactory: () => createExpoPushSender(),
+  inject: [WORKER_CONFIG],
+  useFactory: (config: Env) =>
+    createPushSender(
+      createExpoPushSender(),
+      config.VAPID_PUBLIC_KEY && config.VAPID_PRIVATE_KEY
+        ? createWebPushSender({
+            publicKey: config.VAPID_PUBLIC_KEY,
+            privateKey: config.VAPID_PRIVATE_KEY,
+            subject: config.APP_ORIGIN,
+          })
+        : null,
+    ),
 };

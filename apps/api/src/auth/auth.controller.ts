@@ -14,6 +14,7 @@ import {
   MAX_IMAGE_BYTES,
   type MeResponse,
   pushDeviceRequestSchema,
+  webPushSubscriptionRequestSchema,
   refreshRequestSchema,
   resetPasswordRequestSchema,
   type SessionInfo,
@@ -269,6 +270,31 @@ export class AuthController {
     body: { token: string },
   ): Promise<void> {
     return this.auth.removePushDevice(auth, body.token);
+  }
+
+  @Get('push-devices/web-key')
+  webPushKey(): { publicKey: string | null } {
+    return this.auth.webPushKey();
+  }
+
+  @Post('push-devices/web')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  registerWebPushDevice(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(webPushSubscriptionRequestSchema))
+    body: z.infer<typeof webPushSubscriptionRequestSchema>,
+  ): Promise<void> {
+    return this.auth.registerWebPushDevice(auth, body);
+  }
+
+  @Delete('push-devices/web')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  removeWebPushDevice(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(webPushSubscriptionRequestSchema.pick({ endpoint: true })))
+    body: { endpoint: string },
+  ): Promise<void> {
+    return this.auth.removePushDevice(auth, body.endpoint);
   }
 
   @Post('workspace')

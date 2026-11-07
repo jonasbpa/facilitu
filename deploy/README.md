@@ -93,6 +93,10 @@ Email stays log-only (`MAIL_TRANSPORT=log`) until Resend is set up; invites can 
 
 Set `AI_KEY_SECRET` once in `/srv/facilitu/.env` (`openssl rand -hex 32`), then recreate the api and the worker. It seals the LLM keys households save in Configurações ([ADR 0013](../docs/adr/0013-household-llm-keys.md)); nothing else is configured on the server. Without it the assistant shows as unavailable. Changing it makes saved keys unreadable, so households enter them again.
 
+### Web push
+
+Alerts reach browsers and the site installed on an iPhone once `/srv/facilitu/.env` has `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (`node scripts/generate-vapid-keys.mjs`), and the api and the worker are recreated. Without them the option stays hidden. Changing them stops delivery until each browser turns alerts on again ([ADR 0016](../docs/adr/0016-installable-web-and-web-push.md)).
+
 The api sends account emails (verification, password reset, invites); the worker sends alert digests and the monthly summary on the 1st at 08:00 (America/Sao_Paulo), with links to `APP_ORIGIN`.
 
 ## One-time setup: GitHub
