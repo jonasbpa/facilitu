@@ -193,6 +193,33 @@ describe('installments', () => {
     ]);
   });
 
+  it('keeps a first installment with rounding cents in the same purchase', () => {
+    const plans = groupInstallments(
+      [
+        row('1', '2026-09-01', 1, { amountCents: -15_004 }),
+        row('2', '2026-09-03', 2),
+        row('3', '2026-10-03', 3),
+      ],
+      days,
+    );
+    expect(plans).toHaveLength(1);
+    expect(plans[0]).toMatchObject({ paidInstallments: 3, installmentCents: 15_000 });
+  });
+
+  it('tells two identical cycle-dated purchases apart', () => {
+    const plans = groupInstallments(
+      [
+        row('a1', '2026-09-17', 1),
+        row('b1', '2026-09-17', 1),
+        row('a2', '2026-10-03', 2),
+        row('b2', '2026-10-03', 2),
+      ],
+      days,
+    );
+    expect(plans.map((plan) => plan.transactionIds.join(',')).sort()).toEqual(['a1,a2', 'b1,b2']);
+    expect(plans.every((plan) => plan.firstBillMonth === '2026-10')).toBe(true);
+  });
+
   it('projects the installments still to come per bill month', () => {
     const plans = groupInstallments([row('1', '2026-10-15', 1), row('2', '2026-11-15', 2)], days);
     // Installment 2 sits in the December bill; 3 to 6 come from January on.

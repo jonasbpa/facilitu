@@ -215,36 +215,60 @@ export interface InstallmentPlan {
  * account, merchant, count and installment amount whose first bill is the same month.
  *
  * Banks date installments in two ways: each in its own cycle, or all on the purchase date. When
- * two installments of a candidate share a date, they are read as purchase-dated; otherwise each
- * row's date is taken as the cycle it was billed in.
+ * two different installments of a candidate share a date, they are read as purchase-dated;
+ * otherwise each row's date is taken as the cycle it was billed in.
+ *
+ * The first installment often carries the rounding cents (R$ 777,19 then R$ 777,14), so amounts
+ * up to one cent per installment apart are the same purchase. Two identical purchases (same
+ * merchant, amount and first bill) are told apart by how many rows share an installment number.
  */
 export function groupInstallments(
   rows: readonly InstallmentMovement[],
   daysByAccount: ReadonlyMap<string, CardDays | null>,
 ): InstallmentPlan[] {
-  const candidates = new Map<string, InstallmentMovement[]>();
+  const candidates = new Map<string, { amountCents: Cents; rows: InstallmentMovement[] }[]>();
   for (const row of rows) {
     if (row.amountCents >= 0 || row.totalInstallments < 2) continue;
     const merchant = row.merchantKey ?? merchantKeyOf(row.description) ?? foldText(row.description);
-    const key = [row.accountId, merchant, row.totalInstallments, -row.amountCents].join('|');
-    const list = candidates.get(key) ?? [];
-    list.push(row);
-    candidates.set(key, list);
+    const key = [row.accountId, merchant, row.totalInstallments].join('|');
+    const groups = candidates.get(key) ?? [];
+    const group = groups.find(
+      (candidate) => Math.abs(candidate.amountCents - row.amountCents) <= row.totalInstallments,
+    );
+    if (group) group.rows.push(row);
+    else groups.push({ amountCents: row.amountCents, rows: [row] });
+    candidates.set(key, groups);
   }
 
-  const plans = new Map<string, { base: string; rows: InstallmentMovement[]; first: Month }>();
-  for (const [base, list] of candidates) {
-    const dates = new Set(list.map((row) => row.date));
-    const purchaseDated = dates.size < list.length;
-    for (const row of list) {
-      const days = daysByAccount.get(row.accountId) ?? null;
-      const billed = billedMonth(row.date, days);
-      // Purchase-dated rows all sit in the first bill; cycle-dated ones step back n - 1 months.
-      const first = purchaseDated ? billed : addMonths(billed, -(row.installmentNumber - 1));
-      const id = `${base}|${first}`;
-      const plan = plans.get(id) ?? { base, rows: [], first };
-      plan.rows.push(row);
-      plans.set(id, plan);
+  const plans = new Map<string, { rows: InstallmentMovement[]; first: Month }>();
+  for (const [prefix, groups] of candidates) {
+    for (const group of groups) {
+      const base = `${prefix}|${-mostCommonAmount(group.rows)}`;
+      const numbersByDate = new Map<DateOnly, Set<number>>();
+      for (const row of group.rows) {
+        const numbers = numbersByDate.get(row.date) ?? new Set<number>();
+        numbers.add(row.installmentNumber);
+        numbersByDate.set(row.date, numbers);
+      }
+      const purchaseDated = [...numbersByDate.values()].some((numbers) => numbers.size > 1);
+      const seen = new Map<string, number>();
+      const ordered = [...group.rows].sort(
+        (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id),
+      );
+      for (const row of ordered) {
+        const days = daysByAccount.get(row.accountId) ?? null;
+        const billed = billedMonth(row.date, days);
+        // Purchase-dated rows all sit in the first bill; cycle-dated ones step back n - 1 months.
+        const first = purchaseDated ? billed : addMonths(billed, -(row.installmentNumber - 1));
+        // The k-th row with this number in this plan belongs to the k-th identical purchase.
+        const slot = `${first}|${row.installmentNumber}`;
+        const copy = seen.get(slot) ?? 0;
+        seen.set(slot, copy + 1);
+        const id = copy === 0 ? `${base}|${first}` : `${base}|${first}|${copy + 1}`;
+        const plan = plans.get(id) ?? { rows: [], first };
+        plan.rows.push(row);
+        plans.set(id, plan);
+      }
     }
   }
 
@@ -271,6 +295,12 @@ export function groupInstallments(
       };
     })
     .sort((a, b) => a.lastBillMonth.localeCompare(b.lastBillMonth) || a.key.localeCompare(b.key));
+}
+
+function mostCommonAmount(rows: readonly InstallmentMovement[]): Cents {
+  const counts = new Map<Cents, number>();
+  for (const row of rows) counts.set(row.amountCents, (counts.get(row.amountCents) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0] ?? 0;
 }
 
 function billedMonth(date: DateOnly, days: CardDays | null): Month {
