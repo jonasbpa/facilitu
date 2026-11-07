@@ -22,6 +22,7 @@ import {
   Lock,
   Plus,
   Scale,
+  SlidersHorizontal,
   Split,
   Tag,
   X,
@@ -33,7 +34,7 @@ import { z } from 'zod';
 import { apiClient } from '../../api';
 import { CategoryOptions } from '../../components/category-options';
 import { Amount, CategoryChip } from '../../components/money';
-import { StatTile } from '../../components/stat-tile';
+import { StatTile, StatTiles } from '../../components/stat-tile';
 import {
   Button,
   Card,
@@ -42,6 +43,7 @@ import {
   DateField,
   Dialog,
   EmptyState,
+  IconButton,
   Loading,
   MoneyField,
   MonthPicker,
@@ -59,6 +61,7 @@ import { useCategoryMultiOptions } from '../../lib/category-tree';
 import { buttonClass } from '../../lib/controls';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
+import { useIsPhone } from '../../lib/use-phone';
 import { monthRange, thisMonth } from '@facilitu/domain';
 
 const searchSchema = z.object({
@@ -159,6 +162,8 @@ function TransactionsPage() {
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [creating, setCreating] = useState(false);
   const [text, setText] = useState(search.q ?? '');
+  const phone = useIsPhone();
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const accountById = new Map(accounts.map((account) => [account.id, account]));
   const accountIds = splitList(search.accountId);
   const categoryIds = splitList(search.categoryId);
@@ -236,23 +241,26 @@ function TransactionsPage() {
       <PageHeader
         title={t('transactions.title')}
         actions={
-          <>
-            <ExportMenu
-              csv={apiClient.exportTransactionsUrl(exportQuery, 'csv')}
-              xlsx={apiClient.exportTransactionsUrl(exportQuery, 'xlsx')}
-            />
-            <Button
-              icon={<Plus aria-hidden className="size-4" />}
-              onClick={() => setCreating(true)}
-            >
-              {t('transactions.add')}
-            </Button>
-          </>
+          // Phones get the export icon by the search and a floating add button, as the app.
+          phone ? undefined : (
+            <>
+              <ExportMenu
+                csv={apiClient.exportTransactionsUrl(exportQuery, 'csv')}
+                xlsx={apiClient.exportTransactionsUrl(exportQuery, 'xlsx')}
+              />
+              <Button
+                icon={<Plus aria-hidden className="size-4" />}
+                onClick={() => setCreating(true)}
+              >
+                {t('transactions.add')}
+              </Button>
+            </>
+          )
         }
       />
 
       {totals ? (
-        <dl className="grid gap-3 sm:grid-cols-3">
+        <StatTiles compact>
           <StatTile
             icon={ArrowDownLeft}
             tone="positive"
@@ -272,10 +280,11 @@ function TransactionsPage() {
             value={<Amount cents={totals.inCents + totals.outCents} signed size="heading" />}
             detail={t('transactions.totals.entries', { count: totals.count })}
           />
-        </dl>
+        </StatTiles>
       ) : null}
 
-      <Card className="flex flex-col gap-3">
+      {/* Phones: the filters come first and sit on the page, as in the Android app. */}
+      <Card className="flex flex-col gap-3 max-md:-order-1 max-md:border-0 max-md:bg-transparent max-md:p-0">
         <div className="flex flex-wrap items-center gap-2">
           {period ? (
             <Button
@@ -309,7 +318,7 @@ function TransactionsPage() {
           <form
             onSubmit={submitSearch}
             role="search"
-            className="flex min-w-56 flex-1 basis-64 items-center"
+            className={cx('flex flex-1 items-center', phone ? 'min-w-0' : 'min-w-56 basis-64')}
           >
             <SearchInput
               label={t('transactions.filters.search')}
@@ -321,8 +330,36 @@ function TransactionsPage() {
               className="w-full"
             />
           </form>
+          {phone ? (
+            <>
+              <IconButton
+                label={t('mobile.filters')}
+                aria-expanded={filtersOpen}
+                aria-controls="transaction-filters"
+                onClick={() => setFiltersOpen((open) => !open)}
+                className={cx('relative', filtersOpen && 'bg-surface-sunken text-ink')}
+              >
+                <SlidersHorizontal aria-hidden className="size-5" strokeWidth={1.75} />
+                {filtered ? (
+                  <span
+                    aria-hidden
+                    className="absolute top-2 right-2 size-2 rounded-full bg-brand"
+                  />
+                ) : null}
+              </IconButton>
+              <ExportMenu
+                compact
+                csv={apiClient.exportTransactionsUrl(exportQuery, 'csv')}
+                xlsx={apiClient.exportTransactionsUrl(exportQuery, 'xlsx')}
+              />
+            </>
+          ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          id="transaction-filters"
+          hidden={phone && !filtersOpen}
+          className="flex flex-wrap items-center gap-2"
+        >
           <MultiSelect
             size="sm"
             label={t('transactions.filters.account')}
@@ -376,6 +413,16 @@ function TransactionsPage() {
           ) : null}
         </div>
       </Card>
+
+      {phone && selected.size === 0 ? (
+        <Button
+          icon={<Plus aria-hidden className="size-4" />}
+          onClick={() => setCreating(true)}
+          className="fixed right-4 bottom-[calc(4rem+env(safe-area-inset-bottom)+1rem)] z-20 h-12 rounded-full px-5 shadow-lg"
+        >
+          {t('transactions.add')}
+        </Button>
+      ) : null}
 
       {list.isPending ? (
         <Loading />
@@ -442,7 +489,7 @@ function TransactionsPage() {
         <div
           role="region"
           aria-label={t('transactions.bulk.label')}
-          className="sticky bottom-4 z-20 mx-auto flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-lg border border-line-strong bg-surface-raised p-2 pl-4 shadow-lg"
+          className="sticky bottom-4 z-20 mx-auto max-md:bottom-[calc(4rem+env(safe-area-inset-bottom)+1rem)] flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-lg border border-line-strong bg-surface-raised p-2 pl-4 shadow-lg"
         >
           <span className="mr-auto text-body-strong">
             {t('transactions.bulk.selected', { count: selected.size })}
@@ -503,7 +550,16 @@ function TransactionsPage() {
   );
 }
 
-function ExportMenu({ csv, xlsx }: { csv: string; xlsx: string }) {
+function ExportMenu({
+  csv,
+  xlsx,
+  compact = false,
+}: {
+  csv: string;
+  xlsx: string;
+  /** Only the icon, for the phone's search row. */
+  compact?: boolean;
+}) {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const item = cx(
     'flex h-9 items-center gap-2 rounded-sm px-2 text-body text-ink hover:bg-surface-sunken',
@@ -511,14 +567,27 @@ function ExportMenu({ csv, xlsx }: { csv: string; xlsx: string }) {
   );
   return (
     <Popover.Root>
-      <Popover.Trigger className={buttonClass('secondary', 'md', 'group')}>
-        <Download aria-hidden className="size-4" />
-        {t('transactions.exportMenu')}
-        <ChevronDown
-          aria-hidden
-          className="size-4 text-ink-muted transition-transform group-data-[state=open]:rotate-180"
-        />
-      </Popover.Trigger>
+      {compact ? (
+        <Popover.Trigger
+          aria-label={t('transactions.exportMenu')}
+          title={t('transactions.exportMenu')}
+          className={cx(
+            'inline-flex size-10 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface-sunken hover:text-ink',
+            focusRing,
+          )}
+        >
+          <Download aria-hidden className="size-5" strokeWidth={1.75} />
+        </Popover.Trigger>
+      ) : (
+        <Popover.Trigger className={buttonClass('secondary', 'md', 'group')}>
+          <Download aria-hidden className="size-4" />
+          {t('transactions.exportMenu')}
+          <ChevronDown
+            aria-hidden
+            className="size-4 text-ink-muted transition-transform group-data-[state=open]:rotate-180"
+          />
+        </Popover.Trigger>
+      )}
       <Popover.Portal>
         <Popover.Content
           align="end"

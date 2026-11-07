@@ -101,6 +101,7 @@ function CategoriesPage() {
             <Button
               icon={<Plus aria-hidden className="size-4" />}
               onClick={() => setDraft({ kind: kind ?? 'EXPENSE' })}
+              className="max-md:order-first"
             >
               {t('categoriesPage.add')}
             </Button>

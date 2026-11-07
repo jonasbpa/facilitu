@@ -100,19 +100,22 @@ function Shell() {
               )}
             >
               <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-2 pb-6 md:px-8 md:py-8">
+                {/* Phones show it on the overview only, like the Android app. */}
                 {!me.user.emailVerified ? (
-                  <Notice tone="warning">
-                    {resend.isSuccess ? t('auth.verifyBanner.sent') : t('auth.verifyBanner.text')}{' '}
-                    {resend.isSuccess ? null : (
-                      <button
-                        type="button"
-                        className={cx('rounded-sm underline underline-offset-4', focusRing)}
-                        onClick={() => resend.mutate()}
-                      >
-                        {t('auth.verifyBanner.resend')}
-                      </button>
-                    )}
-                  </Notice>
+                  <div className={pathname === '/' ? undefined : 'max-md:hidden'}>
+                    <Notice tone="warning">
+                      {resend.isSuccess ? t('auth.verifyBanner.sent') : t('auth.verifyBanner.text')}{' '}
+                      {resend.isSuccess ? null : (
+                        <button
+                          type="button"
+                          className={cx('rounded-sm underline underline-offset-4', focusRing)}
+                          onClick={() => resend.mutate()}
+                        >
+                          {t('auth.verifyBanner.resend')}
+                        </button>
+                      )}
+                    </Notice>
+                  </div>
                 ) : null}
                 {me.workspace ? (
                   <Outlet />

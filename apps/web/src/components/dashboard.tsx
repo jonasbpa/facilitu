@@ -147,7 +147,8 @@ export function MonthDashboard({ month, aside }: { month: string; aside?: ReactN
             />
           </ChartFrame>
         </Card>
-        {aside}
+        {/* Phones: the balances right under the month's figures, as in the Android app. */}
+        <div className="max-md:-order-1">{aside}</div>
       </div>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <Card className="flex flex-col gap-3">

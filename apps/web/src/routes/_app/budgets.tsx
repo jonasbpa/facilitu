@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { apiClient } from '../../api';
 import { CategoryOptions } from '../../components/category-options';
 import { Meter } from '../../components/charts';
-import { StatTile } from '../../components/stat-tile';
+import { StatTile, StatTiles } from '../../components/stat-tile';
 import { Amount } from '../../components/money';
 import {
   Button,
@@ -87,7 +87,7 @@ function BudgetsPage() {
       ) : null}
       {overview.data && overview.data.budgets.length > 0 ? (
         <>
-          <dl className="grid gap-3 sm:grid-cols-3">
+          <StatTiles compact>
             <StatTile
               icon={Gauge}
               tone="brand"
@@ -111,7 +111,7 @@ function BudgetsPage() {
               label={t('budgets.unbudgeted')}
               value={<Amount cents={overview.data.unbudgetedSpentCents} size="heading" />}
             />
-          </dl>
+          </StatTiles>
           <Card>
             <ul className="flex flex-col divide-y divide-line">
               {overview.data.budgets.map((budget) => {

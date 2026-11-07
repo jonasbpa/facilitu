@@ -9,7 +9,7 @@ import { z } from 'zod';
 
 import { apiClient } from '../../api';
 import { Meter } from '../../components/charts';
-import { StatTile } from '../../components/stat-tile';
+import { StatTile, StatTiles } from '../../components/stat-tile';
 import { Amount } from '../../components/money';
 import { Card, Loading, MonthPicker, Notice, PageHeader } from '../../components/ui';
 import { useCategoryName } from '../../lib/category-name';
@@ -92,7 +92,7 @@ function ReportPage() {
     <>
       {header}
       <p className="text-ink-muted">{t('report.body')}</p>
-      <dl className="grid gap-3 sm:grid-cols-3">
+      <StatTiles compact>
         <StatTile
           icon={ArrowDownLeft}
           tone="positive"
@@ -111,7 +111,7 @@ function ReportPage() {
           label={t('dashboard.net')}
           value={<Amount cents={summary.inCents - summary.outCents} signed size="heading" />}
         />
-      </dl>
+      </StatTiles>
 
       <Card className="flex flex-col gap-3">
         <h2 className="text-heading">{t('report.comparison')}</h2>

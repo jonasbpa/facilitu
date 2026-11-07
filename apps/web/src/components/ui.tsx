@@ -141,7 +141,10 @@ export function PageHeader({ title, actions }: { title: string; actions?: ReactN
       )}
     >
       <h1 className="font-display text-display-title text-ink max-md:sr-only">{title}</h1>
-      {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
+      {/* Phones: the actions fill the row in equal parts, as the Android app's buttons. */}
+      {actions ? (
+        <div className="flex flex-wrap gap-2 max-md:w-full max-md:[&>*]:flex-1">{actions}</div>
+      ) : null}
     </header>
   );
 }
@@ -199,7 +202,10 @@ export function EmptyState({
       ) : null}
       <h2 className="text-heading text-ink">{title}</h2>
       {body ? <p className="text-ink-muted">{body}</p> : null}
-      {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
+      {/* Phones: the actions fill the row in equal parts, as the Android app's buttons. */}
+      {actions ? (
+        <div className="flex flex-wrap gap-2 max-md:w-full max-md:[&>*]:flex-1">{actions}</div>
+      ) : null}
     </div>
   );
 }

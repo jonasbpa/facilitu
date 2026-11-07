@@ -656,6 +656,8 @@ export function SegmentedControl<Value extends string>({
       aria-disabled={disabled || undefined}
       className={cx(
         'inline-flex items-center gap-0.5 rounded-sm border border-line-strong bg-surface-sunken p-0.5',
+        // Phones: the full width, equal segments, as in the Android app.
+        'max-md:flex max-md:w-full max-md:overflow-x-auto',
         controlHeight[size],
         disabled && 'cursor-not-allowed opacity-60',
         className,
@@ -678,6 +680,7 @@ export function SegmentedControl<Value extends string>({
             onKeyDown={(event) => move(event, index)}
             className={cx(
               'inline-flex h-full items-center gap-1.5 rounded-[4px] px-3 text-body whitespace-nowrap transition-colors',
+              'max-md:flex-1 max-md:justify-center max-md:px-2',
               active
                 ? 'bg-surface-raised font-medium text-ink shadow-sm'
                 : 'text-ink-muted hover:text-ink',
@@ -794,13 +797,15 @@ export function MonthPicker({
     'inline-flex shrink-0 items-center justify-center rounded-sm border border-line-strong bg-surface-raised text-ink-muted transition-colors',
     'hover:border-ink-muted hover:text-ink',
     size === 'md' ? 'size-10' : 'size-9',
+    // Phones: bare chevrons at both ends, as in the Android app.
+    'max-md:border-0 max-md:bg-transparent max-md:text-ink',
     focusRing,
   );
   return (
     <div
       role="group"
       aria-label={label}
-      className={cx('inline-flex items-center gap-1', className)}
+      className={cx('inline-flex items-center gap-1 max-md:flex max-md:w-full', className)}
     >
       <button
         type="button"
@@ -812,8 +817,13 @@ export function MonthPicker({
         <ChevronLeft aria-hidden className="size-4" />
       </button>
       <Popover.Root open={open} onOpenChange={setOpen}>
-        <Popover.Trigger className={triggerStyles(size, 'min-w-44 justify-center')}>
-          <CalendarDays aria-hidden className="size-4 shrink-0 text-ink-muted" />
+        <Popover.Trigger
+          className={triggerStyles(
+            size,
+            'min-w-44 justify-center max-md:min-w-0 max-md:flex-1 max-md:border-0 max-md:bg-transparent max-md:font-semibold',
+          )}
+        >
+          <CalendarDays aria-hidden className="size-4 shrink-0 text-ink-muted max-md:hidden" />
           <span className="truncate font-medium">{monthLabel(value)}</span>
         </Popover.Trigger>
         <Popover.Portal container={container}>

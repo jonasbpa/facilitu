@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { apiClient } from '../../api';
 import { CategoryOptions } from '../../components/category-options';
 import { ChartFrame, LineChart, LineTable } from '../../components/charts';
-import { StatTile } from '../../components/stat-tile';
+import { StatTile, StatTiles } from '../../components/stat-tile';
 import { Amount } from '../../components/money';
 import {
   Button,
@@ -99,7 +99,7 @@ function ForecastPage() {
               })}
             </Notice>
           ) : null}
-          <dl className="grid gap-3 sm:grid-cols-3">
+          <StatTiles compact>
             <StatTile
               icon={Wallet}
               tone="brand"
@@ -121,7 +121,7 @@ function ForecastPage() {
               label={t('forecast.end')}
               value={<Amount cents={forecast.data.endBalanceCents} size="heading" />}
             />
-          </dl>
+          </StatTiles>
           <Card>
             <ChartFrame
               title={t('forecast.chart')}
