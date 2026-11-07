@@ -84,7 +84,7 @@ function Shell() {
 
   return (
     <RealtimeStatusContext value={syncing}>
-      <div className="min-h-dvh bg-surface-sunken md:flex">
+      <div className="min-h-(--app-height) bg-surface-sunken md:flex">
         <Sidebar
           me={me}
           unread={unread}
@@ -95,7 +95,7 @@ function Shell() {
           onLogout={() => logout.mutate()}
         />
         <div className="min-w-0 flex-1 md:py-2 md:pr-2">
-          <main className="min-h-dvh border-t border-line bg-surface md:h-[calc(100dvh-1rem)] md:min-h-0 md:overflow-y-auto md:rounded-lg md:border">
+          <main className="min-h-(--app-height) border-t border-line bg-surface md:h-[calc(var(--app-height)-1rem)] md:min-h-0 md:overflow-y-auto md:rounded-lg md:border">
             <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
               {!me.user.emailVerified ? (
                 <Notice tone="warning">
