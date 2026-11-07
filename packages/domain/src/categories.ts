@@ -77,11 +77,7 @@ const pluggyNames: Record<string, string> = {
   'same person transfer': 'transfer',
   'same person transfer - pix': 'transfer',
   'same person transfer - ted': 'transfer',
-  transfers: 'transfer',
-  'transfer - pix': 'transfer',
-  'transfer - ted': 'transfer',
-  'transfer - doc': 'transfer',
-  'transfer - bank slip': 'transfer',
+  'transfer - internal': 'transfer',
   'credit card payment': 'card_payment',
   'loans and financing': 'other_expense',
   telecommunications: 'telecom',
@@ -152,6 +148,18 @@ const pluggyNames: Record<string, string> = {
   'personal care': 'personal_care',
 };
 
+/**
+ * Generic transfers: a Pix or TED to or from anyone, salary and rent included. They count as
+ * income or spending (no category) unless transfer matching pairs them with an own account.
+ */
+const thirdPartyTransfers = new Set([
+  'transfers',
+  'transfer - pix',
+  'transfer - ted',
+  'transfer - doc',
+  'transfer - bank slip',
+]);
+
 const keywordFallbacks: [RegExp, string][] = [
   [/transfer/, 'transfer'],
   [/invest/, 'investments'],
@@ -167,6 +175,7 @@ const keywordFallbacks: [RegExp, string][] = [
 export function providerCategoryKey(providerCategory: string | null | undefined): string | null {
   if (!providerCategory) return null;
   const name = providerCategory.trim().toLowerCase();
+  if (thirdPartyTransfers.has(name)) return null;
   const exact = pluggyNames[name];
   if (exact) return exact;
   for (const [pattern, key] of keywordFallbacks) {

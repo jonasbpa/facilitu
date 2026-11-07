@@ -32,7 +32,10 @@ describe('system categories', () => {
     expect(providerCategoryKey('Groceries')).toBe('groceries');
     expect(providerCategoryKey('Taxi and ride-hailing')).toBe('ride_hailing');
     expect(providerCategoryKey('Credit card payment')).toBe('card_payment');
-    expect(providerCategoryKey('Transfer - PIX')).toBe('transfer');
+    expect(providerCategoryKey('Transfer - PIX')).toBeNull();
+    expect(providerCategoryKey('Transfers')).toBeNull();
+    expect(providerCategoryKey('Same person transfer')).toBe('transfer');
+    expect(providerCategoryKey('Transfer - Internal')).toBe('transfer');
     expect(providerCategoryKey('Some new transfer kind')).toBe('transfer');
     expect(providerCategoryKey('Unheard of')).toBeNull();
     expect(providerCategoryKey(null)).toBeNull();
