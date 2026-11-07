@@ -18,7 +18,7 @@ Run these once, from `apps/mobile`:
 
 ## Links from emails
 
-Invites, password resets and email confirmations point to `https://facilitu.jonasbpa.dev`. Android opens them in the app only after verifying the domain: publish `https://facilitu.jonasbpa.dev/.well-known/assetlinks.json` with the SHA-256 of the signing certificate (`eas credentials` shows it). Until then they open in the browser and work on the web.
+Invites, password resets and email confirmations point to `https://facilitu.jonasbpa.dev`. Android opens them in the app after verifying the domain against `https://facilitu.jonasbpa.dev/.well-known/assetlinks.json` (`apps/web/public/.well-known/`), which lists the EAS signing certificate SHA-256. A new keystore needs a new fingerprint there and in `PASSKEY_ANDROID_ORIGINS`.
 
 ## Passkeys and sign-in with Google or GitHub
 

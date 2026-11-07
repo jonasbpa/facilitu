@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.jonasbpa.facilitu",
+      "sha256_cert_fingerprints": [
+        "58:4F:3B:35:12:5C:99:41:F5:59:B2:4E:14:C5:E6:6D:5D:3F:59:5F:EE:CA:19:DC:DC:DB:1E:2C:98:18:A9:7F"
+      ]
+    }
+  }
+]
