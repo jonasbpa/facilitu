@@ -312,7 +312,6 @@
       "amount": "Valor"
     },
     "filters": {
-      "month": "Mês",
       "account": "Conta",
       "allAccounts": "Todas as contas",
       "category": "Categoria",
@@ -326,8 +325,7 @@
       "out": "Saídas",
       "in": "Entradas",
       "search": "Buscar por descrição ou observação",
-      "searchSubmit": "Buscar",
-      "period": "{{from}} a {{to}}"
+      "searchSubmit": "Buscar"
     },
     "totals": {
       "in": "Entradas",
@@ -803,7 +801,6 @@
     }
   },
   "dashboard": {
-    "month": "Mês",
     "income": "Entradas",
     "spending": "Gastos",
     "net": "Saldo do mês",
