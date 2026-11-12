@@ -160,3 +160,32 @@ export function formatMonth(
     .replace(/\.$/, '');
   return `${name} ${match[1] ?? ''}`;
 }
+
+const lastDayOf = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+/**
+ * Formats an inclusive span of `YYYY-MM-DD` dates as short as it reads clearly:
+ * "novembro de 2026" (one month), "2026" (a calendar year), "set – nov 2026" (whole months),
+ * "04 nov – 15 nov 2026" (days), "20/11/2025 – 05/01/2026" (days across years).
+ */
+export function formatDateRange(from: string, to: string, { locale = defaultLocale } = {}): string {
+  const start = DATE_ONLY.exec(from);
+  const end = DATE_ONLY.exec(to);
+  if (!start || !end) throw new RangeError(`invalid range: ${from} – ${to}`);
+  const [, fy = 0, fm = 1, fd = 1] = start.map(Number);
+  const [, ty = 0, tm = 1, td = 1] = end.map(Number);
+  const fromMonth = from.slice(0, 7);
+  const toMonth = to.slice(0, 7);
+  const sameYear = fy === ty;
+  if (fd === 1 && td === lastDayOf(ty, tm)) {
+    if (fromMonth === toMonth) return formatMonth(fromMonth, 'long', { locale });
+    if (sameYear && fm === 1 && tm === 12) return String(fy);
+    const first = formatMonth(fromMonth, 'short', { locale });
+    const last = formatMonth(toMonth, 'short', { locale });
+    return sameYear ? `${first.replace(/ \d+$/, '')} – ${last}` : `${first} – ${last}`;
+  }
+  if (sameYear) {
+    return `${formatDate(from, 'list', { locale })} – ${formatDate(to, 'list', { locale })} ${String(ty)}`;
+  }
+  return `${formatDate(from, 'form', { locale })} – ${formatDate(to, 'form', { locale })}`;
+}

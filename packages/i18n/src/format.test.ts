@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { createI18n } from './create-i18n.js';
-import { formatDate, formatMoney, formatMonth, formatPercent, MINUS_SIGN } from './format.js';
+import {
+  formatDate,
+  formatDateRange,
+  formatMoney,
+  formatMonth,
+  formatPercent,
+  MINUS_SIGN,
+} from './format.js';
 import { notificationMessage } from './notifications.js';
 
 const NBSP = ' ';
@@ -90,5 +97,16 @@ describe('notificationMessage', () => {
         date: '2026-11-03',
       }),
     ).toBe(`IOF: IOF compra, R$${NBSP}3,80 em 3 de novembro.`);
+  });
+});
+
+describe('formatDateRange', () => {
+  it('formats months, years and day spans as short as they read', () => {
+    expect(formatDateRange('2026-11-01', '2026-11-30')).toBe('novembro de 2026');
+    expect(formatDateRange('2026-01-01', '2026-12-31')).toBe('2026');
+    expect(formatDateRange('2026-09-01', '2026-11-30')).toBe('set – nov 2026');
+    expect(formatDateRange('2025-11-01', '2026-02-28')).toBe('nov 2025 – fev 2026');
+    expect(formatDateRange('2026-11-04', '2026-11-15')).toBe('04 nov – 15 nov 2026');
+    expect(formatDateRange('2025-11-20', '2026-01-05')).toBe('20/11/2025 – 05/01/2026');
   });
 });
