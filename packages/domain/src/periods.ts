@@ -48,6 +48,13 @@ export function wholeMonths(range: DateRange): number | null {
   return count > 0 ? count : null;
 }
 
+/** How many whole calendar years the range covers (Jan 1st to Dec 31st); `null` otherwise. */
+export function wholeYears(range: DateRange): number | null {
+  if (range.from.slice(5) !== '01-01' || range.to.slice(5) !== '12-31') return null;
+  const count = Number(range.to.slice(0, 4)) - Number(range.from.slice(0, 4)) + 1;
+  return count > 0 ? count : null;
+}
+
 /** An exact month or calendar year becomes that kind; any other range stays a range. */
 export function normalizePeriod(range: DateRange): Period {
   const months = wholeMonths(range);
@@ -62,6 +69,12 @@ export function normalizePeriod(range: DateRange): Period {
 export function monthsPeriod(first: Month, last: Month): Period {
   const [start, end] = first <= last ? [first, last] : [last, first];
   return normalizePeriod({ from: monthBounds(start).from, to: monthBounds(end).to });
+}
+
+/** From January of `first` to December of `last` (swapped when given backwards). */
+export function yearsPeriod(first: number, last: number): Period {
+  const [start, end] = first <= last ? [first, last] : [last, first];
+  return normalizePeriod({ from: yearRange(start).from, to: yearRange(end).to });
 }
 
 /**

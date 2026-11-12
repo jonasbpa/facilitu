@@ -10,6 +10,8 @@ import {
   rangeMonths,
   shiftPeriod,
   wholeMonths,
+  wholeYears,
+  yearsPeriod,
 } from './periods.js';
 
 describe('periods', () => {
@@ -73,6 +75,19 @@ describe('periods', () => {
     expect(previousRange({ from: '2026-01-01', to: '2026-12-31' })).toEqual({
       from: '2025-01-01',
       to: '2025-12-31',
+    });
+  });
+
+  it('spans several whole years and steps by their count', () => {
+    const period = yearsPeriod(2026, 2024);
+    expect(period).toEqual({ kind: 'range', from: '2024-01-01', to: '2026-12-31' });
+    expect(wholeYears(periodRange(period))).toBe(3);
+    expect(wholeYears({ from: '2024-01-01', to: '2026-11-30' })).toBeNull();
+    expect(yearsPeriod(2025, 2025)).toEqual({ kind: 'year', year: 2025 });
+    expect(shiftPeriod(period, -1)).toEqual({
+      kind: 'range',
+      from: '2021-01-01',
+      to: '2023-12-31',
     });
   });
 

@@ -165,7 +165,8 @@ const lastDayOf = (year: number, month: number) => new Date(Date.UTC(year, month
 
 /**
  * Formats an inclusive span of `YYYY-MM-DD` dates as short as it reads clearly:
- * "novembro de 2026" (one month), "2026" (a calendar year), "set – nov 2026" (whole months),
+ * "novembro de 2026" (one month), "2026" (a calendar year), "2024 – 2026" (whole years),
+ * "set – nov 2026" (whole months),
  * "04 nov – 15 nov 2026" (days), "20/11/2025 – 05/01/2026" (days across years).
  */
 export function formatDateRange(from: string, to: string, { locale = defaultLocale } = {}): string {
@@ -179,7 +180,7 @@ export function formatDateRange(from: string, to: string, { locale = defaultLoca
   const sameYear = fy === ty;
   if (fd === 1 && td === lastDayOf(ty, tm)) {
     if (fromMonth === toMonth) return formatMonth(fromMonth, 'long', { locale });
-    if (sameYear && fm === 1 && tm === 12) return String(fy);
+    if (fm === 1 && tm === 12) return sameYear ? String(fy) : `${String(fy)} – ${String(ty)}`;
     const first = formatMonth(fromMonth, 'short', { locale });
     const last = formatMonth(toMonth, 'short', { locale });
     return sameYear ? `${first.replace(/ \d+$/, '')} – ${last}` : `${first} – ${last}`;
