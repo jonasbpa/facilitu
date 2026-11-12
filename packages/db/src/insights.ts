@@ -1,11 +1,14 @@
 import {
-  addMonths,
   type DateOnly,
+  type DateRange,
   type Month,
   monthBounds,
+  monthOf,
   type Movement,
   monthsUntil,
   parseInstallment,
+  previousRange,
+  rangeMonths,
   toDateOnly,
 } from '@facilitu/domain';
 
@@ -20,8 +23,15 @@ import {
 } from './spending.js';
 import type { Tx } from './tenant.js';
 
+/** The trend covers the period's months, at least 12 and at most this many. */
+const MAX_TREND_MONTHS = 36;
+
 export interface MonthSummary {
+  /** The last month of the period. */
   month: Month;
+  period: DateRange;
+  /** The span of the same size right before, which `previous` covers. */
+  previousPeriod: DateRange;
   inCents: number;
   outCents: number;
   /** Spending per top-level category (subcategories rolled up), largest first. */
@@ -32,9 +42,9 @@ export interface MonthSummary {
   byCard: { accountId: string; outCents: number }[];
   topMerchants: { merchantKey: string; description: string; outCents: number; count: number }[];
   previous: { inCents: number; outCents: number };
-  /** Previous month's spending per top-level category, for comparisons. */
+  /** Previous period's spending per top-level category, for comparisons. */
   previousByCategory: { categoryId: string | null; outCents: number }[];
-  /** The 12 months ending at `month`, oldest first. */
+  /** At least the 12 months ending at `month` (the whole period when longer), oldest first. */
   trend: MonthFlow[];
 }
 
@@ -50,24 +60,31 @@ function topLevel(flows: readonly CategoryFlow[], parents: ReadonlyMap<string, s
     .sort((a, b) => b.outCents - a.outCents);
 }
 
+/** `loadPeriodSummary` for one calendar month (the dashboard default and the monthly email). */
+export function loadMonthSummary(tx: Tx, workspaceId: string, month: Month): Promise<MonthSummary> {
+  return loadPeriodSummary(tx, workspaceId, monthBounds(month));
+}
+
 /**
- * Everything the dashboard and the monthly report show for one month, as the tenant scope sees
- * it (private accounts of other members never count). Refunds net against their category.
+ * Everything the dashboard and the report show for a period, as the tenant scope sees it
+ * (private accounts of other members never count). Refunds net against their category. The
+ * comparison is with the span of the same size right before.
  */
-export async function loadMonthSummary(
+export async function loadPeriodSummary(
   tx: Tx,
   workspaceId: string,
-  month: Month,
+  period: DateRange,
 ): Promise<MonthSummary> {
-  const { from, to } = monthBounds(month);
-  const previousMonth = addMonths(month, -1);
-  const previousRange = monthBounds(previousMonth);
+  const { from, to } = period;
+  const month = monthOf(to);
+  const previous = previousRange(period);
+  const trendMonths = Math.min(Math.max(rangeMonths(period).length, 12), MAX_TREND_MONTHS);
   const where = flowWhere(workspaceId, from, to);
   const [categories, flows, previousFlows, trend, people, cards, merchants] = await Promise.all([
     tx.category.findMany({ where: { workspaceId }, select: { id: true, parentId: true } }),
     flowsByCategory(tx, workspaceId, from, to),
-    flowsByCategory(tx, workspaceId, previousRange.from, previousRange.to),
-    monthlyFlows(tx, workspaceId, monthsUntil(month, 12)),
+    flowsByCategory(tx, workspaceId, previous.from, previous.to),
+    monthlyFlows(tx, workspaceId, monthsUntil(month, trendMonths)),
     tx.$queryRaw<{ user_id: string; out_cents: bigint }[]>`
       SELECT COALESCE(t."spentById", a."ownerId")::text AS user_id,
              SUM(-t."amountCents")::bigint AS out_cents
@@ -99,6 +116,8 @@ export async function loadMonthSummary(
   const parents = new Map(categories.map((category) => [category.id, category.parentId]));
   return {
     month,
+    period: { from, to },
+    previousPeriod: previous,
     inCents: flows.reduce((sum, flow) => sum + flow.inCents, 0),
     outCents: flows.reduce((sum, flow) => sum + flow.outCents, 0),
     byCategory: topLevel(flows, parents),

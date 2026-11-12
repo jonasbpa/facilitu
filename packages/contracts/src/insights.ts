@@ -1,13 +1,21 @@
 import { z } from 'zod';
 
 import { monthSchema } from './cards.js';
-import { centsSchema, transactionSchema } from './finance.js';
+import { centsSchema, dateOnlySchema, transactionSchema } from './finance.js';
 import { budgetOverviewSchema } from './planning.js';
 
 const flowSchema = z.object({ inCents: centsSchema, outCents: centsSchema });
 
+/** An inclusive span of calendar dates. */
+export const dateRangeSchema = z.object({ from: dateOnlySchema, to: dateOnlySchema });
+export type DateRange = z.infer<typeof dateRangeSchema>;
+
 export const monthSummarySchema = z.object({
+  /** The last month of the period (the month itself for the monthly views). */
   month: monthSchema,
+  period: dateRangeSchema,
+  /** The span of the same size right before, which `previous` covers. */
+  previousPeriod: dateRangeSchema,
   inCents: centsSchema,
   outCents: centsSchema,
   byCategory: z.array(z.object({ categoryId: z.uuid().nullable(), outCents: centsSchema })),
@@ -23,12 +31,38 @@ export const monthSummarySchema = z.object({
   ),
   previous: flowSchema,
   previousByCategory: z.array(z.object({ categoryId: z.uuid().nullable(), outCents: centsSchema })),
-  /** The 12 months ending at `month`, oldest first. */
+  /** At least the 12 months ending at `month` (more for longer periods), oldest first. */
   trend: z.array(flowSchema.extend({ month: monthSchema })),
 });
 export type MonthSummary = z.infer<typeof monthSummarySchema>;
 
-export const monthQuerySchema = z.object({ month: monthSchema.optional() });
+/** Five years of days: the longest period the reports accept. */
+const MAX_PERIOD_DAYS = 5 * 366;
+const DAY_MS = 86_400_000;
+
+/**
+ * The period a report covers: `from` and `to` (both or neither), else a whole `year`, else a
+ * `month`; the current month when nothing is given.
+ */
+export const periodQuerySchema = z
+  .object({
+    month: monthSchema.optional(),
+    year: z.coerce.number().int().min(2000).max(2100).optional(),
+    from: dateOnlySchema.optional(),
+    to: dateOnlySchema.optional(),
+  })
+  .refine((query) => (query.from === undefined) === (query.to === undefined), {
+    path: ['to'],
+  })
+  .refine(
+    (query) => {
+      if (!query.from || !query.to) return true;
+      const days = (Date.parse(query.to) - Date.parse(query.from)) / DAY_MS;
+      return days >= 0 && days < MAX_PERIOD_DAYS;
+    },
+    { path: ['to'] },
+  );
+export type PeriodQuery = z.infer<typeof periodQuerySchema>;
 
 export const feeKindSchema = z.enum(['IOF', 'INTEREST', 'LATE_FEE', 'ANNUAL_FEE', 'BANK_FEE']);
 export type FeeKind = z.infer<typeof feeKindSchema>;
@@ -36,8 +70,9 @@ export type FeeKind = z.infer<typeof feeKindSchema>;
 /** The monthly report page (and the email summary, which links to it). */
 export const monthlyReportSchema = z.object({
   summary: monthSummarySchema,
-  budgets: budgetOverviewSchema,
-  /** Fees, interest and IOF paid in the month, per kind. */
+  /** Budgets are monthly: only when the period is exactly one month. */
+  budgets: budgetOverviewSchema.nullable(),
+  /** Fees, interest and IOF paid in the period, per kind. */
   fees: z.array(
     z.object({ kind: feeKindSchema, totalCents: centsSchema, count: z.number().int() }),
   ),
