@@ -1,5 +1,17 @@
 import { formatDate, formatMonth } from '@facilitu/i18n';
-import { formatMoneyInput, maskMoneyInput } from '@facilitu/domain';
+import {
+  addMonths,
+  formatMoneyInput,
+  maskMoneyInput,
+  monthsPeriod,
+  normalizePeriod,
+  type Period,
+  periodMonth,
+  periodRange,
+  shiftPeriod,
+  thisMonth,
+  wholeMonths,
+} from '@facilitu/domain';
 import * as CheckboxPrimitive from '@radix-ui/react-checkbox';
 import * as Popover from '@radix-ui/react-popover';
 import * as SelectPrimitive from '@radix-ui/react-select';
@@ -34,6 +46,7 @@ import {
   controlStyles,
   monthLabel,
   parseMonth,
+  periodLabel,
   shiftMonth,
   toMonth,
 } from '../lib/controls';
@@ -698,14 +711,26 @@ export function SegmentedControl<Value extends string>({
 
 /* --------------------------------------------- Month picker ------------------------------- */
 
-function MonthGrid({ value, onSelect }: { value: string; onSelect: (month: string) => void }) {
+function MonthGrid({
+  value,
+  onSelect,
+  range,
+  embedded = false,
+}: {
+  /** Inside another picker: no padding of its own, the parent's width. */
+  embedded?: boolean;
+  value: string;
+  onSelect: (month: string) => void;
+  /** Months between these two (inclusive) are tinted; both ends read as selected. */
+  range?: { first: string; last: string } | undefined;
+}) {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const selected = parseMonth(value);
   const [year, setYear] = useState(selected.year);
   const now = new Date();
   const current = toMonth(now.getFullYear(), now.getMonth() + 1);
   return (
-    <div className="flex w-64 flex-col gap-2 p-3">
+    <div className={cx('flex flex-col gap-2', embedded ? 'w-full' : 'w-64 p-3')}>
       <div className="flex items-center justify-between">
         <PickerNav label={t('picker.previousYear')} onClick={() => setYear(year - 1)} back />
         <span className="text-body-strong tabular-nums">{year}</span>
@@ -714,7 +739,8 @@ function MonthGrid({ value, onSelect }: { value: string; onSelect: (month: strin
       <div className="grid grid-cols-3 gap-1">
         {Array.from({ length: 12 }, (_, index) => {
           const month = toMonth(year, index + 1);
-          const active = month === value;
+          const active = range ? month === range.first || month === range.last : month === value;
+          const inside = Boolean(range && month > range.first && month < range.last);
           return (
             <button
               key={month}
@@ -724,7 +750,11 @@ function MonthGrid({ value, onSelect }: { value: string; onSelect: (month: strin
               onClick={() => onSelect(month)}
               className={cx(
                 'h-9 rounded-sm text-body capitalize transition-colors',
-                active ? 'bg-brand font-medium text-on-brand' : 'text-ink hover:bg-surface-sunken',
+                active
+                  ? 'bg-brand font-medium text-on-brand'
+                  : inside
+                    ? 'bg-brand-soft text-ink'
+                    : 'text-ink hover:bg-surface-sunken',
                 !active && month === current && 'ring-1 ring-brand ring-inset',
                 focusRing,
               )}
@@ -936,7 +966,19 @@ function weekdayInitials(): string[] {
   );
 }
 
-function Calendar({ value, onSelect }: { value: string; onSelect: (date: string) => void }) {
+function Calendar({
+  value,
+  onSelect,
+  range,
+  embedded = false,
+}: {
+  /** Inside another picker: no padding of its own, the parent's width. */
+  embedded?: boolean;
+  value: string;
+  onSelect: (date: string) => void;
+  /** Days between these two (inclusive) are tinted; both ends read as selected. */
+  range?: { from: string; to: string } | undefined;
+}) {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const today = todayIso();
   const [focused, setFocused] = useState(DATE_RE.test(value) ? value : today);
@@ -975,7 +1017,7 @@ function Calendar({ value, onSelect }: { value: string; onSelect: (date: string)
   const goMonth = (delta: number) => setFocused(`${shiftMonth(month, delta)}-01`);
 
   return (
-    <div className="flex w-72 flex-col gap-2 p-3">
+    <div className={cx('flex flex-col gap-2', embedded ? 'w-full' : 'w-72 p-3')}>
       <div className="flex items-center justify-between">
         <PickerNav label={t('picker.previousMonth')} onClick={() => goMonth(-1)} back />
         <span className="text-body-strong" aria-live="polite">
@@ -991,31 +1033,34 @@ function Calendar({ value, onSelect }: { value: string; onSelect: (date: string)
         ))}
       </div>
       <div ref={grid} role="grid" className="grid grid-cols-7 gap-0.5" onKeyDown={onKeyDown}>
-        {cells.map((date, index) =>
-          date ? (
+        {cells.map((date, index) => {
+          if (!date) return <span key={`blank-${index}`} />;
+          const active = range ? date === range.from || date === range.to : date === value;
+          const inside = Boolean(range && date > range.from && date < range.to);
+          return (
             <button
               key={date}
               type="button"
               data-date={date}
               tabIndex={date === focused ? 0 : -1}
-              aria-pressed={date === value}
+              aria-pressed={active}
               aria-label={formatDate(date, 'sentence')}
               onClick={() => onSelect(date)}
               className={cx(
                 'h-9 rounded-sm text-body tabular-nums transition-colors',
-                date === value
+                active
                   ? 'bg-brand font-medium text-on-brand'
-                  : 'text-ink hover:bg-surface-sunken',
-                date !== value && date === today && 'ring-1 ring-brand ring-inset',
+                  : inside
+                    ? 'bg-brand-soft text-ink'
+                    : 'text-ink hover:bg-surface-sunken',
+                !active && date === today && 'ring-1 ring-brand ring-inset',
                 focusRing,
               )}
             >
               {Number(date.slice(8))}
             </button>
-          ) : (
-            <span key={`blank-${index}`} />
-          ),
-        )}
+          );
+        })}
       </div>
     </div>
   );
@@ -1095,6 +1140,244 @@ export function DateField({
         </Popover.Root>
       )}
     </FieldShell>
+  );
+}
+
+/* --------------------------------------------- Period picker ------------------------------ */
+
+type PeriodTab = 'month' | 'year' | 'months' | 'days';
+
+function periodTab(period: Period): PeriodTab {
+  if (period.kind !== 'range') return period.kind;
+  return wholeMonths(period) === null ? 'days' : 'months';
+}
+
+function YearGrid({ value, onSelect }: { value: number; onSelect: (year: number) => void }) {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const current = new Date().getFullYear();
+  // Pages of 12 years; the first page ends at the current year (or the chosen one, if later).
+  const [last, setLast] = useState(Math.max(value, current));
+  const years = Array.from({ length: 12 }, (_, index) => last - 11 + index);
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <PickerNav label={t('picker.previousYears')} onClick={() => setLast(last - 12)} back />
+        <span className="text-body-strong tabular-nums">
+          {years[0]} – {years.at(-1)}
+        </span>
+        <PickerNav label={t('picker.nextYears')} onClick={() => setLast(last + 12)} />
+      </div>
+      <div className="grid grid-cols-3 gap-1">
+        {years.map((year) => {
+          const active = year === value;
+          return (
+            <button
+              key={year}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onSelect(year)}
+              className={cx(
+                'h-9 rounded-sm text-body tabular-nums transition-colors',
+                active ? 'bg-brand font-medium text-on-brand' : 'text-ink hover:bg-surface-sunken',
+                !active && year === current && 'ring-1 ring-brand ring-inset',
+                focusRing,
+              )}
+            >
+              {year}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** The popover body: one tab per way of choosing; a choice applies and closes at once. */
+function PeriodChooser({ value, onSelect }: { value: Period; onSelect: (period: Period) => void }) {
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const [tab, setTab] = useState<PeriodTab>(periodTab(value));
+  const range = periodRange(value);
+  // Ranges take two taps: the first end waits here for the second one.
+  const [start, setStart] = useState<string | null>(null);
+  const now = thisMonth();
+  const lastMonths = (count: number) => monthsPeriod(addMonths(now, 1 - count), now);
+  return (
+    <div className="flex w-72 flex-col gap-3 p-3">
+      <SegmentedControl
+        size="sm"
+        label={t('picker.periodKind')}
+        value={tab}
+        onValueChange={(next) => {
+          setStart(null);
+          setTab(next);
+        }}
+        options={[
+          { value: 'month', label: t('picker.periodKinds.month') },
+          { value: 'year', label: t('picker.periodKinds.year') },
+          { value: 'months', label: t('picker.periodKinds.months') },
+          { value: 'days', label: t('picker.periodKinds.days') },
+        ]}
+        className="flex w-full [&>button]:flex-1 [&>button]:justify-center [&>button]:px-1"
+      />
+      {tab === 'month' ? (
+        <MonthGrid
+          embedded
+          value={value.kind === 'month' ? value.month : periodMonth(value)}
+          onSelect={(month) => onSelect({ kind: 'month', month })}
+        />
+      ) : null}
+      {tab === 'year' ? (
+        <YearGrid
+          value={value.kind === 'year' ? value.year : Number(range.to.slice(0, 4))}
+          onSelect={(year) => onSelect({ kind: 'year', year })}
+        />
+      ) : null}
+      {tab === 'months' ? (
+        <>
+          <div className="flex flex-wrap gap-1">
+            {[3, 6, 12].map((count) => (
+              <button
+                key={count}
+                type="button"
+                onClick={() => onSelect(lastMonths(count))}
+                className={cx(
+                  'h-8 rounded-sm border border-line-strong px-2 text-caption text-ink normal-case hover:bg-surface-sunken',
+                  focusRing,
+                )}
+              >
+                {t('picker.lastMonths', { count })}
+              </button>
+            ))}
+          </div>
+          <p className="text-caption text-ink-muted normal-case" aria-live="polite">
+            {start ? t('picker.pickLastMonth') : t('picker.pickFirstMonth')}
+          </p>
+          <MonthGrid
+            embedded
+            value={start ?? range.to.slice(0, 7)}
+            range={
+              start
+                ? { first: start, last: start }
+                : tab === periodTab(value) && value.kind === 'range'
+                  ? { first: range.from.slice(0, 7), last: range.to.slice(0, 7) }
+                  : undefined
+            }
+            onSelect={(month) => {
+              if (!start) {
+                setStart(month);
+                return;
+              }
+              onSelect(monthsPeriod(start, month));
+            }}
+          />
+        </>
+      ) : null}
+      {tab === 'days' ? (
+        <>
+          <p className="text-caption text-ink-muted normal-case" aria-live="polite">
+            {start ? t('picker.pickLastDay') : t('picker.pickFirstDay')}
+          </p>
+          <Calendar
+            embedded
+            value={start ?? range.from}
+            range={start ? { from: start, to: start } : range}
+            onSelect={(date) => {
+              if (!start) {
+                setStart(date);
+                return;
+              }
+              const [from, to] = start <= date ? [start, date] : [date, start];
+              onSelect(normalizePeriod({ from, to }));
+            }}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The period chooser for page headers and filter bars: arrows step one period back or forward
+ * (a month, a year, or a span of the same size); the middle opens month, year, several-months
+ * and day-range choices. A single month stays one tap away.
+ */
+export function PeriodPicker({
+  value,
+  onValueChange,
+  label,
+  size = 'sm',
+  className,
+}: {
+  value: Period;
+  onValueChange: (period: Period) => void;
+  label: string;
+  size?: ControlSize;
+  className?: string | undefined;
+}) {
+  const container = usePortalContainer();
+  const { t } = useTranslation(['common', 'errors', 'categories']);
+  const [open, setOpen] = useState(false);
+  const step = cx(
+    'inline-flex shrink-0 items-center justify-center rounded-sm border border-line-strong bg-surface-raised text-ink-muted transition-colors',
+    'hover:border-ink-muted hover:text-ink',
+    size === 'md' ? 'size-10' : 'size-9',
+    // Phones: bare chevrons at both ends, as in the Android app.
+    'max-md:border-0 max-md:bg-transparent max-md:text-ink',
+    focusRing,
+  );
+  const stepLabels = {
+    month: ['picker.previousMonth', 'picker.nextMonth'],
+    year: ['picker.previousYear', 'picker.nextYear'],
+    range: ['picker.previousPeriod', 'picker.nextPeriod'],
+  } as const;
+  const [previousLabel, nextLabel] = stepLabels[value.kind];
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className={cx('inline-flex items-center gap-1 max-md:flex max-md:w-full', className)}
+    >
+      <button
+        type="button"
+        aria-label={t(previousLabel)}
+        title={t(previousLabel)}
+        onClick={() => onValueChange(shiftPeriod(value, -1))}
+        className={step}
+      >
+        <ChevronLeft aria-hidden className="size-4" />
+      </button>
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger
+          className={triggerStyles(
+            size,
+            'min-w-44 justify-center max-md:min-w-0 max-md:flex-1 max-md:border-0 max-md:bg-transparent max-md:font-semibold',
+          )}
+        >
+          <CalendarDays aria-hidden className="size-4 shrink-0 text-ink-muted max-md:hidden" />
+          <span className="truncate font-medium">{periodLabel(value)}</span>
+        </Popover.Trigger>
+        <Popover.Portal container={container}>
+          <Popover.Content sideOffset={4} collisionPadding={8} className={floatingStyles}>
+            <PeriodChooser
+              value={value}
+              onSelect={(period) => {
+                onValueChange(period);
+                setOpen(false);
+              }}
+            />
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      <button
+        type="button"
+        aria-label={t(nextLabel)}
+        title={t(nextLabel)}
+        onClick={() => onValueChange(shiftPeriod(value, 1))}
+        className={step}
+      >
+        <ChevronRight aria-hidden className="size-4" />
+      </button>
+    </div>
   );
 }
 

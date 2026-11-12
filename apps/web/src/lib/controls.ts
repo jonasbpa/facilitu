@@ -1,4 +1,5 @@
-import { formatMonth } from '@facilitu/i18n';
+import { type Period, periodRange } from '@facilitu/domain';
+import { formatDateRange, formatMonth } from '@facilitu/i18n';
 
 import { cx, focusRing } from './cx';
 
@@ -66,4 +67,10 @@ const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 /** "Novembro de 2026" for the trigger: the long month, sentence case. */
 export function monthLabel(month: string): string {
   return MONTH_RE.test(month) ? capitalize(formatMonth(month, 'long')) : '';
+}
+
+/** The trigger of the period picker: "Novembro de 2026", "2026", "Set – nov 2026". */
+export function periodLabel(period: Period): string {
+  const { from, to } = periodRange(period);
+  return capitalize(formatDateRange(from, to));
 }
