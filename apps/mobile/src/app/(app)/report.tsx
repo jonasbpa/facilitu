@@ -1,6 +1,6 @@
 import { categoriesQueryOptions, reportQueryOptions } from '@facilitu/api-client';
-import { addMonths, thisMonth } from '@facilitu/domain';
-import { formatMoney } from '@facilitu/i18n';
+import { addMonths, type Period, periodFromSearch, periodRange, thisMonth } from '@facilitu/domain';
+import { formatDateRange, formatMoney } from '@facilitu/i18n';
 import { space } from '@facilitu/tokens';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowDownLeft, ArrowUpRight, Scale } from 'lucide-react-native';
@@ -9,7 +9,8 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Meter } from '@/components/charts';
-import { Amount, MonthStepper } from '@/components/money';
+import { Amount } from '@/components/money';
+import { PeriodStepper } from '@/components/period-picker';
 import {
   Card,
   Col,
@@ -22,6 +23,7 @@ import {
   Text,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
+import { periodParams } from '@/lib/period';
 import { useCategoryName } from '@/lib/category';
 import { useHideValues } from '@/lib/hide-values-context';
 import { errorMessage, useT } from '@/lib/i18n';
@@ -29,10 +31,18 @@ import { errorMessage, useT } from '@/lib/i18n';
 export default function ReportPage() {
   const t = useT();
   const { hidden } = useHideValues();
-  const params = useLocalSearchParams<{ month?: string }>();
+  const params = useLocalSearchParams<{
+    month?: string;
+    year?: string;
+    from?: string;
+    to?: string;
+  }>();
   // Last complete month by default: the one the email talks about.
-  const [month, setMonth] = useState(params.month ?? addMonths(thisMonth(), -1));
-  const report = useQuery(reportQueryOptions(apiClient, month));
+  const [period, setPeriod] = useState<Period>(() =>
+    periodFromSearch(params, addMonths(thisMonth(), -1)),
+  );
+  const monthly = period.kind === 'month';
+  const report = useQuery(reportQueryOptions(apiClient, periodRange(period)));
   const categories = useQuery(categoriesQueryOptions(apiClient));
   const categoryName = useCategoryName();
   const name = (id: string | null) =>
@@ -40,7 +50,7 @@ export default function ReportPage() {
   const header = (
     <>
       <Stack.Screen options={{ title: t('report.title') }} />
-      <MonthStepper month={month} onChange={setMonth} />
+      <PeriodStepper value={period} onChange={setPeriod} />
     </>
   );
 
@@ -81,7 +91,7 @@ export default function ReportPage() {
   return (
     <Screen>
       {header}
-      <Text color="inkMuted">{t('report.body')}</Text>
+      <Text color="inkMuted">{t(monthly ? 'report.body' : 'report.bodyPeriod')}</Text>
       <Card gap={space[3]}>
         <StatRow
           icon={ArrowDownLeft}
@@ -98,14 +108,18 @@ export default function ReportPage() {
         <StatRow
           icon={Scale}
           tone="brand"
-          label={t('dashboard.net')}
+          label={t(monthly ? 'dashboard.net' : 'dashboard.netPeriod')}
           value={<Amount cents={summary.inCents - summary.outCents} signed />}
         />
       </Card>
 
       <Card gap={0}>
         <Text variant="heading" style={{ paddingBottom: space[2] }}>
-          {t('report.comparison')}
+          {monthly
+            ? t('report.comparison')
+            : t('report.comparisonPeriod', {
+                period: formatDateRange(summary.previousPeriod.from, summary.previousPeriod.to),
+              })}
         </Text>
         {rows.map((row, index) => (
           <View key={row.id ?? 'none'}>
@@ -115,7 +129,7 @@ export default function ReportPage() {
               onPress={() =>
                 router.push({
                   pathname: '/transactions',
-                  params: { month, categoryId: row.id ?? 'none' },
+                  params: { ...periodParams(period), categoryId: row.id ?? 'none' },
                 })
               }
               style={{ paddingVertical: space[2], gap: 2 }}
@@ -124,11 +138,15 @@ export default function ReportPage() {
                 {name(row.id)}
               </Text>
               <Row justify="space-between">
-                <Text color="inkMuted">{t('report.thisMonth')}</Text>
+                <Text color="inkMuted">
+                  {t(monthly ? 'report.thisMonth' : 'report.thisPeriod')}
+                </Text>
                 <Text tabular>{formatMoney(row.now, { hidden })}</Text>
               </Row>
               <Row justify="space-between">
-                <Text color="inkMuted">{t('report.previousMonth')}</Text>
+                <Text color="inkMuted">
+                  {t(monthly ? 'report.previousMonth' : 'report.previousPeriod')}
+                </Text>
                 <Text color="inkMuted" tabular>
                   {formatMoney(row.before, { hidden })}
                 </Text>
@@ -144,7 +162,9 @@ export default function ReportPage() {
 
       <Card>
         <Text variant="heading">{t('report.budgets')}</Text>
-        {budgets.budgets.length === 0 ? (
+        {!budgets ? (
+          <Text color="inkMuted">{t('report.budgetsMonthOnly')}</Text>
+        ) : budgets.budgets.length === 0 ? (
           <Text color="inkMuted">{t('report.noBudgets')}</Text>
         ) : (
           budgets.budgets.map((budget) => (
@@ -169,7 +189,7 @@ export default function ReportPage() {
       <Card>
         <Text variant="heading">{t('report.fees')}</Text>
         {fees.length === 0 ? (
-          <Text color="inkMuted">{t('report.noFees')}</Text>
+          <Text color="inkMuted">{t(monthly ? 'report.noFees' : 'report.noFeesPeriod')}</Text>
         ) : (
           fees.map((fee) => (
             <Row key={fee.kind} justify="space-between" gap={space[3]}>

@@ -7,8 +7,15 @@ import {
   transactionsInfiniteOptions,
   workspaceQueryOptions,
 } from '@facilitu/api-client';
-import { addMonths, connectionAttention, monthRange, sumCents, thisMonth } from '@facilitu/domain';
-import { formatDate, formatMoney, formatMonth } from '@facilitu/i18n';
+import {
+  connectionAttention,
+  monthRange,
+  type Period,
+  periodRange,
+  sumCents,
+  thisMonth,
+} from '@facilitu/domain';
+import { formatDate, formatDateRange, formatMoney, formatMonth } from '@facilitu/i18n';
 import { space } from '@facilitu/tokens';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
@@ -24,7 +31,8 @@ import {
   ColumnTable,
   type Series,
 } from '@/components/charts';
-import { Amount, CategoryChip, MonthStepper } from '@/components/money';
+import { Amount, CategoryChip } from '@/components/money';
+import { PeriodStepper } from '@/components/period-picker';
 import {
   Button,
   Card,
@@ -41,6 +49,7 @@ import {
   Text,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
+import { periodParams } from '@/lib/period';
 import { HouseholdHeader } from '@/components/photo';
 import { useCategoryName } from '@/lib/category';
 import { useHideValues } from '@/lib/hide-values-context';
@@ -83,29 +92,30 @@ function VerifyBanner() {
   );
 }
 
-/** "− R$ 5.034,05 em relação a outubro de 2026", or nothing when the month did not change. */
-function useDelta(previousMonth: string) {
+/** "− R$ 5.034,05 em relação a outubro de 2026", or nothing when the period did not change. */
+function useDelta() {
   const t = useT();
   const { hidden } = useHideValues();
-  return (cents: number, previous: number) =>
+  return (cents: number, previous: number, previousPeriod: { from: string; to: string }) =>
     cents === previous
       ? undefined
       : t('dashboard.vsPrevious', {
           amount: formatMoney(cents - previous, { sign: 'always', hidden }),
-          month: formatMonth(previousMonth, 'long'),
+          month: formatDateRange(previousPeriod.from, previousPeriod.to),
         });
 }
 
-/** Month dashboard: totals, 12-month trend, and spending by category, person and card. */
-function MonthDashboard({ month, aside }: { month: string; aside?: ReactNode }) {
+/** Period dashboard: totals, monthly trend, and spending by category, person and card. */
+function MonthDashboard({ period, aside }: { period: Period; aside?: ReactNode }) {
   const t = useT();
-  const summary = useQuery(summaryQueryOptions(apiClient, month));
+  const summary = useQuery(summaryQueryOptions(apiClient, periodRange(period)));
   const categories = useQuery(categoriesQueryOptions(apiClient));
   const workspace = useQuery(workspaceQueryOptions(apiClient));
   const accounts = useQuery(accountsQueryOptions(apiClient));
   const categoryName = useCategoryName();
-  const previousMonth = addMonths(month, -1);
-  const delta = useDelta(previousMonth);
+  const delta = useDelta();
+  const params = periodParams(period);
+  const monthly = period.kind === 'month';
 
   if (summary.isPending) return <Loading />;
   if (summary.isError) {
@@ -138,7 +148,7 @@ function MonthDashboard({ month, aside }: { month: string; aside?: ReactNode }) 
     onPress: () =>
       router.push({
         pathname: '/transactions',
-        params: { month, categoryId: entry.categoryId ?? 'none' },
+        params: { ...params, categoryId: entry.categoryId ?? 'none' },
       }),
   }));
   if (rest > 0) {
@@ -171,42 +181,48 @@ function MonthDashboard({ month, aside }: { month: string; aside?: ReactNode }) 
           tone="positive"
           label={t('dashboard.income')}
           value={<Amount cents={data.inCents} size="heading" />}
-          detail={delta(data.inCents, data.previous.inCents)}
+          detail={delta(data.inCents, data.previous.inCents, data.previousPeriod)}
         />
         <StatTile
           icon={ArrowUpRight}
           tone="neutral"
           label={t('dashboard.spending')}
           value={<Amount cents={data.outCents} size="heading" />}
-          detail={delta(data.outCents, data.previous.outCents)}
+          detail={delta(data.outCents, data.previous.outCents, data.previousPeriod)}
         />
         <StatTile
           icon={Scale}
           tone="brand"
-          label={t('dashboard.net')}
+          label={t(monthly ? 'dashboard.net' : 'dashboard.netPeriod')}
           value={<Amount cents={data.inCents - data.outCents} signed size="heading" />}
         />
       </Col>
       {aside}
       <Card>
         <ChartFrame
-          title={t('dashboard.trendTitle')}
+          title={t('dashboard.trendTitle', { count: data.trend.length })}
           table={<ColumnTable data={trend} series={series} firstColumn={t('charts.month')} />}
         >
-          <ColumnChart data={trend} series={series} label={t('dashboard.trendTitle')} />
+          <ColumnChart
+            data={trend}
+            series={series}
+            label={t('dashboard.trendTitle', { count: data.trend.length })}
+          />
         </ChartFrame>
       </Card>
       <Card>
         <Row justify="space-between">
           <Text variant="heading">{t('dashboard.byCategory')}</Text>
-          <LinkText onPress={() => router.push({ pathname: '/report', params: { month } })}>
-            {t('dashboard.seeReport')}
+          <LinkText onPress={() => router.push({ pathname: '/report', params })}>
+            {t(monthly ? 'dashboard.seeReport' : 'dashboard.seeReportPeriod')}
           </LinkText>
         </Row>
         {categoryItems.length > 0 ? (
           <BarList items={categoryItems} total={data.outCents} />
         ) : (
-          <Text color="inkMuted">{t('dashboard.noSpending')}</Text>
+          <Text color="inkMuted">
+            {t(monthly ? 'dashboard.noSpending' : 'dashboard.noSpendingPeriod')}
+          </Text>
         )}
       </Card>
       {people.length > 1 ? (
@@ -228,7 +244,7 @@ function MonthDashboard({ month, aside }: { month: string; aside?: ReactNode }) 
 export default function Overview() {
   const t = useT();
   const { colors } = useTheme();
-  const [month, setMonth] = useState(thisMonth);
+  const [period, setPeriod] = useState<Period>(() => ({ kind: 'month', month: thisMonth() }));
   const accounts = useQuery(accountsQueryOptions(apiClient));
   const connections = useQuery(connectionsQueryOptions(apiClient));
   const categories = useQuery(categoriesQueryOptions(apiClient));
@@ -391,8 +407,8 @@ export default function Overview() {
           {t('overview.uncategorized', { count })}
         </Notice>
       ) : null}
-      <MonthStepper month={month} onChange={setMonth} />
-      <MonthDashboard month={month} aside={balances} />
+      <PeriodStepper value={period} onChange={setPeriod} />
+      <MonthDashboard period={period} aside={balances} />
       <Card gap={0}>
         <Row justify="space-between" style={{ paddingBottom: space[2] }}>
           <Text variant="heading">{t('overview.recent')}</Text>

@@ -7,7 +7,7 @@ import {
   workspaceQueryOptions,
 } from '@facilitu/api-client';
 import type { Account, Category, Member, Transaction, TransactionQuery } from '@facilitu/contracts';
-import { monthRange, thisMonth } from '@facilitu/domain';
+import { periodFromSearch, periodRange, thisMonth } from '@facilitu/domain';
 import { formatDate } from '@facilitu/i18n';
 import { radius, space } from '@facilitu/tokens';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -31,7 +31,8 @@ import {
 import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, SectionList, TextInput, View } from 'react-native';
 
-import { Amount, CategoryChip, MonthStepper } from '@/components/money';
+import { Amount, CategoryChip } from '@/components/money';
+import { PeriodStepper } from '@/components/period-picker';
 import {
   Button,
   Card,
@@ -54,6 +55,7 @@ import {
   TextField,
 } from '@/components/ui';
 import { apiClient } from '@/lib/api';
+import { periodParams } from '@/lib/period';
 import { useCategoryOptions } from '@/lib/category';
 import { dateToInput, maskDateInput, parseDateInput } from '@/lib/date-input';
 import { downloadAndShare } from '@/lib/download';
@@ -61,8 +63,9 @@ import { errorMessage, useT } from '@/lib/i18n';
 import { faces, useTheme } from '@/lib/theme';
 
 interface Search {
+  /** A month (the default), a year, or any span of days such as a card bill's cycle. */
   month?: string;
-  /** A custom period (a card bill's cycle) replaces the month. */
+  year?: string;
   from?: string;
   to?: string;
   accountId?: string;
@@ -123,10 +126,10 @@ export default function TransactionsPage() {
   const queryClient = useQueryClient();
   const { accounts, categories, members } = useReferenceData();
   const categoryOptions = useCategoryOptions(categories);
-  const month = search.month ?? thisMonth();
-  const period = search.from && search.to ? { from: search.from, to: search.to } : null;
+  const period = periodFromSearch(search, thisMonth());
+  const range = periodRange(period);
   const query: Omit<TransactionQuery, 'cursor'> = {
-    ...(period ?? monthRange(month)),
+    ...range,
     accountId: search.accountId,
     categoryId: search.categoryId,
     spentById: search.spentById,
@@ -164,7 +167,7 @@ export default function TransactionsPage() {
     mutationFn: (format: 'csv' | 'xlsx') =>
       downloadAndShare(
         apiClient.exportTransactionsUrl(exportQuery, format),
-        `lancamentos-${month}.${format}`,
+        `lancamentos-${period.kind === 'month' ? period.month : `${range.from}_${range.to}`}.${format}`,
       ),
     onSuccess: () => setExporting(false),
   });
@@ -179,13 +182,10 @@ export default function TransactionsPage() {
   const activeFilters = [search.accountId, search.categoryId, search.spentById].filter(
     Boolean,
   ).length;
-  const filtered =
-    activeFilters > 0 || Boolean(search.q || search.direction || search.tag || period);
+  const filtered = activeFilters > 0 || Boolean(search.q || search.direction || search.tag);
   const clearFilters = () => {
     setText('');
     setFilter({
-      from: undefined,
-      to: undefined,
       accountId: undefined,
       categoryId: undefined,
       spentById: undefined,
@@ -197,21 +197,7 @@ export default function TransactionsPage() {
 
   const header = (
     <Col gap={space[3]} style={{ paddingBottom: space[3] }}>
-      {period ? (
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={X}
-          onPress={() => setFilter({ from: undefined, to: undefined })}
-        >
-          {t('transactions.filters.period', {
-            from: formatDate(period.from, 'list'),
-            to: formatDate(period.to, 'list'),
-          })}
-        </Button>
-      ) : (
-        <MonthStepper month={month} onChange={(next) => setFilter({ month: next })} />
-      )}
+      <PeriodStepper value={period} onChange={(next) => setFilter(periodParams(next))} />
       <SegmentedControl
         label={t('transactions.filters.direction')}
         value={search.direction ?? 'all'}
