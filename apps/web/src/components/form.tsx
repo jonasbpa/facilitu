@@ -11,6 +11,8 @@ import {
   shiftPeriod,
   thisMonth,
   wholeMonths,
+  wholeYears,
+  yearsPeriod,
 } from '@facilitu/domain';
 import * as CheckboxPrimitive from '@radix-ui/react-checkbox';
 import * as Popover from '@radix-ui/react-popover';
@@ -1145,18 +1147,29 @@ export function DateField({
 
 /* --------------------------------------------- Period picker ------------------------------ */
 
-type PeriodTab = 'month' | 'year' | 'months' | 'days';
+type PeriodTab = 'days' | 'months' | 'years';
+
+const tabKey = { days: 'Days', months: 'Months', years: 'Years' } as const;
 
 function periodTab(period: Period): PeriodTab {
-  if (period.kind !== 'range') return period.kind;
+  if (period.kind === 'month') return 'months';
+  if (period.kind === 'year') return 'years';
+  if (wholeYears(period) !== null) return 'years';
   return wholeMonths(period) === null ? 'days' : 'months';
 }
 
-function YearGrid({ value, onSelect }: { value: number; onSelect: (year: number) => void }) {
+function YearGrid({
+  range,
+  onSelect,
+}: {
+  /** Years between these two (inclusive) are tinted; both ends read as selected. */
+  range: { first: number; last: number } | undefined;
+  onSelect: (year: number) => void;
+}) {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const current = new Date().getFullYear();
   // Pages of 12 years; the first page ends at the current year (or the chosen one, if later).
-  const [last, setLast] = useState(Math.max(value, current));
+  const [last, setLast] = useState(Math.max(range?.last ?? current, current));
   const years = Array.from({ length: 12 }, (_, index) => last - 11 + index);
   return (
     <div className="flex flex-col gap-2">
@@ -1169,7 +1182,8 @@ function YearGrid({ value, onSelect }: { value: number; onSelect: (year: number)
       </div>
       <div className="grid grid-cols-3 gap-1">
         {years.map((year) => {
-          const active = year === value;
+          const active = Boolean(range && (year === range.first || year === range.last));
+          const inside = Boolean(range && year > range.first && year < range.last);
           return (
             <button
               key={year}
@@ -1178,7 +1192,11 @@ function YearGrid({ value, onSelect }: { value: number; onSelect: (year: number)
               onClick={() => onSelect(year)}
               className={cx(
                 'h-9 rounded-sm text-body tabular-nums transition-colors',
-                active ? 'bg-brand font-medium text-on-brand' : 'text-ink hover:bg-surface-sunken',
+                active
+                  ? 'bg-brand font-medium text-on-brand'
+                  : inside
+                    ? 'bg-brand-soft text-ink'
+                    : 'text-ink hover:bg-surface-sunken',
                 !active && year === current && 'ring-1 ring-brand ring-inset',
                 focusRing,
               )}
@@ -1192,15 +1210,38 @@ function YearGrid({ value, onSelect }: { value: number; onSelect: (year: number)
   );
 }
 
-/** The popover body: one tab per way of choosing; a choice applies and closes at once. */
-function PeriodChooser({ value, onSelect }: { value: Period; onSelect: (period: Period) => void }) {
+/**
+ * The popover body: days, months or years. The first tap applies that one day, month or year
+ * and keeps the popover open; a second tap stretches it into a period and closes.
+ */
+function PeriodChooser({
+  value,
+  onPreview,
+  onSelect,
+}: {
+  value: Period;
+  /** A choice that may still grow into a period: applied, the popover stays open. */
+  onPreview: (period: Period) => void;
+  onSelect: (period: Period) => void;
+}) {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const [tab, setTab] = useState<PeriodTab>(periodTab(value));
   const range = periodRange(value);
-  // Ranges take two taps: the first end waits here for the second one.
+  const shown = periodTab(value) === tab;
+  // The first tap of a possible period, waiting for a second one.
   const [start, setStart] = useState<string | null>(null);
   const now = thisMonth();
   const lastMonths = (count: number) => monthsPeriod(addMonths(now, 1 - count), now);
+  const pick = (unit: string, single: Period, span: (first: string) => Period) => {
+    if (start === unit) {
+      onSelect(single);
+    } else if (start === null) {
+      setStart(unit);
+      onPreview(single);
+    } else {
+      onSelect(span(start));
+    }
+  };
   return (
     <div className="flex w-72 flex-col gap-3 p-3">
       <SegmentedControl
@@ -1212,29 +1253,43 @@ function PeriodChooser({ value, onSelect }: { value: Period; onSelect: (period: 
           setTab(next);
         }}
         options={[
-          { value: 'month', label: t('picker.periodKinds.month') },
-          { value: 'year', label: t('picker.periodKinds.year') },
-          { value: 'months', label: t('picker.periodKinds.months') },
           { value: 'days', label: t('picker.periodKinds.days') },
+          { value: 'months', label: t('picker.periodKinds.months') },
+          { value: 'years', label: t('picker.periodKinds.years') },
         ]}
         className="flex w-full [&>button]:flex-1 [&>button]:justify-center [&>button]:px-1"
       />
-      {tab === 'month' ? (
-        <MonthGrid
+      <p className="text-caption text-ink-muted normal-case" aria-live="polite">
+        {t(start ? `picker.extend${tabKey[tab]}` : `picker.pick${tabKey[tab]}`)}
+      </p>
+      {tab === 'days' ? (
+        <Calendar
           embedded
-          value={value.kind === 'month' ? value.month : periodMonth(value)}
-          onSelect={(month) => onSelect({ kind: 'month', month })}
-        />
-      ) : null}
-      {tab === 'year' ? (
-        <YearGrid
-          value={value.kind === 'year' ? value.year : Number(range.to.slice(0, 4))}
-          onSelect={(year) => onSelect({ kind: 'year', year })}
+          value={range.from}
+          range={shown ? range : { from: '', to: '' }}
+          onSelect={(date) =>
+            pick(date, { kind: 'range', from: date, to: date }, (first) => {
+              const [from, to] = first <= date ? [first, date] : [date, first];
+              return normalizePeriod({ from, to });
+            })
+          }
         />
       ) : null}
       {tab === 'months' ? (
         <>
-          <div className="flex flex-wrap gap-1">
+          <MonthGrid
+            embedded
+            value={periodMonth(value)}
+            range={
+              shown
+                ? { first: range.from.slice(0, 7), last: range.to.slice(0, 7) }
+                : { first: '', last: '' }
+            }
+            onSelect={(month) =>
+              pick(month, { kind: 'month', month }, (first) => monthsPeriod(first, month))
+            }
+          />
+          <div className="flex flex-wrap gap-1 border-t border-line pt-3">
             {[3, 6, 12].map((count) => (
               <button
                 key={count}
@@ -1249,48 +1304,19 @@ function PeriodChooser({ value, onSelect }: { value: Period; onSelect: (period: 
               </button>
             ))}
           </div>
-          <p className="text-caption text-ink-muted normal-case" aria-live="polite">
-            {start ? t('picker.pickLastMonth') : t('picker.pickFirstMonth')}
-          </p>
-          <MonthGrid
-            embedded
-            value={start ?? range.to.slice(0, 7)}
-            range={
-              start
-                ? { first: start, last: start }
-                : tab === periodTab(value) && value.kind === 'range'
-                  ? { first: range.from.slice(0, 7), last: range.to.slice(0, 7) }
-                  : undefined
-            }
-            onSelect={(month) => {
-              if (!start) {
-                setStart(month);
-                return;
-              }
-              onSelect(monthsPeriod(start, month));
-            }}
-          />
         </>
       ) : null}
-      {tab === 'days' ? (
-        <>
-          <p className="text-caption text-ink-muted normal-case" aria-live="polite">
-            {start ? t('picker.pickLastDay') : t('picker.pickFirstDay')}
-          </p>
-          <Calendar
-            embedded
-            value={start ?? range.from}
-            range={start ? { from: start, to: start } : range}
-            onSelect={(date) => {
-              if (!start) {
-                setStart(date);
-                return;
-              }
-              const [from, to] = start <= date ? [start, date] : [date, start];
-              onSelect(normalizePeriod({ from, to }));
-            }}
-          />
-        </>
+      {tab === 'years' ? (
+        <YearGrid
+          range={
+            shown
+              ? { first: Number(range.from.slice(0, 4)), last: Number(range.to.slice(0, 4)) }
+              : undefined
+          }
+          onSelect={(year) =>
+            pick(String(year), { kind: 'year', year }, (first) => yearsPeriod(Number(first), year))
+          }
+        />
       ) : null}
     </div>
   );
@@ -1298,8 +1324,8 @@ function PeriodChooser({ value, onSelect }: { value: Period; onSelect: (period: 
 
 /**
  * The period chooser for page headers and filter bars: arrows step one period back or forward
- * (a month, a year, or a span of the same size); the middle opens month, year, several-months
- * and day-range choices. A single month stays one tap away.
+ * (a month, a year, or a span of the same size); the middle opens days, months and years, where
+ * one tap picks one and a second tap stretches it into a period.
  */
 export function PeriodPicker({
   value,
@@ -1360,6 +1386,7 @@ export function PeriodPicker({
           <Popover.Content sideOffset={4} collisionPadding={8} className={floatingStyles}>
             <PeriodChooser
               value={value}
+              onPreview={onValueChange}
               onSelect={(period) => {
                 onValueChange(period);
                 setOpen(false);

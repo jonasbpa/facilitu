@@ -9,6 +9,8 @@ import {
   thisMonth,
   todayIn,
   wholeMonths,
+  wholeYears,
+  yearsPeriod,
 } from '@facilitu/domain';
 import { formatDate, formatDateRange, formatMonth } from '@facilitu/i18n';
 import { radius, space } from '@facilitu/tokens';
@@ -20,10 +22,14 @@ import { useT } from '../lib/i18n';
 import { useTheme } from '../lib/theme';
 import { Col, IconButton, Row, SegmentedControl, Sheet, Text } from './ui';
 
-type PeriodTab = 'month' | 'year' | 'months' | 'days';
+type PeriodTab = 'days' | 'months' | 'years';
+
+const tabKey = { days: 'Days', months: 'Months', years: 'Years' } as const;
 
 function periodTab(period: Period): PeriodTab {
-  if (period.kind !== 'range') return period.kind;
+  if (period.kind === 'month') return 'months';
+  if (period.kind === 'year') return 'years';
+  if (wholeYears(period) !== null) return 'years';
   return wholeMonths(period) === null ? 'days' : 'months';
 }
 
@@ -159,10 +165,16 @@ function MonthGrid({
   );
 }
 
-function YearGrid({ value, onSelect }: { value: number; onSelect: (year: number) => void }) {
+function YearGrid({
+  range,
+  onSelect,
+}: {
+  range: { first: number; last: number } | undefined;
+  onSelect: (year: number) => void;
+}) {
   const t = useT();
   const current = Number(thisMonth().slice(0, 4));
-  const [last, setLast] = useState(Math.max(value, current));
+  const [last, setLast] = useState(Math.max(range?.last ?? current, current));
   const years = Array.from({ length: 12 }, (_, index) => last - 11 + index);
   return (
     <Col gap={space[1]}>
@@ -179,7 +191,8 @@ function YearGrid({ value, onSelect }: { value: number; onSelect: (year: number)
             key={year}
             columns={3}
             label={String(year)}
-            active={year === value}
+            active={Boolean(range && (year === range.first || year === range.last))}
+            inside={Boolean(range && year > range.first && year < range.last)}
             current={year === current}
             onPress={() => onSelect(year)}
           />
@@ -274,15 +287,38 @@ function Shortcut({ label, onPress }: { label: string; onPress: () => void }) {
   );
 }
 
-/** The sheet body: one tab per way of choosing; a choice applies and closes at once. */
-function PeriodChooser({ value, onSelect }: { value: Period; onSelect: (period: Period) => void }) {
+/**
+ * The sheet body: days, months or years. The first tap applies that one day, month or year and
+ * keeps the sheet open; a second tap stretches it into a period and closes.
+ */
+function PeriodChooser({
+  value,
+  onPreview,
+  onSelect,
+}: {
+  value: Period;
+  /** A choice that may still grow into a period: applied, the sheet stays open. */
+  onPreview: (period: Period) => void;
+  onSelect: (period: Period) => void;
+}) {
   const t = useT();
   const [tab, setTab] = useState<PeriodTab>(periodTab(value));
   const range = periodRange(value);
-  // Ranges take two taps: the first end waits here for the second one.
+  const shown = periodTab(value) === tab;
+  // The first tap of a possible period, waiting for a second one.
   const [start, setStart] = useState<string | null>(null);
   const now = thisMonth();
   const lastMonths = (count: number) => monthsPeriod(addMonths(now, 1 - count), now);
+  const pick = (unit: string, single: Period, span: (first: string) => Period) => {
+    if (start === unit) {
+      onSelect(single);
+    } else if (start === null) {
+      setStart(unit);
+      onPreview(single);
+    } else {
+      onSelect(span(start));
+    }
+  };
   return (
     <Col gap={space[3]}>
       <SegmentedControl
@@ -293,27 +329,40 @@ function PeriodChooser({ value, onSelect }: { value: Period; onSelect: (period: 
           setTab(next);
         }}
         options={[
-          { value: 'month', label: t('picker.periodKinds.month') },
-          { value: 'year', label: t('picker.periodKinds.year') },
-          { value: 'months', label: t('picker.periodKinds.months') },
           { value: 'days', label: t('picker.periodKinds.days') },
+          { value: 'months', label: t('picker.periodKinds.months') },
+          { value: 'years', label: t('picker.periodKinds.years') },
         ]}
       />
-      {tab === 'month' ? (
-        <MonthGrid
-          initial={periodMonth(value)}
-          selected={value.kind === 'month' ? value.month : null}
-          onSelect={(month) => onSelect({ kind: 'month', month })}
-        />
-      ) : null}
-      {tab === 'year' ? (
-        <YearGrid
-          value={value.kind === 'year' ? value.year : Number(range.to.slice(0, 4))}
-          onSelect={(year) => onSelect({ kind: 'year', year })}
+      <Text variant="caption" color="inkMuted">
+        {t(start ? `picker.extend${tabKey[tab]}` : `picker.pick${tabKey[tab]}`)}
+      </Text>
+      {tab === 'days' ? (
+        <DayGrid
+          initial={range.from}
+          range={shown ? range : { from: '', to: '' }}
+          onSelect={(date) =>
+            pick(date, { kind: 'range', from: date, to: date }, (first) => {
+              const [from, to] = first <= date ? [first, date] : [date, first];
+              return normalizePeriod({ from, to });
+            })
+          }
         />
       ) : null}
       {tab === 'months' ? (
         <>
+          <MonthGrid
+            initial={periodMonth(value)}
+            selected={null}
+            range={
+              shown
+                ? { first: range.from.slice(0, 7), last: range.to.slice(0, 7) }
+                : { first: '', last: '' }
+            }
+            onSelect={(month) =>
+              pick(month, { kind: 'month', month }, (first) => monthsPeriod(first, month))
+            }
+          />
           <Row wrap gap={space[2]}>
             {[3, 6, 12].map((count) => (
               <Shortcut
@@ -323,47 +372,19 @@ function PeriodChooser({ value, onSelect }: { value: Period; onSelect: (period: 
               />
             ))}
           </Row>
-          <Text variant="caption" color="inkMuted">
-            {start ? t('picker.pickLastMonth') : t('picker.pickFirstMonth')}
-          </Text>
-          <MonthGrid
-            initial={start ?? periodMonth(value)}
-            selected={null}
-            range={
-              start
-                ? { first: start, last: start }
-                : periodTab(value) === 'months'
-                  ? { first: range.from.slice(0, 7), last: range.to.slice(0, 7) }
-                  : undefined
-            }
-            onSelect={(month) => {
-              if (!start) {
-                setStart(month);
-                return;
-              }
-              onSelect(monthsPeriod(start, month));
-            }}
-          />
         </>
       ) : null}
-      {tab === 'days' ? (
-        <>
-          <Text variant="caption" color="inkMuted">
-            {start ? t('picker.pickLastDay') : t('picker.pickFirstDay')}
-          </Text>
-          <DayGrid
-            initial={start ?? range.from}
-            range={start ? { from: start, to: start } : range}
-            onSelect={(date) => {
-              if (!start) {
-                setStart(date);
-                return;
-              }
-              const [from, to] = start <= date ? [start, date] : [date, start];
-              onSelect(normalizePeriod({ from, to }));
-            }}
-          />
-        </>
+      {tab === 'years' ? (
+        <YearGrid
+          range={
+            shown
+              ? { first: Number(range.from.slice(0, 4)), last: Number(range.to.slice(0, 4)) }
+              : undefined
+          }
+          onSelect={(year) =>
+            pick(String(year), { kind: 'year', year }, (first) => yearsPeriod(Number(first), year))
+          }
+        />
       ) : null}
     </Col>
   );
@@ -371,8 +392,8 @@ function PeriodChooser({ value, onSelect }: { value: Period; onSelect: (period: 
 
 /**
  * Replaces the web's period picker: arrows step one period back or forward (a month, a year,
- * or a span of the same size); the label opens a sheet to pick a month, a year, several months
- * or a range of days.
+ * or a span of the same size); the label opens a sheet with days, months and years, where one
+ * tap picks one and a second tap stretches it into a period.
  */
 export function PeriodStepper({
   value,
@@ -424,6 +445,7 @@ export function PeriodStepper({
         {open ? (
           <PeriodChooser
             value={value}
+            onPreview={onChange}
             onSelect={(period) => {
               onChange(period);
               setOpen(false);
