@@ -1,6 +1,12 @@
 import { categoriesQueryOptions, reportQueryOptions } from '@facilitu/api-client';
-import { addMonths, thisMonth } from '@facilitu/domain';
-import { formatMoney } from '@facilitu/i18n';
+import {
+  addMonths,
+  periodFromSearch,
+  periodRange,
+  periodToSearch,
+  thisMonth,
+} from '@facilitu/domain';
+import { formatDateRange, formatMoney } from '@facilitu/i18n';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { ArrowDownLeft, ArrowUpRight, Scale } from 'lucide-react';
@@ -11,19 +17,15 @@ import { apiClient } from '../../api';
 import { Meter } from '../../components/charts';
 import { StatTile, StatTiles } from '../../components/stat-tile';
 import { Amount } from '../../components/money';
-import { Card, Loading, MonthPicker, Notice, PageHeader } from '../../components/ui';
+import { Card, Loading, Notice, PageHeader, PeriodPicker } from '../../components/ui';
 import { useCategoryName } from '../../lib/category-name';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
 import { useHideValues } from '../../lib/hide-values-context';
+import { periodSearchSchema } from '../../lib/period-search';
 
 export const Route = createFileRoute('/_app/report')({
-  validateSearch: z.object({
-    month: z
-      .string()
-      .regex(/^\d{4}-\d{2}$/)
-      .optional(),
-  }),
+  validateSearch: z.object(periodSearchSchema),
   component: ReportPage,
 });
 
@@ -37,8 +39,10 @@ function ReportPage() {
   const { hidden } = useHideValues();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const month = search.month ?? defaultMonth();
-  const report = useQuery(reportQueryOptions(apiClient, month));
+  const period = periodFromSearch(search, defaultMonth());
+  const periodSearch = periodToSearch(period);
+  const monthly = period.kind === 'month';
+  const report = useQuery(reportQueryOptions(apiClient, periodRange(period)));
   const categories = useQuery(categoriesQueryOptions(apiClient));
   const categoryName = useCategoryName();
   const name = (id: string | null) =>
@@ -48,11 +52,11 @@ function ReportPage() {
     <PageHeader
       title={t('report.title')}
       actions={
-        <MonthPicker
+        <PeriodPicker
           size="md"
-          label={t('dashboard.month')}
-          value={month}
-          onValueChange={(value) => void navigate({ search: { month: value } })}
+          label={t('picker.period')}
+          value={period}
+          onValueChange={(value) => void navigate({ search: periodToSearch(value) })}
         />
       }
     />
@@ -91,7 +95,7 @@ function ReportPage() {
   return (
     <>
       {header}
-      <p className="text-ink-muted">{t('report.body')}</p>
+      <p className="text-ink-muted">{t(monthly ? 'report.body' : 'report.bodyPeriod')}</p>
       <StatTiles compact>
         <StatTile
           icon={ArrowDownLeft}
@@ -108,20 +112,30 @@ function ReportPage() {
         <StatTile
           icon={Scale}
           tone="brand"
-          label={t('dashboard.net')}
+          label={t(monthly ? 'dashboard.net' : 'dashboard.netPeriod')}
           value={<Amount cents={summary.inCents - summary.outCents} signed size="heading" />}
         />
       </StatTiles>
 
       <Card className="flex flex-col gap-3">
-        <h2 className="text-heading">{t('report.comparison')}</h2>
+        <h2 className="text-heading">
+          {monthly
+            ? t('report.comparison')
+            : t('report.comparisonPeriod', {
+                period: formatDateRange(summary.previousPeriod.from, summary.previousPeriod.to),
+              })}
+        </h2>
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead className="bg-surface-sunken text-caption text-ink-muted uppercase">
               <tr>
                 <th className="px-3 py-2 font-medium">{t('report.category')}</th>
-                <th className="px-3 py-2 text-right font-medium">{t('report.thisMonth')}</th>
-                <th className="px-3 py-2 text-right font-medium">{t('report.previousMonth')}</th>
+                <th className="px-3 py-2 text-right font-medium">
+                  {t(monthly ? 'report.thisMonth' : 'report.thisPeriod')}
+                </th>
+                <th className="px-3 py-2 text-right font-medium">
+                  {t(monthly ? 'report.previousMonth' : 'report.previousPeriod')}
+                </th>
                 <th className="px-3 py-2 text-right font-medium">{t('report.change')}</th>
               </tr>
             </thead>
@@ -131,7 +145,7 @@ function ReportPage() {
                   <td className="px-3 py-2">
                     <Link
                       to="/transactions"
-                      search={{ month, categoryId: row.id ?? 'none' }}
+                      search={{ ...periodSearch, categoryId: row.id ?? 'none' }}
                       className={cx('rounded-sm hover:underline', focusRing)}
                     >
                       {name(row.id)}
@@ -156,7 +170,9 @@ function ReportPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="flex flex-col gap-3">
           <h2 className="text-heading">{t('report.budgets')}</h2>
-          {budgets.budgets.length === 0 ? (
+          {!budgets ? (
+            <p className="text-ink-muted">{t('report.budgetsMonthOnly')}</p>
+          ) : budgets.budgets.length === 0 ? (
             <p className="text-ink-muted">{t('report.noBudgets')}</p>
           ) : (
             <ul className="flex flex-col gap-3">
@@ -184,7 +200,7 @@ function ReportPage() {
         <Card className="flex flex-col gap-3">
           <h2 className="text-heading">{t('report.fees')}</h2>
           {fees.length === 0 ? (
-            <p className="text-ink-muted">{t('report.noFees')}</p>
+            <p className="text-ink-muted">{t(monthly ? 'report.noFees' : 'report.noFeesPeriod')}</p>
           ) : (
             <ul className="flex flex-col divide-y divide-line">
               {fees.map((fee) => (

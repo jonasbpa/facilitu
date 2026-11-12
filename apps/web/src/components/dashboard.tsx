@@ -5,8 +5,8 @@ import {
   workspaceQueryOptions,
 } from '@facilitu/api-client';
 import type { MonthSummary } from '@facilitu/contracts';
-import { addMonths } from '@facilitu/domain';
-import { formatMoney, formatMonth } from '@facilitu/i18n';
+import { type Period, periodRange, periodToSearch } from '@facilitu/domain';
+import { formatDateRange, formatMoney, formatMonth } from '@facilitu/i18n';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ArrowDownLeft, ArrowUpRight, Scale } from 'lucide-react';
@@ -25,29 +25,33 @@ import { Card, Loading } from './ui';
 /** At most this many categories by name; the rest fold into "Outros". */
 const TOP_CATEGORIES = 6;
 
-function useDelta(previousMonth: string) {
+function useDelta() {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const { hidden } = useHideValues();
-  return (cents: number, previous: number) => {
+  return (cents: number, previous: number, previousPeriod: { from: string; to: string }) => {
     const delta = cents - previous;
     if (delta === 0) return undefined;
     return t('dashboard.vsPrevious', {
       amount: formatMoney(delta, { sign: 'always', hidden }),
-      month: formatMonth(previousMonth, 'long'),
+      month: formatDateRange(previousPeriod.from, previousPeriod.to),
     });
   };
 }
 
-/** Month dashboard (Phase 7): totals, 12-month trend, and spending by category, person, card. */
-export function MonthDashboard({ month, aside }: { month: string; aside?: ReactNode }) {
+/**
+ * Period dashboard (Phase 7): totals against the span before, the monthly trend, and spending by
+ * category, person and card. A month is the default; a year or any range of days works too.
+ */
+export function MonthDashboard({ period, aside }: { period: Period; aside?: ReactNode }) {
   const { t } = useTranslation(['common', 'errors', 'categories']);
-  const summary = useQuery(summaryQueryOptions(apiClient, month));
+  const summary = useQuery(summaryQueryOptions(apiClient, periodRange(period)));
   const categories = useQuery(categoriesQueryOptions(apiClient));
   const workspace = useQuery(workspaceQueryOptions(apiClient));
   const accounts = useQuery(accountsQueryOptions(apiClient));
   const categoryName = useCategoryName();
-  const previousMonth = addMonths(month, -1);
-  const delta = useDelta(previousMonth);
+  const delta = useDelta();
+  const search = periodToSearch(period);
+  const monthly = period.kind === 'month';
 
   if (summary.isPending) return <Loading />;
   if (!summary.data) return null;
@@ -74,7 +78,7 @@ export function MonthDashboard({ month, aside }: { month: string; aside?: ReactN
       label: (
         <Link
           to="/transactions"
-          search={{ month, categoryId: entry.categoryId ?? 'none' }}
+          search={{ ...search, categoryId: entry.categoryId ?? 'none' }}
           className={cx('rounded-sm hover:underline', focusRing)}
         >
           {categoryName(category)}
@@ -117,32 +121,32 @@ export function MonthDashboard({ month, aside }: { month: string; aside?: ReactN
           tone="positive"
           label={t('dashboard.income')}
           value={<Amount cents={data.inCents} size="heading" />}
-          detail={delta(data.inCents, data.previous.inCents)}
+          detail={delta(data.inCents, data.previous.inCents, data.previousPeriod)}
         />
         <StatTile
           icon={ArrowUpRight}
           tone="neutral"
           label={t('dashboard.spending')}
           value={<Amount cents={data.outCents} size="heading" />}
-          detail={delta(data.outCents, data.previous.outCents)}
+          detail={delta(data.outCents, data.previous.outCents, data.previousPeriod)}
         />
         <StatTile
           icon={Scale}
           tone="brand"
-          label={t('dashboard.net')}
+          label={t(monthly ? 'dashboard.net' : 'dashboard.netPeriod')}
           value={<Amount cents={data.inCents - data.outCents} signed size="heading" />}
         />
       </dl>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <Card>
           <ChartFrame
-            title={t('dashboard.trendTitle')}
+            title={t('dashboard.trendTitle', { count: data.trend.length })}
             table={<ColumnTable data={trend} series={series} firstColumn={t('charts.month')} />}
           >
             <ColumnChart
               data={trend}
               series={series}
-              label={t('dashboard.trendTitle')}
+              label={t('dashboard.trendTitle', { count: data.trend.length })}
               height={264}
             />
           </ChartFrame>
@@ -156,16 +160,18 @@ export function MonthDashboard({ month, aside }: { month: string; aside?: ReactN
             <h2 className="text-heading">{t('dashboard.byCategory')}</h2>
             <Link
               to="/report"
-              search={{ month }}
+              search={search}
               className={cx('rounded-sm text-link hover:underline', focusRing)}
             >
-              {t('dashboard.seeReport')}
+              {t(monthly ? 'dashboard.seeReport' : 'dashboard.seeReportPeriod')}
             </Link>
           </div>
           {categoryItems.length > 0 ? (
             <BarList items={categoryItems} total={data.outCents} />
           ) : (
-            <p className="text-ink-muted">{t('dashboard.noSpending')}</p>
+            <p className="text-ink-muted">
+              {t(monthly ? 'dashboard.noSpending' : 'dashboard.noSpendingPeriod')}
+            </p>
           )}
         </Card>
         <div className="flex flex-col gap-6">

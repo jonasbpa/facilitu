@@ -25,7 +25,6 @@ import {
   SlidersHorizontal,
   Split,
   Tag,
-  X,
 } from 'lucide-react';
 import { type FormEvent, type MouseEvent, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -46,7 +45,7 @@ import {
   IconButton,
   Loading,
   MoneyField,
-  MonthPicker,
+  PeriodPicker,
   MultiSelect,
   Notice,
   PageHeader,
@@ -61,17 +60,13 @@ import { useCategoryMultiOptions } from '../../lib/category-tree';
 import { buttonClass } from '../../lib/controls';
 import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
+import { periodSearchSchema } from '../../lib/period-search';
 import { useIsPhone } from '../../lib/use-phone';
-import { monthRange, thisMonth } from '@facilitu/domain';
+import { periodFromSearch, periodRange, periodToSearch, thisMonth } from '@facilitu/domain';
 
 const searchSchema = z.object({
-  month: z
-    .string()
-    .regex(/^\d{4}-\d{2}$/)
-    .optional(),
-  /** A custom period (a card bill's cycle) replaces the month. */
-  from: z.iso.date().optional(),
-  to: z.iso.date().optional(),
+  /** A month (the default), a year, or any span of days such as a card bill's cycle. */
+  ...periodSearchSchema,
   /** One id or several joined by commas, as the API takes them. */
   accountId: z.string().optional(),
   categoryId: z.string().optional(),
@@ -140,10 +135,9 @@ function TransactionsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const queryClient = useQueryClient();
   const { accounts, categories, members } = useReferenceData();
-  const month = search.month ?? thisMonth();
-  const period = search.from && search.to ? { from: search.from, to: search.to } : null;
+  const period = periodFromSearch(search, thisMonth());
   const query: Omit<TransactionQuery, 'cursor'> = {
-    ...(period ?? monthRange(month)),
+    ...periodRange(period),
     accountId: search.accountId,
     categoryId: search.categoryId,
     spentById: search.spentById,
@@ -174,8 +168,7 @@ function TransactionsPage() {
     search.spentById ||
     search.q ||
     search.direction ||
-    search.tag ||
-    period,
+    search.tag,
   );
 
   const setFilter = (patch: Partial<Search>) => {
@@ -186,8 +179,6 @@ function TransactionsPage() {
   const clearFilters = () => {
     setText('');
     setFilter({
-      from: undefined,
-      to: undefined,
       accountId: undefined,
       categoryId: undefined,
       spentById: undefined,
@@ -286,25 +277,11 @@ function TransactionsPage() {
       {/* Phones: the filters come first and sit on the page, as in the Android app. */}
       <Card className="flex flex-col gap-3 max-md:-order-1 max-md:border-0 max-md:bg-transparent max-md:p-0">
         <div className="flex flex-wrap items-center gap-2">
-          {period ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<X aria-hidden className="size-4" />}
-              onClick={() => setFilter({ from: undefined, to: undefined })}
-            >
-              {t('transactions.filters.period', {
-                from: formatDate(period.from, 'list'),
-                to: formatDate(period.to, 'list'),
-              })}
-            </Button>
-          ) : (
-            <MonthPicker
-              label={t('transactions.filters.month')}
-              value={month}
-              onValueChange={(value) => setFilter({ month: value })}
-            />
-          )}
+          <PeriodPicker
+            label={t('picker.period')}
+            value={period}
+            onValueChange={(value) => setFilter(periodToSearch(value))}
+          />
           <SegmentedControl
             label={t('transactions.filters.direction')}
             value={search.direction ?? 'all'}

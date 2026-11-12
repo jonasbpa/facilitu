@@ -4,7 +4,14 @@ import {
   connectionsQueryOptions,
   transactionsInfiniteOptions,
 } from '@facilitu/api-client';
-import { connectionAttention, monthRange, sumCents, thisMonth } from '@facilitu/domain';
+import {
+  connectionAttention,
+  monthRange,
+  periodFromSearch,
+  periodToSearch,
+  sumCents,
+  thisMonth,
+} from '@facilitu/domain';
 import { formatDate } from '@facilitu/i18n';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -16,17 +23,13 @@ import { apiClient } from '../../api';
 import { MonthDashboard } from '../../components/dashboard';
 import { HouseholdBanner } from '../../components/household-banner';
 import { Amount, CategoryChip } from '../../components/money';
-import { Card, EmptyState, Loading, MonthPicker, Notice, PageHeader } from '../../components/ui';
+import { Card, EmptyState, Loading, Notice, PageHeader, PeriodPicker } from '../../components/ui';
 import { buttonClass } from '../../lib/controls';
 import { cx, focusRing } from '../../lib/cx';
+import { periodSearchSchema } from '../../lib/period-search';
 
 export const Route = createFileRoute('/_app/')({
-  validateSearch: z.object({
-    month: z
-      .string()
-      .regex(/^\d{4}-\d{2}$/)
-      .optional(),
-  }),
+  validateSearch: z.object(periodSearchSchema),
   component: Overview,
 });
 
@@ -34,7 +37,7 @@ function Overview() {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const month = search.month ?? thisMonth();
+  const period = periodFromSearch(search, thisMonth());
   const accounts = useQuery(accountsQueryOptions(apiClient));
   const connections = useQuery(connectionsQueryOptions(apiClient));
   const categories = useQuery(categoriesQueryOptions(apiClient));
@@ -147,11 +150,11 @@ function Overview() {
       <PageHeader
         title={t('overview.title')}
         actions={
-          <MonthPicker
+          <PeriodPicker
             size="md"
-            label={t('dashboard.month')}
-            value={month}
-            onValueChange={(value) => void navigate({ search: { month: value } })}
+            label={t('picker.period')}
+            value={period}
+            onValueChange={(value) => void navigate({ search: periodToSearch(value) })}
           />
         }
       />
@@ -177,7 +180,7 @@ function Overview() {
           </Link>
         </Notice>
       ) : null}
-      <MonthDashboard month={month} aside={balances} />
+      <MonthDashboard period={period} aside={balances} />
       <Card flush>
         <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
           <h2 className="text-heading">{t('overview.recent')}</h2>
