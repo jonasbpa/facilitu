@@ -2,6 +2,8 @@ import { formatDate, formatMonth } from '@facilitu/i18n';
 import {
   addMonths,
   formatMoneyInput,
+  isValidRange,
+  MAX_PERIOD_YEARS,
   maskMoneyInput,
   monthsPeriod,
   normalizePeriod,
@@ -718,11 +720,14 @@ function MonthGrid({
   onSelect,
   range,
   embedded = false,
+  isDisabled,
 }: {
   /** Inside another picker: no padding of its own, the parent's width. */
   embedded?: boolean;
   value: string;
   onSelect: (month: string) => void;
+  /** Months that cannot be picked (a period past the longest allowed). */
+  isDisabled?: ((month: string) => boolean) | undefined;
   /** Months between these two (inclusive) are tinted; both ends read as selected. */
   range?: { first: string; last: string } | undefined;
 }) {
@@ -743,20 +748,24 @@ function MonthGrid({
           const month = toMonth(year, index + 1);
           const active = range ? month === range.first || month === range.last : month === value;
           const inside = Boolean(range && month > range.first && month < range.last);
+          const disabled = isDisabled?.(month) ?? false;
           return (
             <button
               key={month}
               type="button"
               aria-pressed={active}
               aria-label={monthLabel(month)}
+              disabled={disabled}
               onClick={() => onSelect(month)}
               className={cx(
                 'h-9 rounded-sm text-body capitalize transition-colors',
                 active
                   ? 'bg-brand font-medium text-on-brand'
-                  : inside
-                    ? 'bg-brand-soft text-ink'
-                    : 'text-ink hover:bg-surface-sunken',
+                  : disabled
+                    ? 'cursor-not-allowed text-ink-muted opacity-40'
+                    : inside
+                      ? 'bg-brand-soft text-ink'
+                      : 'text-ink hover:bg-surface-sunken',
                 !active && month === current && 'ring-1 ring-brand ring-inset',
                 focusRing,
               )}
@@ -973,11 +982,14 @@ function Calendar({
   onSelect,
   range,
   embedded = false,
+  isDisabled,
 }: {
   /** Inside another picker: no padding of its own, the parent's width. */
   embedded?: boolean;
   value: string;
   onSelect: (date: string) => void;
+  /** Days that cannot be picked (a period past the longest allowed). */
+  isDisabled?: ((date: string) => boolean) | undefined;
   /** Days between these two (inclusive) are tinted; both ends read as selected. */
   range?: { from: string; to: string } | undefined;
 }) {
@@ -1039,6 +1051,7 @@ function Calendar({
           if (!date) return <span key={`blank-${index}`} />;
           const active = range ? date === range.from || date === range.to : date === value;
           const inside = Boolean(range && date > range.from && date < range.to);
+          const disabled = isDisabled?.(date) ?? false;
           return (
             <button
               key={date}
@@ -1047,14 +1060,17 @@ function Calendar({
               tabIndex={date === focused ? 0 : -1}
               aria-pressed={active}
               aria-label={formatDate(date, 'sentence')}
+              disabled={disabled}
               onClick={() => onSelect(date)}
               className={cx(
                 'h-9 rounded-sm text-body tabular-nums transition-colors',
                 active
                   ? 'bg-brand font-medium text-on-brand'
-                  : inside
-                    ? 'bg-brand-soft text-ink'
-                    : 'text-ink hover:bg-surface-sunken',
+                  : disabled
+                    ? 'cursor-not-allowed text-ink-muted opacity-40'
+                    : inside
+                      ? 'bg-brand-soft text-ink'
+                      : 'text-ink hover:bg-surface-sunken',
                 !active && date === today && 'ring-1 ring-brand ring-inset',
                 focusRing,
               )}
@@ -1161,10 +1177,13 @@ function periodTab(period: Period): PeriodTab {
 function YearGrid({
   range,
   onSelect,
+  isDisabled,
 }: {
   /** Years between these two (inclusive) are tinted; both ends read as selected. */
   range: { first: number; last: number } | undefined;
   onSelect: (year: number) => void;
+  /** Years that cannot be picked (a period past the longest allowed). */
+  isDisabled?: ((year: number) => boolean) | undefined;
 }) {
   const { t } = useTranslation(['common', 'errors', 'categories']);
   const current = new Date().getFullYear();
@@ -1184,19 +1203,23 @@ function YearGrid({
         {years.map((year) => {
           const active = Boolean(range && (year === range.first || year === range.last));
           const inside = Boolean(range && year > range.first && year < range.last);
+          const disabled = isDisabled?.(year) ?? false;
           return (
             <button
               key={year}
               type="button"
               aria-pressed={active}
+              disabled={disabled}
               onClick={() => onSelect(year)}
               className={cx(
                 'h-9 rounded-sm text-body tabular-nums transition-colors',
                 active
                   ? 'bg-brand font-medium text-on-brand'
-                  : inside
-                    ? 'bg-brand-soft text-ink'
-                    : 'text-ink hover:bg-surface-sunken',
+                  : disabled
+                    ? 'cursor-not-allowed text-ink-muted opacity-40'
+                    : inside
+                      ? 'bg-brand-soft text-ink'
+                      : 'text-ink hover:bg-surface-sunken',
                 !active && year === current && 'ring-1 ring-brand ring-inset',
                 focusRing,
               )}
@@ -1232,6 +1255,15 @@ function PeriodChooser({
   const [start, setStart] = useState<string | null>(null);
   const now = thisMonth();
   const lastMonths = (count: number) => monthsPeriod(addMonths(now, 1 - count), now);
+  // Once the first end is down, ends that would make the period too long are off.
+  const tooLong = (unit: string, span: (first: string) => Period) =>
+    start !== null && start !== unit && !isValidRange(periodRange(span(start)));
+  const daySpan = (date: string) => (first: string) => {
+    const [from, to] = first <= date ? [first, date] : [date, first];
+    return normalizePeriod({ from, to });
+  };
+  const monthSpan = (month: string) => (first: string) => monthsPeriod(first, month);
+  const yearSpan = (year: number) => (first: string) => yearsPeriod(Number(first), year);
   const pick = (unit: string, single: Period, span: (first: string) => Period) => {
     if (start === unit) {
       onSelect(single);
@@ -1260,19 +1292,16 @@ function PeriodChooser({
         className="flex w-full [&>button]:flex-1 [&>button]:justify-center [&>button]:px-1"
       />
       <p className="text-caption text-ink-muted normal-case" aria-live="polite">
-        {t(start ? `picker.extend${tabKey[tab]}` : `picker.pick${tabKey[tab]}`)}
+        {t(start ? `picker.extend${tabKey[tab]}` : `picker.pick${tabKey[tab]}`)}{' '}
+        {t('picker.maxPeriod', { years: MAX_PERIOD_YEARS })}
       </p>
       {tab === 'days' ? (
         <Calendar
           embedded
           value={range.from}
           range={shown ? range : { from: '', to: '' }}
-          onSelect={(date) =>
-            pick(date, { kind: 'range', from: date, to: date }, (first) => {
-              const [from, to] = first <= date ? [first, date] : [date, first];
-              return normalizePeriod({ from, to });
-            })
-          }
+          isDisabled={(date) => tooLong(date, daySpan(date))}
+          onSelect={(date) => pick(date, { kind: 'range', from: date, to: date }, daySpan(date))}
         />
       ) : null}
       {tab === 'months' ? (
@@ -1285,9 +1314,8 @@ function PeriodChooser({
                 ? { first: range.from.slice(0, 7), last: range.to.slice(0, 7) }
                 : { first: '', last: '' }
             }
-            onSelect={(month) =>
-              pick(month, { kind: 'month', month }, (first) => monthsPeriod(first, month))
-            }
+            isDisabled={(month) => tooLong(month, monthSpan(month))}
+            onSelect={(month) => pick(month, { kind: 'month', month }, monthSpan(month))}
           />
           <div className="flex flex-wrap gap-1 border-t border-line pt-3">
             {[3, 6, 12].map((count) => (
@@ -1313,9 +1341,8 @@ function PeriodChooser({
               ? { first: Number(range.from.slice(0, 4)), last: Number(range.to.slice(0, 4)) }
               : undefined
           }
-          onSelect={(year) =>
-            pick(String(year), { kind: 'year', year }, (first) => yearsPeriod(Number(first), year))
-          }
+          isDisabled={(year) => tooLong(String(year), yearSpan(year))}
+          onSelect={(year) => pick(String(year), { kind: 'year', year }, yearSpan(year))}
         />
       ) : null}
     </div>

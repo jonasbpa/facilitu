@@ -1,5 +1,7 @@
 import {
   addMonths,
+  isValidRange,
+  MAX_PERIOD_YEARS,
   monthsPeriod,
   normalizePeriod,
   type Period,
@@ -52,9 +54,11 @@ function Cell({
   current = false,
   columns,
   onPress,
+  disabled = false,
 }: {
   label: string;
   accessibilityLabel?: string;
+  disabled?: boolean;
   active: boolean;
   inside?: boolean;
   current?: boolean;
@@ -67,9 +71,11 @@ function Cell({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? label}
-        accessibilityState={{ selected: active }}
+        accessibilityState={{ selected: active, disabled }}
+        disabled={disabled}
         onPress={onPress}
         style={{
+          opacity: disabled ? 0.35 : 1,
           minHeight: 40,
           borderRadius: radius.sm,
           alignItems: 'center',
@@ -125,11 +131,13 @@ function MonthGrid({
   selected,
   range,
   onSelect,
+  isDisabled,
 }: {
   initial: string;
   selected: string | null;
   range?: { first: string; last: string } | undefined;
   onSelect: (month: string) => void;
+  isDisabled?: ((month: string) => boolean) | undefined;
 }) {
   const t = useT();
   const [year, setYear] = useState(Number(initial.slice(0, 4)));
@@ -156,6 +164,7 @@ function MonthGrid({
               active={active}
               inside={Boolean(range && month > range.first && month < range.last)}
               current={month === current}
+              disabled={isDisabled?.(month) ?? false}
               onPress={() => onSelect(month)}
             />
           );
@@ -168,9 +177,11 @@ function MonthGrid({
 function YearGrid({
   range,
   onSelect,
+  isDisabled,
 }: {
   range: { first: number; last: number } | undefined;
   onSelect: (year: number) => void;
+  isDisabled?: ((year: number) => boolean) | undefined;
 }) {
   const t = useT();
   const current = Number(thisMonth().slice(0, 4));
@@ -194,6 +205,7 @@ function YearGrid({
             active={Boolean(range && (year === range.first || year === range.last))}
             inside={Boolean(range && year > range.first && year < range.last)}
             current={year === current}
+            disabled={isDisabled?.(year) ?? false}
             onPress={() => onSelect(year)}
           />
         ))}
@@ -215,10 +227,12 @@ function DayGrid({
   initial,
   range,
   onSelect,
+  isDisabled,
 }: {
   initial: string;
   range: { from: string; to: string };
   onSelect: (date: string) => void;
+  isDisabled?: ((date: string) => boolean) | undefined;
 }) {
   const t = useT();
   const [month, setMonth] = useState(initial.slice(0, 7));
@@ -258,6 +272,7 @@ function DayGrid({
               active={date === range.from || date === range.to}
               inside={date > range.from && date < range.to}
               current={date === today}
+              disabled={isDisabled?.(date) ?? false}
               onPress={() => onSelect(date)}
             />
           );
@@ -309,6 +324,15 @@ function PeriodChooser({
   const [start, setStart] = useState<string | null>(null);
   const now = thisMonth();
   const lastMonths = (count: number) => monthsPeriod(addMonths(now, 1 - count), now);
+  // Once the first end is down, ends that would make the period too long are off.
+  const tooLong = (unit: string, span: (first: string) => Period) =>
+    start !== null && start !== unit && !isValidRange(periodRange(span(start)));
+  const daySpan = (date: string) => (first: string) => {
+    const [from, to] = first <= date ? [first, date] : [date, first];
+    return normalizePeriod({ from, to });
+  };
+  const monthSpan = (month: string) => (first: string) => monthsPeriod(first, month);
+  const yearSpan = (year: number) => (first: string) => yearsPeriod(Number(first), year);
   const pick = (unit: string, single: Period, span: (first: string) => Period) => {
     if (start === unit) {
       onSelect(single);
@@ -335,18 +359,15 @@ function PeriodChooser({
         ]}
       />
       <Text variant="caption" color="inkMuted">
-        {t(start ? `picker.extend${tabKey[tab]}` : `picker.pick${tabKey[tab]}`)}
+        {t(start ? `picker.extend${tabKey[tab]}` : `picker.pick${tabKey[tab]}`)}{' '}
+        {t('picker.maxPeriod', { years: MAX_PERIOD_YEARS })}
       </Text>
       {tab === 'days' ? (
         <DayGrid
           initial={range.from}
           range={shown ? range : { from: '', to: '' }}
-          onSelect={(date) =>
-            pick(date, { kind: 'range', from: date, to: date }, (first) => {
-              const [from, to] = first <= date ? [first, date] : [date, first];
-              return normalizePeriod({ from, to });
-            })
-          }
+          isDisabled={(date) => tooLong(date, daySpan(date))}
+          onSelect={(date) => pick(date, { kind: 'range', from: date, to: date }, daySpan(date))}
         />
       ) : null}
       {tab === 'months' ? (
@@ -359,9 +380,8 @@ function PeriodChooser({
                 ? { first: range.from.slice(0, 7), last: range.to.slice(0, 7) }
                 : { first: '', last: '' }
             }
-            onSelect={(month) =>
-              pick(month, { kind: 'month', month }, (first) => monthsPeriod(first, month))
-            }
+            isDisabled={(month) => tooLong(month, monthSpan(month))}
+            onSelect={(month) => pick(month, { kind: 'month', month }, monthSpan(month))}
           />
           <Row wrap gap={space[2]}>
             {[3, 6, 12].map((count) => (
@@ -381,9 +401,8 @@ function PeriodChooser({
               ? { first: Number(range.from.slice(0, 4)), last: Number(range.to.slice(0, 4)) }
               : undefined
           }
-          onSelect={(year) =>
-            pick(String(year), { kind: 'year', year }, (first) => yearsPeriod(Number(first), year))
-          }
+          isDisabled={(year) => tooLong(String(year), yearSpan(year))}
+          onSelect={(year) => pick(String(year), { kind: 'year', year }, yearSpan(year))}
         />
       ) : null}
     </Col>

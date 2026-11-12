@@ -46,6 +46,7 @@
     "extendMonths": "Toque em outro mês para estender o período.",
     "pickYears": "Toque em um ano. Para um período, toque depois no último ano.",
     "extendYears": "Toque em outro ano para estender o período.",
+    "maxPeriod": "Períodos de até {{years}} anos.",
     "chooseMonth": "Escolha um mês",
     "chooseDate": "Escolha uma data",
     "clearDate": "Limpar data",
