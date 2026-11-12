@@ -20,7 +20,10 @@ export interface Series {
 
 export interface ColumnDatum {
   key: string;
+  /** Tooltip and table label. */
   label: string;
+  /** Shorter text under the column when the axis is crowded; `label` by default. */
+  axisLabel?: string;
   /** Values per series key, in cents, never negative. */
   values: Record<string, number>;
 }
@@ -189,9 +192,15 @@ export function ColumnChart({
             {data.map((datum) => (
               <span
                 key={datum.key}
-                className="flex-1 truncate text-center text-caption text-ink-muted normal-case"
+                className={cx(
+                  'flex-1 text-caption text-ink-muted normal-case',
+                  // A sparse axis (a year per January) spills into the empty slots beside it.
+                  datum.axisLabel === undefined
+                    ? 'truncate text-center'
+                    : 'w-0 overflow-visible text-left whitespace-nowrap',
+                )}
               >
-                {datum.label}
+                {datum.axisLabel ?? datum.label}
               </span>
             ))}
           </div>

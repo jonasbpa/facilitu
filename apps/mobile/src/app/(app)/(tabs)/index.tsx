@@ -131,9 +131,12 @@ function MonthDashboard({ period, aside }: { period: Period; aside?: ReactNode }
     { key: 'in', label: t('dashboard.income'), color: 'cat1' },
     { key: 'out', label: t('dashboard.spending'), color: 'cat2' },
   ];
+  // Longer than a year, the axis names only each January's year; tooltip and table keep months.
+  const long = data.trend.length > 12;
   const trend = data.trend.map((point) => ({
     key: point.month,
-    label: formatMonth(point.month, 'short').slice(0, 3),
+    label: long ? formatMonth(point.month, 'short') : formatMonth(point.month, 'short').slice(0, 3),
+    ...(long ? { axisLabel: point.month.endsWith('-01') ? point.month.slice(0, 4) : '' } : {}),
     values: { in: point.inCents, out: point.outCents },
   }));
   const top = data.byCategory.slice(0, TOP_CATEGORIES);
