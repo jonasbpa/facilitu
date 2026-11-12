@@ -3,9 +3,10 @@ import {
   type Irpf,
   markNotificationsReadRequestSchema,
   type MonthlyReport,
-  monthQuerySchema,
   type MonthSummary,
   type NotificationsResponse,
+  type PeriodQuery,
+  periodQuerySchema,
 } from '@facilitu/contracts';
 import {
   Body,
@@ -25,7 +26,6 @@ import { ZodValidationPipe } from '../errors/zod-validation.pipe.js';
 import { toCsv, toExportRecords } from '../finance/export.js';
 import { InsightsService } from './insights.service.js';
 
-type MonthQuery = z.infer<typeof monthQuerySchema>;
 type IrpfQuery = z.infer<typeof irpfQuerySchema>;
 
 interface DownloadResponse {
@@ -36,15 +36,15 @@ interface DownloadResponse {
 export class InsightsController {
   constructor(private readonly insights: InsightsService) {}
 
-  /** Dashboard: one month's income, spending breakdowns and the 12-month trend. */
+  /** Dashboard: a period's income, spending breakdowns and the monthly trend. */
   @Get('summary')
   @MinRole('VIEWER')
   @Header('Cache-Control', 'no-store')
   summary(
     @CurrentAuth() auth: AuthContext,
-    @Query(new ZodValidationPipe(monthQuerySchema)) query: MonthQuery,
+    @Query(new ZodValidationPipe(periodQuerySchema)) query: PeriodQuery,
   ): Promise<MonthSummary> {
-    return this.insights.summary(auth, query.month);
+    return this.insights.summary(auth, query);
   }
 
   @Get('report')
@@ -52,9 +52,9 @@ export class InsightsController {
   @Header('Cache-Control', 'no-store')
   report(
     @CurrentAuth() auth: AuthContext,
-    @Query(new ZodValidationPipe(monthQuerySchema)) query: MonthQuery,
+    @Query(new ZodValidationPipe(periodQuerySchema)) query: PeriodQuery,
   ): Promise<MonthlyReport> {
-    return this.insights.report(auth, query.month);
+    return this.insights.report(auth, query);
   }
 
   /** IRPF helper: deductible expenses of a year (last year by default) and likely ones. */

@@ -1,5 +1,6 @@
 import {
   type AiConversation,
+  type DateRange,
   type AiConversationDetail,
   aiConversationDetailSchema,
   aiConversationSchema,
@@ -669,11 +670,11 @@ export function createApiClient({
     },
 
     // --- Insights ----------------------------------------------------------------------------
-    getSummary(month: string | undefined, signal?: AbortSignal): Promise<MonthSummary> {
-      return get(`/insights/summary${toQueryString({ month })}`, monthSummarySchema, signal);
+    getSummary(period: DateRange, signal?: AbortSignal): Promise<MonthSummary> {
+      return get(`/insights/summary${toQueryString({ ...period })}`, monthSummarySchema, signal);
     },
-    getReport(month: string | undefined, signal?: AbortSignal): Promise<MonthlyReport> {
-      return get(`/insights/report${toQueryString({ month })}`, monthlyReportSchema, signal);
+    getReport(period: DateRange, signal?: AbortSignal): Promise<MonthlyReport> {
+      return get(`/insights/report${toQueryString({ ...period })}`, monthlyReportSchema, signal);
     },
     getIrpf(year: number, signal?: AbortSignal): Promise<Irpf> {
       return get(`/insights/irpf?year=${String(year)}`, irpfSchema, signal);

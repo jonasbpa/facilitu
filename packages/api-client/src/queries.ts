@@ -1,4 +1,4 @@
-import type { AiProvider, TransactionQuery } from '@facilitu/contracts';
+import type { AiProvider, DateRange, TransactionQuery } from '@facilitu/contracts';
 import { infiniteQueryOptions, queryOptions, useQuery } from '@tanstack/react-query';
 
 import type { ApiClient } from './client.js';
@@ -22,8 +22,8 @@ export const queryKeys = {
   budgets: (month?: string) =>
     month ? (['finance', 'budgets', month] as const) : (['finance', 'budgets'] as const),
   goals: () => ['finance', 'goals'] as const,
-  summary: (month: string) => ['finance', 'summary', month] as const,
-  report: (month: string) => ['finance', 'report', month] as const,
+  summary: (period: DateRange) => ['finance', 'summary', period.from, period.to] as const,
+  report: (period: DateRange) => ['finance', 'report', period.from, period.to] as const,
   irpf: (year: number) => ['finance', 'irpf', year] as const,
   notifications: () => ['finance', 'notifications'] as const,
   aiSettings: () => ['finance', 'ai', 'settings'] as const,
@@ -193,17 +193,18 @@ export function netWorthQueryOptions(client: ApiClient) {
   });
 }
 
-export function summaryQueryOptions(client: ApiClient, month: string) {
+/** Dashboard figures for a span of dates (a month, a year or any range). */
+export function summaryQueryOptions(client: ApiClient, period: DateRange) {
   return queryOptions({
-    queryKey: queryKeys.summary(month),
-    queryFn: ({ signal }) => client.getSummary(month, signal),
+    queryKey: queryKeys.summary(period),
+    queryFn: ({ signal }) => client.getSummary(period, signal),
   });
 }
 
-export function reportQueryOptions(client: ApiClient, month: string) {
+export function reportQueryOptions(client: ApiClient, period: DateRange) {
   return queryOptions({
-    queryKey: queryKeys.report(month),
-    queryFn: ({ signal }) => client.getReport(month, signal),
+    queryKey: queryKeys.report(period),
+    queryFn: ({ signal }) => client.getReport(period, signal),
   });
 }
 

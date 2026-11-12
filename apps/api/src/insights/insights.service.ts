@@ -4,22 +4,25 @@ import type {
   MonthlyReport,
   MonthSummary,
   NotificationsResponse,
+  PeriodQuery,
 } from '@facilitu/contracts';
 import {
   centsFromDb,
   loadBudgetStatus,
-  loadMonthSummary,
   loadMovements,
+  loadPeriodSummary,
   type Prisma,
 } from '@facilitu/db';
 import {
+  type DateRange,
   daysInMonth,
   findFees,
   fromDateOnly,
-  type Month,
-  monthBounds,
   monthOf,
+  periodFromSearch,
+  periodRange,
   todayIn,
+  wholeMonths,
 } from '@facilitu/domain';
 import { Injectable } from '@nestjs/common';
 
@@ -36,26 +39,32 @@ const NOT_DEDUCTIBLE_KEYS = ['pharmacy'];
 const IRPF_LIST_LIMIT = 500;
 
 /** Dashboard, monthly report, IRPF helper and notifications (Phase 7). */
+/** The dates a report covers: the query's range, year or month, else the current month. */
+function resolvePeriod(query: PeriodQuery, today: string): DateRange {
+  return periodRange(periodFromSearch(query, monthOf(today)));
+}
+
 @Injectable()
 export class InsightsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async summary(auth: AuthContext, month: Month | undefined): Promise<MonthSummary> {
+  async summary(auth: AuthContext, query: PeriodQuery): Promise<MonthSummary> {
     const scope = scopeOf(auth);
-    const target = month ?? monthOf(todayIn());
-    return this.prisma.tenant(scope, (tx) => loadMonthSummary(tx, scope.workspaceId, target));
+    const period = resolvePeriod(query, todayIn());
+    return this.prisma.tenant(scope, (tx) => loadPeriodSummary(tx, scope.workspaceId, period));
   }
 
-  async report(auth: AuthContext, month: Month | undefined): Promise<MonthlyReport> {
+  async report(auth: AuthContext, query: PeriodQuery): Promise<MonthlyReport> {
     const scope = scopeOf(auth);
     const today = todayIn();
-    const target = month ?? monthOf(today);
-    const { from, to } = monthBounds(target);
+    const period = resolvePeriod(query, today);
+    // Budgets are monthly limits: they only mean something for exactly one month.
+    const target = wholeMonths(period) === 1 ? monthOf(period.from) : null;
     const [summary, budgets, movements] = await this.prisma.tenant(scope, (tx) =>
       Promise.all([
-        loadMonthSummary(tx, scope.workspaceId, target),
-        loadBudgetStatus(tx, scope.workspaceId, target),
-        loadMovements(tx, scope.workspaceId, from, to),
+        loadPeriodSummary(tx, scope.workspaceId, period),
+        target ? loadBudgetStatus(tx, scope.workspaceId, target) : null,
+        loadMovements(tx, scope.workspaceId, period.from, period.to),
       ]),
     );
     const fees = new Map<FeeKind, { totalCents: number; count: number }>();
@@ -68,19 +77,22 @@ export class InsightsService {
     const current = monthOf(today);
     return {
       summary,
-      budgets: {
-        month: target,
-        budgets: budgets.budgets,
-        totalBudgetCents: budgets.budgets.reduce((sum, item) => sum + item.amountCents, 0),
-        totalSpentCents: budgets.budgets.reduce((sum, item) => sum + item.spentCents, 0),
-        unbudgetedSpentCents: budgets.unbudgetedSpentCents,
-        monthElapsed:
-          target < current
-            ? 1
-            : target > current
-              ? 0
-              : Number(today.slice(8, 10)) / daysInMonth(target),
-      },
+      budgets:
+        target && budgets
+          ? {
+              month: target,
+              budgets: budgets.budgets,
+              totalBudgetCents: budgets.budgets.reduce((sum, item) => sum + item.amountCents, 0),
+              totalSpentCents: budgets.budgets.reduce((sum, item) => sum + item.spentCents, 0),
+              unbudgetedSpentCents: budgets.unbudgetedSpentCents,
+              monthElapsed:
+                target < current
+                  ? 1
+                  : target > current
+                    ? 0
+                    : Number(today.slice(8, 10)) / daysInMonth(target),
+            }
+          : null,
       fees: [...fees].map(([kind, entry]) => ({ kind, ...entry })),
     };
   }

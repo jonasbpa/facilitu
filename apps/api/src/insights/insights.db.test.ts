@@ -88,6 +88,32 @@ describe.skipIf(!hasServices)('insights api (PostgreSQL + Redis)', () => {
     ]);
   });
 
+  it('summarizes a custom period against the span of the same size before', async () => {
+    await add('2026-08-20', -5_000, 'Mercado', 'groceries');
+    await add('2026-09-05', -40_000, 'Mercado', 'groceries');
+    await add('2026-10-06', -30_000, 'Restaurante', 'eating_out');
+    await add('2026-11-02', -99_000, 'Fora do período', 'groceries');
+    const summary = monthSummarySchema.parse(
+      (await ana.get('/api/insights/summary?from=2026-09-01&to=2026-10-31')).body,
+    );
+    expect(summary).toMatchObject({
+      month: '2026-10',
+      period: { from: '2026-09-01', to: '2026-10-31' },
+      previousPeriod: { from: '2026-07-01', to: '2026-08-31' },
+      outCents: 70_000,
+      previous: { inCents: 0, outCents: 5_000 },
+    });
+    const year = monthSummarySchema.parse((await ana.get('/api/insights/summary?year=2026')).body);
+    expect(year.period).toEqual({ from: '2026-01-01', to: '2026-12-31' });
+    expect(year.outCents).toBe(174_000);
+    expect(year.trend.at(-1)?.month).toBe('2026-12');
+  });
+
+  it('rejects a period that ends before it starts', async () => {
+    const response = await ana.get('/api/insights/summary?from=2026-10-31&to=2026-10-01');
+    expect(response.status).toBe(400);
+  });
+
   it('keeps uncategorized spending apart from uncategorized income', async () => {
     await add('2026-10-05', 500_000, 'Salário');
     await add('2026-10-06', -30_000, 'Restaurante');
@@ -113,6 +139,13 @@ describe.skipIf(!hasServices)('insights api (PostgreSQL + Redis)', () => {
       { kind: 'BANK_FEE', totalCents: 1_590, count: 1 },
       { kind: 'IOF', totalCents: 380, count: 1 },
     ]);
+    expect(report.budgets?.month).toBe('2026-10');
+    const quarter = monthlyReportSchema.parse(
+      (await ana.get('/api/insights/report?from=2026-08-01&to=2026-10-31')).body,
+    );
+    // Budgets are monthly limits: a longer period has none to compare with.
+    expect(quarter.budgets).toBeNull();
+    expect(quarter.fees).toHaveLength(2);
   });
 
   it('lists deductible expenses and likely ones for the IRPF, and exports them', async () => {

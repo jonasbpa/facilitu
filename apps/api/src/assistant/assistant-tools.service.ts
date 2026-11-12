@@ -213,7 +213,9 @@ export class AssistantToolsService {
   private run(call: LlmToolCall, { auth, lookups }: ToolContext): Promise<unknown> {
     switch (call.name) {
       case 'get_month_report':
-        return this.insights.report(auth, monthInput.parse(call.input).month ?? undefined);
+        return this.insights.report(auth, {
+          month: monthInput.parse(call.input).month ?? undefined,
+        });
       case 'search_transactions':
         return this.search(auth, searchInput.parse(call.input));
       case 'list_accounts':
