@@ -107,6 +107,11 @@ describe.skipIf(!hasServices)('insights api (PostgreSQL + Redis)', () => {
     expect(year.period).toEqual({ from: '2026-01-01', to: '2026-12-31' });
     expect(year.outCents).toBe(174_000);
     expect(year.trend.at(-1)?.month).toBe('2026-12');
+    // Ten whole years is the longest period; twelve is refused.
+    const tenYears = await ana.get('/api/insights/summary?from=2017-01-01&to=2026-12-31');
+    expect(tenYears.status).toBe(200);
+    const twelveYears = await ana.get('/api/insights/summary?from=2015-01-01&to=2026-12-31');
+    expect(twelveYears.status).toBe(400);
   });
 
   it('rejects a period that ends before it starts', async () => {

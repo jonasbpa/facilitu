@@ -17,8 +17,9 @@ export type Period =
   | { kind: 'year'; year: number }
   | { kind: 'range'; from: DateOnly; to: DateOnly };
 
-/** The longest span the reports accept: five years of days. */
-export const MAX_PERIOD_DAYS = 5 * 366;
+/** The longest span the reports accept: ten years of days. */
+export const MAX_PERIOD_YEARS = 10;
+export const MAX_PERIOD_DAYS = MAX_PERIOD_YEARS * 366;
 
 export function yearRange(year: number): DateRange {
   const padded = String(year).padStart(4, '0');

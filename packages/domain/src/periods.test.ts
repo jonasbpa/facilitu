@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  isValidRange,
   monthsPeriod,
   normalizePeriod,
   periodFromSearch,
@@ -104,6 +105,12 @@ describe('periods', () => {
       periodFromSearch({ from: '2026-11-01', to: '2026-11-15', month: '2026-01' }, '2026-11'),
     ).toEqual({ kind: 'range', from: '2026-11-01', to: '2026-11-15' });
     expect(periodFromSearch({ year: '2025' }, '2026-11')).toEqual({ kind: 'year', year: 2025 });
+    // Past MAX_PERIOD_DAYS (ten years) the range is ignored, as the API rejects it.
+    expect(periodFromSearch({ from: '2015-01-01', to: '2026-12-31' }, '2026-11')).toEqual({
+      kind: 'month',
+      month: '2026-11',
+    });
+    expect(isValidRange({ from: '2017-01-01', to: '2026-12-31' })).toBe(true);
     expect(periodFromSearch({ month: '2026-02' }, '2026-11')).toEqual({
       kind: 'month',
       month: '2026-02',

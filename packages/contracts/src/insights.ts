@@ -36,8 +36,8 @@ export const monthSummarySchema = z.object({
 });
 export type MonthSummary = z.infer<typeof monthSummarySchema>;
 
-/** Five years of days: the longest period the reports accept. */
-const MAX_PERIOD_DAYS = 5 * 366;
+/** Ten years of days: the longest period the reports accept. */
+const MAX_PERIOD_DAYS = 10 * 366;
 const DAY_MS = 86_400_000;
 
 /**
