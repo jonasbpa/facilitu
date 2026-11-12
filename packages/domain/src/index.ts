@@ -9,6 +9,7 @@ export * from './connections.js';
 export * from './mask-money.js';
 export * from './money.js';
 export * from './money-input.js';
+export * from './periods.js';
 export * from './planning.js';
 export * from './months.js';
 export * from './provider.js';
