@@ -241,6 +241,57 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     });
   });
 
+  it('takes the merchant a card reports later, keeping renames and picked categories', async () => {
+    const generic = {
+      descriptionRaw: 'Compra a Vista sem Juros MasterCard',
+      providerCategory: 'Interests charged',
+    };
+    provider.transactions = {
+      'acc-card': [
+        tx({ externalId: 'c1', status: 'PENDING', ...generic }),
+        tx({ externalId: 'c2', status: 'PENDING', ...generic }),
+        tx({ externalId: 'c3', status: 'PENDING', ...generic }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    const custom = await withTenant(db, { workspaceId, userId: null }, (t) =>
+      t.category.create({ data: { workspaceId, name: 'Presentes', kind: 'EXPENSE' } }),
+    );
+    await withTenant(db, { workspaceId, userId: null }, async (t) => {
+      await t.transaction.updateMany({
+        where: { externalId: 'c2' },
+        data: { description: 'Presente da Ana' },
+      });
+      await t.transaction.updateMany({
+        where: { externalId: 'c3' },
+        data: { categoryId: custom.id, categorySource: 'USER' },
+      });
+    });
+
+    const named = { descriptionRaw: 'PANVEL FILIAL 532', providerCategory: 'Pharmacy' };
+    provider.transactions = {
+      'acc-card': ['c1', 'c2', 'c3'].map((externalId) =>
+        tx({ externalId, status: 'PENDING', ...named }),
+      ),
+    };
+    await sync.syncConnection(connectionId, 'WEBHOOK');
+    const [c1, c2, c3] = await transactions();
+    expect(c1).toMatchObject({
+      descriptionRaw: 'PANVEL FILIAL 532',
+      description: 'Panvel Filial 532',
+      providerCategory: 'Pharmacy',
+      categorySource: 'PROVIDER',
+    });
+    expect(c1?.category?.key).toBe('pharmacy');
+    expect(c2).toMatchObject({ description: 'Presente da Ana', categorySource: 'PROVIDER' });
+    expect(c2?.category?.key).toBe('pharmacy');
+    expect(c3).toMatchObject({
+      description: 'Panvel Filial 532',
+      categoryId: custom.id,
+      categorySource: 'USER',
+    });
+  });
+
   it('pairs the card bill payment with the payment received on the card', async () => {
     provider.transactions = {
       'acc-checking': [

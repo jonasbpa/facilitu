@@ -2,13 +2,22 @@ import { type SyncTriggerName } from '@facilitu/contracts';
 import {
   applyTransferMatching,
   centsToDb,
+  type Enrichment,
   enrichTransaction,
   loadCategorizationContext,
   type PrismaClient,
   type Tx,
   withTenant,
 } from '@facilitu/db';
-import { addDays, type DateOnly, fromDateOnly, todayIn, toDateOnly } from '@facilitu/domain';
+import {
+  addDays,
+  type CategorizationContext,
+  cleanDescription,
+  type DateOnly,
+  fromDateOnly,
+  todayIn,
+  toDateOnly,
+} from '@facilitu/domain';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { WORKER_CONFIG } from '../config/config.module.js';
@@ -287,8 +296,9 @@ export class SyncService {
   }
 
   /**
-   * New transactions are enriched and categorized; known ones only get the fields the bank may
-   * still change (amount, date, status), so a person's edits always survive a resync.
+   * New transactions are enriched and categorized; known ones get the fields the bank may still
+   * change (amount, date, status, and the text some cards only fill in once the purchase is
+   * processed), so a person's edits always survive a resync.
    */
   async upsertTransactions(
     tx: Tx,
@@ -299,7 +309,19 @@ export class SyncService {
     if (transactions.length === 0) return 0;
     const existing = await tx.transaction.findMany({
       where: { accountId, externalId: { in: transactions.map((row) => row.externalId) } },
-      select: { id: true, externalId: true, amountCents: true, date: true, status: true },
+      select: {
+        id: true,
+        externalId: true,
+        amountCents: true,
+        date: true,
+        status: true,
+        descriptionRaw: true,
+        description: true,
+        merchantName: true,
+        providerCategory: true,
+        categorySource: true,
+        transferPairId: true,
+      },
     });
     const known = new Map(existing.map((row) => [row.externalId ?? '', row]));
     const context = await loadCategorizationContext(tx, workspaceId);
@@ -343,7 +365,12 @@ export class SyncService {
       const current = known.get(row.externalId);
       if (!current) continue;
       const amount = centsToDb(row.amountCents);
+      const textChanged =
+        current.descriptionRaw !== row.descriptionRaw ||
+        current.merchantName !== row.merchantName ||
+        current.providerCategory !== row.providerCategory;
       if (
+        !textChanged &&
         current.amountCents === amount &&
         toDateOnly(current.date) === row.date &&
         current.status === row.status
@@ -357,6 +384,7 @@ export class SyncService {
           date: fromDateOnly(row.date),
           status: row.status,
           providerBillId: row.providerBillId,
+          ...(textChanged ? refreshedText(current, row, accountId, context) : {}),
         },
       });
       changed += 1;
@@ -396,6 +424,53 @@ export class SyncService {
     });
     return rows.map((row) => row.id);
   }
+}
+
+interface StoredText {
+  descriptionRaw: string;
+  description: string;
+  categorySource: Enrichment['categorySource'];
+  transferPairId: string | null;
+}
+
+/**
+ * New provider text for a known transaction. Cards like C6 first report a generic text
+ * ("Compra a Vista sem Juros MasterCard") and the merchant only days later, so the description,
+ * merchant key and category are derived again. A renamed description, a category someone picked
+ * and a transfer pair's category stay.
+ */
+function refreshedText(
+  current: StoredText,
+  row: ProviderTransaction,
+  accountId: string,
+  context: CategorizationContext,
+) {
+  const enrichment = enrichTransaction(
+    {
+      accountId,
+      descriptionRaw: row.descriptionRaw,
+      merchantName: row.merchantName,
+      providerCategory: row.providerCategory,
+    },
+    context,
+  );
+  const renamed = current.description !== cleanDescription(current.descriptionRaw);
+  const recategorize = current.categorySource !== 'USER' && current.transferPairId === null;
+  return {
+    descriptionRaw: row.descriptionRaw,
+    merchantName: row.merchantName,
+    providerCategory: row.providerCategory,
+    merchantKey: enrichment.merchantKey,
+    ...(renamed ? {} : { description: enrichment.description }),
+    ...(recategorize
+      ? {
+          categoryId: enrichment.categoryId,
+          categorySource: enrichment.categorySource,
+          // The household's LLM saw the old text; give it one more go if nothing else matches.
+          llmCategorizedAt: null,
+        }
+      : {}),
+  };
 }
 
 function nullableCents(value: number | null): bigint | null {
