@@ -97,6 +97,23 @@ describe('fees', () => {
     expect(feeKindOf({ description: 'Viol', categoryKey: null })).toBeNull();
   });
 
+  it('ignores texts that say a fee was waived', () => {
+    for (const description of [
+      'Compra a Vista sem Juros MasterCard',
+      'Parcelado sem juros 3/10',
+      'Isento de tarifa',
+      'Cartão sem anuidade',
+    ]) {
+      expect(feeKindOf({ description, categoryKey: null })).toBeNull();
+    }
+    expect(feeKindOf({ description: 'Compra sem juros', categoryKey: 'bank_fees' })).toBe(
+      'BANK_FEE',
+    );
+    expect(feeKindOf({ description: 'Sem juros? Juros do rotativo', categoryKey: null })).toBe(
+      'INTEREST',
+    );
+  });
+
   it('lists fees paid, not refunds', () => {
     const fees = findFees([
       movement('i', '2026-11-03', -380, { description: 'IOF' }),

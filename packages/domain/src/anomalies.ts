@@ -137,9 +137,16 @@ const FEE_PATTERNS: [FeeKind, RegExp][] = [
   ['BANK_FEE', /\b(tarifa|taxa de manutencao|cesta de servicos)\b/],
 ];
 
+/**
+ * Phrases that name a fee only to say there is none: cards report plain purchases as
+ * "Compra a Vista sem Juros" until the merchant arrives.
+ */
+const WAIVED_FEE =
+  /\b(sem|isent[oa]s? de|isencao de|livre de)\s+(juros|encargos?|multa|mora|anuidade|tarifas?|iof)\b/g;
+
 /** What kind of fee a charge is, from its description or the bank_fees category. */
 export function feeKindOf(movement: Pick<Movement, 'description' | 'categoryKey'>): FeeKind | null {
-  const text = foldText(movement.description);
+  const text = foldText(movement.description).replace(WAIVED_FEE, ' ');
   for (const [kind, pattern] of FEE_PATTERNS) if (pattern.test(text)) return kind;
   return movement.categoryKey === 'bank_fees' ? 'BANK_FEE' : null;
 }
