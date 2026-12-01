@@ -245,6 +245,59 @@ describe('installments', () => {
     expect(plans.every((plan) => plan.firstBillMonth === '2026-10')).toBe(true);
   });
 
+  it('keeps Price-amortized installments of one purchase together', () => {
+    const inter = new Map([['card', { closingDay: 1, dueDay: 7 }]]);
+    const pix = (id: string, date: string, number: number, amountCents: number) =>
+      row(id, date, number, {
+        amountCents,
+        description: 'PIX CRED PARC FERDINANDA',
+        merchantKey: 'ferdinanda',
+        totalInstallments: 3,
+      });
+    const interest = (id: string, date: string, number: number, amountCents: number) =>
+      row(id, date, number, {
+        amountCents,
+        description: 'JUROS PARCELADO',
+        merchantKey: 'juros parcelado',
+        totalInstallments: 3,
+      });
+    const plans = groupInstallments(
+      [
+        pix('p1', '2026-09-15', 1, -4_241),
+        interest('j1', '2026-09-15', 1, -809),
+        pix('p2', '2026-10-08', 2, -4_495),
+        interest('j2', '2026-10-08', 2, -555),
+      ],
+      inter,
+    );
+    expect(plans).toHaveLength(2);
+    expect(plans.map((plan) => plan.transactionIds.join(',')).sort()).toEqual(['j1,j2', 'p1,p2']);
+    expect(plans.every((plan) => plan.firstBillMonth === '2026-10')).toBe(true);
+    expect(plans.find((plan) => plan.transactionIds.includes('p1'))).toMatchObject({
+      paidInstallments: 2,
+      installmentCents: 4_495,
+      remainingCents: 4_495,
+    });
+    // Installment 3 is counted once: R$ 44,95 + 5,55 in the December bill.
+    expect(projectCommitments(plans, '2026-12', 1)[0]?.totalCents).toBe(5_050);
+  });
+
+  it('keeps two purchases of one merchant apart when they share an installment number', () => {
+    const inter = new Map([['card', { closingDay: 1, dueDay: 7 }]]);
+    const interest = (id: string, date: string, amountCents: number) =>
+      row(id, date, 1, {
+        amountCents,
+        description: 'JUROS PARCELADO',
+        merchantKey: 'juros parcelado',
+        totalInstallments: 2,
+      });
+    const plans = groupInstallments(
+      [interest('a', '2026-10-10', -275), interest('b', '2026-10-14', -409)],
+      inter,
+    );
+    expect(plans.map((plan) => plan.installmentCents).sort()).toEqual([275, 409]);
+  });
+
   it('projects the installments still to come per bill month', () => {
     const plans = groupInstallments([row('1', '2026-10-15', 1), row('2', '2026-11-15', 2)], days);
     // Installment 2 sits in the December bill; 3 to 6 come from January on.

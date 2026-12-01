@@ -222,6 +222,11 @@ export interface InstallmentPlan {
  * The first installment often carries the rounding cents (R$ 777,19 then R$ 777,14), so amounts
  * up to one cent per installment apart are the same purchase. Two identical purchases (same
  * merchant, amount and first bill) are told apart by how many rows share an installment number.
+ *
+ * Installments with interest (Pix parcelado, "JUROS PARCELADO") follow the Price table: the
+ * principal grows and the interest shrinks every month (R$ 42,41 + 8,09, then 44,95 + 5,55), so
+ * amounts alone split one purchase. Plans with the same account, merchant, count and first bill
+ * whose installment numbers never repeat are read as one purchase, priced by its latest one.
  */
 export function groupInstallments(
   rows: readonly InstallmentMovement[],
@@ -241,7 +246,7 @@ export function groupInstallments(
     candidates.set(key, groups);
   }
 
-  const plans = new Map<string, { rows: InstallmentMovement[]; first: Month }>();
+  const plans = new Map<string, { prefix: string; rows: InstallmentMovement[]; first: Month }>();
   for (const [prefix, groups] of candidates) {
     for (const group of groups) {
       const base = `${prefix}|${-mostCommonAmount(group.rows)}`;
@@ -266,14 +271,14 @@ export function groupInstallments(
         const copy = seen.get(slot) ?? 0;
         seen.set(slot, copy + 1);
         const id = copy === 0 ? `${base}|${first}` : `${base}|${first}|${copy + 1}`;
-        const plan = plans.get(id) ?? { rows: [], first };
+        const plan = plans.get(id) ?? { prefix, rows: [], first };
         plan.rows.push(row);
         plans.set(id, plan);
       }
     }
   }
 
-  return [...plans.entries()]
+  return [...mergeAmortized(plans).entries()]
     .map(([key, plan]) => {
       const sample = plan.rows.reduce((a, b) =>
         b.installmentNumber > a.installmentNumber ? b : a,
@@ -296,6 +301,40 @@ export function groupInstallments(
       };
     })
     .sort((a, b) => a.lastBillMonth.localeCompare(b.lastBillMonth) || a.key.localeCompare(b.key));
+}
+
+/**
+ * Joins plans of one Price-amortized purchase: same account, merchant, count and first bill, and
+ * no installment number seen twice. Plans are taken earliest installment first, so the key of
+ * the purchase stays the one its first installment gave it.
+ */
+function mergeAmortized<T extends { prefix: string; rows: InstallmentMovement[]; first: Month }>(
+  plans: ReadonlyMap<string, T>,
+): Map<string, T> {
+  const lowest = (plan: T) => Math.min(...plan.rows.map((row) => row.installmentNumber));
+  const ordered = [...plans.entries()].sort(
+    ([keyA, a], [keyB, b]) => lowest(a) - lowest(b) || keyA.localeCompare(keyB),
+  );
+  const merged = new Map<string, T>();
+  const numbers = new Map<string, Set<number>>();
+  for (const [key, plan] of ordered) {
+    const own = new Set(plan.rows.map((row) => row.installmentNumber));
+    const target = [...merged.entries()].find(
+      ([targetKey, candidate]) =>
+        candidate.prefix === plan.prefix &&
+        candidate.first === plan.first &&
+        [...own].every((number) => !numbers.get(targetKey)?.has(number)),
+    );
+    if (!target) {
+      merged.set(key, { ...plan, rows: [...plan.rows] });
+      numbers.set(key, own);
+      continue;
+    }
+    const [targetKey, candidate] = target;
+    candidate.rows.push(...plan.rows);
+    for (const number of own) numbers.get(targetKey)?.add(number);
+  }
+  return merged;
 }
 
 function mostCommonAmount(rows: readonly InstallmentMovement[]): Cents {
