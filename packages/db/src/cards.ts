@@ -17,6 +17,7 @@ import {
   type InstallmentPlan,
   type Month,
   monthOf,
+  nextBusinessDay,
   openBill,
   parseInstallment,
   projectCommitments,
@@ -43,6 +44,8 @@ export interface CardBill extends Omit<DerivedBill, 'status'> {
   financeChargesCents: number;
   financeCharges: FinanceCharge[];
   installmentsCents: number;
+  /** Installments the bank has not posted yet, projected from earlier ones; part of the total. */
+  pendingInstallmentsCents: number;
 }
 
 export interface CardAccountRow {
@@ -194,7 +197,9 @@ export async function loadCardStates(
       today,
     );
     const paymentsTracked = cardMovements.some((movement) => movement.isPayment);
-    const expected = projectCommitments(accountPlans, open, FUTURE_BILLS + 1);
+    // From the bill that closed last: some banks (Inter) post installments only after closing.
+    const previous = addMonths(open, -1);
+    const expected = projectCommitments(accountPlans, previous, FUTURE_BILLS + 2);
 
     const bills: CardBill[] = derived.map((bill) => {
       const installmentsCents = cardMovements
@@ -210,13 +215,21 @@ export async function loadCardStates(
           candidate.accountId === account.id &&
           monthOf(closingDateFromDue(toDateOnly(candidate.dueDate), days)) === bill.month,
       );
-      // Installments the bank has not posted yet still belong to the open bill.
-      const pending = bill.month === open ? (expected[0]?.totalCents ?? 0) : 0;
+      // Installments the bank has not posted yet still belong to the open bill, and to the bill
+      // that closed last until the bank reports it or its due date passes.
+      const pending =
+        bill.month === open
+          ? (expected[1]?.totalCents ?? 0)
+          : bill.month === previous && !provider && today <= nextBusinessDay(bill.dueDate)
+            ? (expected[0]?.totalCents ?? 0)
+            : 0;
       const base = {
         ...bill,
         derivedTotalCents: bill.totalCents,
         installmentsCents: installmentsCents + pending,
+        pendingInstallmentsCents: pending,
         totalCents: bill.totalCents + pending,
+        status: billStatus(bill, today, bill.totalCents + pending, bill.paidCents, paymentsTracked),
       };
       if (!provider) {
         return {
@@ -231,6 +244,7 @@ export async function loadCardStates(
       return {
         ...base,
         source: 'PROVIDER',
+        pendingInstallmentsCents: 0,
         totalCents,
         dueDate: toDateOnly(provider.dueDate),
         status: billStatus(bill, today, totalCents, bill.paidCents, paymentsTracked),
@@ -244,11 +258,15 @@ export async function loadCardStates(
 
     // Months before the card's first movement are not bills, only empty slots.
     const firstUsed = bills.findIndex(
-      (bill) => bill.transactionCount > 0 || bill.paidCents !== 0 || bill.source === 'PROVIDER',
+      (bill) =>
+        bill.transactionCount > 0 ||
+        bill.paidCents !== 0 ||
+        bill.pendingInstallmentsCents !== 0 ||
+        bill.source === 'PROVIDER',
     );
     bills.splice(0, firstUsed === -1 ? bills.length - 1 : firstUsed);
 
-    const commitments = expected.slice(1);
+    const commitments = expected.slice(2);
     for (const commitment of commitments) {
       const period = billOfMonth(commitment.month, days);
       bills.push({
@@ -262,6 +280,7 @@ export async function loadCardStates(
         financeChargesCents: 0,
         financeCharges: [],
         installmentsCents: commitment.totalCents,
+        pendingInstallmentsCents: commitment.totalCents,
         byCategory: [],
         transactionCount: 0,
       });

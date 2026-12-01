@@ -29,6 +29,7 @@ function toBill(bill: CardBill): CreditCardBill {
     financeChargesCents: bill.financeChargesCents,
     financeCharges: bill.financeCharges,
     installmentsCents: bill.installmentsCents,
+    pendingInstallmentsCents: bill.pendingInstallmentsCents,
     byCategory: bill.byCategory,
     transactionCount: bill.transactionCount,
   };
