@@ -249,19 +249,22 @@ export class TransactionsService {
       }
       const categoryChanged =
         input.categoryId !== undefined && input.categoryId !== current.categoryId;
-      // The type rule holds for the result: a new category, a new amount, or both.
+      // The type rule holds for what this edit changes: a new category, or money that changes
+      // direction. A row that already breaks it (from before the rule) still takes other edits,
+      // since the forms send its category back unchanged.
+      const amountBefore = centsFromDb(current.amountCents);
       const amountAfter =
-        movesMoney && input.amountCents !== undefined
-          ? input.amountCents
-          : centsFromDb(current.amountCents);
-      const categoryAfter =
-        input.categoryId !== undefined
+        movesMoney && input.amountCents !== undefined ? input.amountCents : amountBefore;
+      const flipped = Math.sign(amountAfter) !== Math.sign(amountBefore);
+      if (categoryChanged || flipped) {
+        const categoryAfter = categoryChanged
           ? chosen
           : current.categoryId
             ? await tx.category.findFirst({ where: { id: current.categoryId } })
             : null;
-      if (categoryAfter && !categoryFitsAmount(categoryAfter.kind, amountAfter)) {
-        throw new ApiException('CATEGORY_KIND_MISMATCH');
+        if (categoryAfter && !categoryFitsAmount(categoryAfter.kind, amountAfter)) {
+          throw new ApiException('CATEGORY_KIND_MISMATCH');
+        }
       }
       const updated = await tx.transaction.update({
         where: { id: current.id },

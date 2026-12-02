@@ -441,6 +441,31 @@ describe.skipIf(!hasServices)('finance api (PostgreSQL + Redis)', () => {
     ).toMatchObject(mismatch);
   });
 
+  it('still edits a row that broke the type rule before it existed, and lets it be fixed', async () => {
+    const conta = await account(ana, {});
+    const categories = z.array(categorySchema).parse((await ana.get('/api/categories')).body);
+    const otherIncome = categories.find((c) => c.key === 'other_income');
+    const fees = categories.find((c) => c.key === 'bank_fees');
+    const row = await transaction(ana, { accountId: conta.id, amountCents: -21134 });
+    // As the 18 provider rows in prod: money out with an income category, set before the rule.
+    await t.prisma.transaction.update({
+      where: { id: row.id },
+      data: { categoryId: otherIncome?.id ?? null, categorySource: 'PROVIDER' },
+    });
+
+    // The forms send the category back unchanged with every save.
+    const noted = await ana.patch(`/api/transactions/${row.id}`, {
+      categoryId: otherIncome?.id,
+      notes: 'limite convertido',
+    });
+    expect(noted.status).toBe(200);
+    expect(transactionSchema.parse(noted.body)).toMatchObject({ notes: 'limite convertido' });
+
+    const fixed = await ana.patch(`/api/transactions/${row.id}`, { categoryId: fees?.id });
+    expect(fixed.status).toBe(200);
+    expect(transactionSchema.parse(fixed.body).categoryId).toBe(fees?.id);
+  });
+
   it('imports an OFX statement once, then reports duplicates', async () => {
     const card = await account(ana, { type: 'CREDIT_CARD', name: 'Cartão' });
     const ofx = [
