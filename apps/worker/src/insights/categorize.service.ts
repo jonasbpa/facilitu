@@ -1,6 +1,6 @@
 import { llmErrorToApiCode, type ServerErrorCode } from '@facilitu/contracts';
 import { type PrismaClient, withTenant } from '@facilitu/db';
-import { foldText } from '@facilitu/domain';
+import { categoryFitsAmount, foldText } from '@facilitu/domain';
 import { createI18n } from '@facilitu/i18n';
 import {
   createLlmClient,
@@ -225,8 +225,16 @@ export class CategorizeService {
           const group = groups[item];
           const category = picked === null ? undefined : categories[picked];
           // The model picks by position, so anything off the list or the wrong way round is dropped.
-          const expected = group?.direction === 'in' ? 'INCOME' : 'EXPENSE';
-          if (!group || !category || category.kind !== expected) continue;
+          // It does not guess refunds: money in only takes an income category here.
+          if (
+            !group ||
+            !category ||
+            !categoryFitsAmount(category.kind, group.direction === 'in' ? 1 : -1, {
+              refunds: false,
+            })
+          ) {
+            continue;
+          }
           const { count } = await tx.transaction.updateMany({
             where: { id: { in: group.ids }, categoryId: null },
             data: { categoryId: category.id, categorySource: 'LLM', llmCategorizedAt: now },

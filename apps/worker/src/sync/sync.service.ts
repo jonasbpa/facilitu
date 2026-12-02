@@ -12,6 +12,7 @@ import {
 import {
   addDays,
   type CategorizationContext,
+  categoryFitsAmount,
   cleanDescription,
   type DateOnly,
   fromDateOnly,
@@ -319,6 +320,7 @@ export class SyncService {
         description: true,
         merchantName: true,
         providerCategory: true,
+        categoryId: true,
         categorySource: true,
         transferPairId: true,
       },
@@ -334,6 +336,7 @@ export class SyncService {
             {
               accountId,
               descriptionRaw: row.descriptionRaw,
+              amountCents: row.amountCents,
               merchantName: row.merchantName,
               providerCategory: row.providerCategory,
             },
@@ -369,6 +372,9 @@ export class SyncService {
         current.descriptionRaw !== row.descriptionRaw ||
         current.merchantName !== row.merchantName ||
         current.providerCategory !== row.providerCategory;
+      // Money that changed direction may no longer fit its category (an income category on money
+      // out): the category is derived again, and a person's choice that no longer fits goes.
+      const flipped = Math.sign(Number(current.amountCents)) !== Math.sign(row.amountCents);
       if (
         !textChanged &&
         current.amountCents === amount &&
@@ -384,7 +390,7 @@ export class SyncService {
           date: fromDateOnly(row.date),
           status: row.status,
           providerBillId: row.providerBillId,
-          ...(textChanged ? refreshedText(current, row, accountId, context) : {}),
+          ...(textChanged || flipped ? refreshedText(current, row, accountId, context) : {}),
         },
       });
       changed += 1;
@@ -429,6 +435,7 @@ export class SyncService {
 interface StoredText {
   descriptionRaw: string;
   description: string;
+  categoryId: string | null;
   categorySource: Enrichment['categorySource'];
   transferPairId: string | null;
 }
@@ -449,13 +456,19 @@ function refreshedText(
     {
       accountId,
       descriptionRaw: row.descriptionRaw,
+      amountCents: row.amountCents,
       merchantName: row.merchantName,
       providerCategory: row.providerCategory,
     },
     context,
   );
   const renamed = current.description !== cleanDescription(current.descriptionRaw);
-  const recategorize = current.categorySource !== 'USER' && current.transferPairId === null;
+  const kept = current.categoryId ? context.kindById?.get(current.categoryId) : undefined;
+  // A person's choice stays, unless the money changed direction and it no longer fits.
+  const misfit = kept !== undefined && !categoryFitsAmount(kept, row.amountCents);
+  const recategorize =
+    (current.categorySource !== 'USER' && current.transferPairId === null) ||
+    (current.categorySource === 'USER' && misfit);
   return {
     descriptionRaw: row.descriptionRaw,
     merchantName: row.merchantName,

@@ -61,20 +61,24 @@ export async function loadCategorizationContext(
   workspaceId: string,
 ): Promise<CategorizationContext> {
   const categoryIdByKey = await ensureSystemCategories(tx, workspaceId);
-  const [rules, memories] = await Promise.all([
+  const [rules, memories, categories] = await Promise.all([
     tx.categoryRule.findMany({ where: { workspaceId } }),
     tx.merchantMemory.findMany({ where: { workspaceId } }),
+    tx.category.findMany({ where: { workspaceId }, select: { id: true, kind: true } }),
   ]);
   return {
     rules,
     memory: new Map(memories.map((memory) => [memory.merchantKey, memory.categoryId])),
     categoryIdByKey,
+    kindById: new Map(categories.map((category) => [category.id, category.kind])),
   };
 }
 
 export interface NewTransactionInput {
   accountId: string;
   descriptionRaw: string;
+  /** Signed; the category picked must fit it (`categoryFitsAmount`). */
+  amountCents: number;
   merchantName?: string | null;
   providerCategory?: string | null;
 }
@@ -100,6 +104,7 @@ export function enrichTransaction(
       merchantKey,
       accountId: input.accountId,
       providerCategory: input.providerCategory ?? null,
+      amountCents: input.amountCents,
     },
     context,
   );
