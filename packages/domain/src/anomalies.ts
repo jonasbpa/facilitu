@@ -179,3 +179,71 @@ export function findFees(movements: readonly Movement[]): FeeCharge[] {
       : [];
   });
 }
+
+export interface RecurringCandidate {
+  merchantKey: string;
+  description: string;
+  /** Money in (salary, rent received) or out (subscriptions, bills). */
+  direction: 'in' | 'out';
+  /** Signed, the latest charge. */
+  lastCents: Cents;
+  /** Signed average of the months seen. */
+  averageCents: Cents;
+  lastDate: DateOnly;
+  /** The day of the month it usually happens (the median). */
+  dayOfMonth: number;
+  months: number;
+}
+
+/**
+ * Movements that look like recurring income or expenses: the same merchant and direction once a
+ * month in at least `minMonths` different months, with amounts within `maxSpread` of their
+ * average. Installments repeat by construction and are left out.
+ */
+export function findRecurringCandidates(
+  movements: readonly Movement[],
+  { minMonths = 3, maxSpread = 0.25 } = {},
+): RecurringCandidate[] {
+  const groups = new Map<string, Movement[]>();
+  for (const movement of movements) {
+    if (movement.installment || !movement.merchantKey || movement.amountCents === 0) continue;
+    const key = `${movement.amountCents > 0 ? 'in' : 'out'}:${movement.merchantKey}`;
+    groups.set(key, [...(groups.get(key) ?? []), movement]);
+  }
+  const found: RecurringCandidate[] = [];
+  for (const list of groups.values()) {
+    const months = new Map<string, Movement[]>();
+    for (const movement of list) {
+      const month = monthOf(movement.date);
+      months.set(month, [...(months.get(month) ?? []), movement]);
+    }
+    if (months.size < minMonths || [...months.values()].some((rows) => rows.length > 1)) continue;
+    const ordered = [...list].sort((a, b) => a.date.localeCompare(b.date));
+    const average = Math.round(
+      ordered.reduce((sum, movement) => sum + movement.amountCents, 0) / ordered.length,
+    );
+    if (
+      ordered.some(
+        (movement) => Math.abs(movement.amountCents - average) > Math.abs(average) * maxSpread,
+      )
+    ) {
+      continue;
+    }
+    const last = ordered.at(-1);
+    if (!last?.merchantKey) continue;
+    const daysOfMonth = ordered
+      .map((movement) => Number(movement.date.slice(8, 10)))
+      .sort((a, b) => a - b);
+    found.push({
+      merchantKey: last.merchantKey,
+      description: last.description,
+      direction: last.amountCents > 0 ? 'in' : 'out',
+      lastCents: last.amountCents,
+      averageCents: average,
+      lastDate: last.date,
+      dayOfMonth: daysOfMonth[Math.floor(daysOfMonth.length / 2)] ?? 1,
+      months: months.size,
+    });
+  }
+  return found.sort((a, b) => Math.abs(b.averageCents) - Math.abs(a.averageCents));
+}

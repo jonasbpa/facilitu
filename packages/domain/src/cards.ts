@@ -413,3 +413,35 @@ export function closingDateFromDue(dueDate: DateOnly, days: CardDays): DateOnly 
     ? sameMonth
     : dayInMonth(addMonths(month, -1), days.closingDay);
 }
+
+export interface SimulatedInstallment {
+  number: number;
+  /** The bill it lands in, named by its closing month. */
+  month: Month;
+  dueDate: DateOnly;
+  amountCents: Cents;
+}
+
+/**
+ * A purchase of `totalCents` in `installments` equal parts made on `date`: which bill each part
+ * lands in. Cents that do not divide go to the first part, as issuers do.
+ */
+export function simulateInstallments(
+  date: DateOnly,
+  days: CardDays,
+  totalCents: Cents,
+  installments: number,
+): SimulatedInstallment[] {
+  const count = Math.max(1, Math.trunc(installments));
+  const base = Math.trunc(totalCents / count);
+  const first = billForDate(date, days);
+  return Array.from({ length: count }, (_, index) => {
+    const bill = index === 0 ? first : billOfMonth(addMonths(first.month, index), days);
+    return {
+      number: index + 1,
+      month: bill.month,
+      dueDate: bill.dueDate,
+      amountCents: index === 0 ? totalCents - base * (count - 1) : base,
+    };
+  });
+}
