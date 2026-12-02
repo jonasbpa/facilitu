@@ -192,4 +192,38 @@ describe('bills of a card that posts installments after closing', () => {
       totalCents: 10_523,
     });
   });
+
+  // Inter posts the whole December bill at once: every purchase's installment, in one batch.
+  const wholeBill = (date: string) => [
+    ...arrived(date),
+    ...installment(date, 'pix c', 2, 2, 3_800, 238),
+    ...installment(date, 'pix d', 2, 4, 4_800, 905),
+    ...installment(date, 'pix e', 2, 3, 4_300, 518),
+  ];
+
+  it.each([
+    ['dated inside the closed cycle', '2026-11-10', '2026-12-03'],
+    ['dated after the closing', '2026-12-02', '2026-12-03'],
+    ['dated after the closing, past the due date', '2026-12-02', '2026-12-08'],
+  ])('counts a whole bill posted at once only once: %s', async (_, date, today) => {
+    const state = await stateOn(today, knownBills, wholeBill(date));
+    expect(state.bills.find((bill) => bill.month === '2026-12')).toMatchObject({
+      transactionCount: 10,
+      totalCents: 22_319,
+      pendingInstallmentsCents: 0,
+    });
+    expect(state.bills.find((bill) => bill.month === '2027-01')).toMatchObject({
+      transactionCount: 0,
+      totalCents: 10_523,
+      pendingInstallmentsCents: 10_523,
+    });
+    // pix a's interest #3 stays with pix a; pix e's interest still owes #3 in January.
+    const interest = state.plans
+      .filter((plan) => plan.description === 'Juros parcelado' && plan.totalInstallments === 3)
+      .map((plan) => [plan.firstBillMonth, plan.paidInstallments, plan.transactionIds.length]);
+    expect(interest.sort()).toEqual([
+      ['2026-10', 3, 3],
+      ['2026-11', 2, 2],
+    ]);
+  });
 });
