@@ -62,7 +62,14 @@ import { cx, focusRing } from '../../lib/cx';
 import { errorMessage } from '../../lib/errors';
 import { periodSearchSchema } from '../../lib/period-search';
 import { useIsPhone } from '../../lib/use-phone';
-import { periodFromSearch, periodRange, periodToSearch, thisMonth } from '@facilitu/domain';
+import {
+  categoryFitsAmount,
+  categoryKindsFor,
+  periodFromSearch,
+  periodRange,
+  periodToSearch,
+  thisMonth,
+} from '@facilitu/domain';
 
 const searchSchema = z.object({
   /** A month (the default), a year, or any span of days such as a card bill's cycle. */
@@ -844,7 +851,12 @@ function TransactionDialog({
             label={t('transactions.filters.direction')}
             value={direction}
             disabled={locked}
-            onValueChange={setDirection}
+            onValueChange={(value) => {
+              setDirection(value);
+              // The type rule: a category that does not fit the new direction is cleared.
+              const kind = categories.find((category) => category.id === categoryId)?.kind;
+              if (kind && !categoryFitsAmount(kind, value === 'out' ? -1 : 1)) setCategoryId('');
+            }}
             options={[
               { value: 'out', label: t('transactions.filters.out') },
               { value: 'in', label: t('transactions.filters.in') },
@@ -865,7 +877,10 @@ function TransactionDialog({
           onValueChange={(value) => setCategoryId(value)}
         >
           <SelectItem value="">{t('transactions.uncategorized')}</SelectItem>
-          <CategoryOptions categories={categories} />
+          <CategoryOptions
+            categories={categories}
+            kind={categoryKindsFor(direction === 'out' ? -1 : 1)}
+          />
         </SelectField>
         {members.length > 1 ? (
           <SelectField
@@ -1020,7 +1035,7 @@ function SplitDialog({
             onValueChange={(value) => update(index, { categoryId: value })}
           >
             <SelectItem value="">{t('transactions.uncategorized')}</SelectItem>
-            <CategoryOptions categories={categories} />
+            <CategoryOptions categories={categories} kind={categoryKindsFor(row.amountCents)} />
           </SelectField>
         </div>
       ))}

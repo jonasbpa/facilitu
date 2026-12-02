@@ -23,7 +23,8 @@ export function CategoryOptions({
   kind,
 }: {
   categories: readonly Category[];
-  kind?: CategoryKind;
+  /** Only these kinds; a transaction passes `categoryKindsFor(amount)` (the type rule). */
+  kind?: CategoryKind | readonly CategoryKind[];
 }) {
   const { name, tree } = useCategoryTree(categories, kind);
   return (
