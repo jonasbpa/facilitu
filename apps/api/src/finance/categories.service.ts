@@ -4,8 +4,8 @@ import type {
   CategoryRule,
   CreateCategoryRuleRequest,
 } from '@facilitu/contracts';
-import { ensureSystemCategories, type Tx } from '@facilitu/db';
-import { foldText, ruleMatches } from '@facilitu/domain';
+import { type CategorySource, centsFromDb, ensureSystemCategories, type Tx } from '@facilitu/db';
+import { type CategoryRuleLike, categoryFitsAmount, foldText, ruleMatches } from '@facilitu/domain';
 import { Injectable } from '@nestjs/common';
 
 import type { AuthContext } from '../auth/auth.context.js';
@@ -13,6 +13,13 @@ import { ApiException } from '../errors/api.exception.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeService } from '../realtime/realtime.service.js';
 import { scopeOf, toCategory, toCategoryRule } from './serializers.js';
+
+/** A transaction a rule recategorized, with what it had before. */
+export interface RuleChange {
+  id: string;
+  categoryId: string | null;
+  categorySource: CategorySource | null;
+}
 
 /** Most rows a rule recategorizes at once when created with `applyToExisting`. */
 const RULE_BACKFILL_LIMIT = 20_000;
@@ -111,12 +118,21 @@ export class CategoriesService {
     auth: AuthContext,
     input: CreateCategoryRuleRequest,
   ): Promise<{ rule: CategoryRule; updatedTransactions: number }> {
+    const { rule, changed } = await this.createRuleWithChanges(auth, input);
+    return { rule, updatedTransactions: changed.length };
+  }
+
+  /** `createRule`, also returning what each recategorized transaction had before. */
+  async createRuleWithChanges(
+    auth: AuthContext,
+    input: CreateCategoryRuleRequest,
+  ): Promise<{ rule: CategoryRule; changed: RuleChange[] }> {
     const scope = scopeOf(auth);
     const matchText = foldText(input.matchText);
     const result = await this.prisma.tenant(
       scope,
       async (tx) => {
-        await this.find(tx, scope.workspaceId, input.categoryId);
+        const category = await this.find(tx, scope.workspaceId, input.categoryId);
         if (input.accountId) {
           const account = await tx.account.findFirst({
             where: { id: input.accountId, workspaceId: scope.workspaceId },
@@ -131,45 +147,132 @@ export class CategoriesService {
             accountId: input.accountId ?? null,
           },
         });
-        if (input.applyToExisting === false) return { rule, updatedTransactions: 0 };
+        if (input.applyToExisting === false) return { rule, changed: [] };
 
-        const candidates = await tx.transaction.findMany({
-          where: {
-            workspaceId: scope.workspaceId,
-            isSplit: false,
-            transferPairId: null,
-            OR: [{ categorySource: null }, { categorySource: { not: 'USER' } }],
-            ...(input.accountId ? { accountId: input.accountId } : {}),
-          },
-          select: { id: true, description: true, descriptionRaw: true, accountId: true },
-          orderBy: { date: 'desc' },
-          take: RULE_BACKFILL_LIMIT,
-        });
-        const ids = candidates
-          .filter((row) =>
-            ruleMatches(rule, {
-              description: row.description,
-              descriptionRaw: row.descriptionRaw,
-              accountId: row.accountId,
-              merchantKey: null,
-              providerCategory: null,
-            }),
-          )
-          .map((row) => row.id);
-        if (ids.length > 0) {
+        const changed = await this.ruleCandidates(tx, scope.workspaceId, rule, category.kind);
+        if (changed.length > 0) {
           await tx.transaction.updateMany({
-            where: { id: { in: ids } },
+            where: { id: { in: changed.map((row) => row.id) } },
             data: { categoryId: rule.categoryId, categorySource: 'RULE' },
           });
         }
-        return { rule, updatedTransactions: ids.length };
+        return { rule, changed };
       },
       { timeout: 60_000 },
     );
-    if (result.updatedTransactions > 0) {
+    if (result.changed.length > 0) {
       this.realtime.emit(scope.workspaceId, 'transactions:changed', { reason: 'edit' });
     }
-    return { rule: toCategoryRule(result.rule), updatedTransactions: result.updatedTransactions };
+    return { rule: toCategoryRule(result.rule), changed: result.changed };
+  }
+
+  /** How many existing transactions a rule would recategorize, without creating it. */
+  async countRuleMatches(
+    auth: AuthContext,
+    input: { categoryId: string; matchText: string; accountId?: string | null | undefined },
+  ): Promise<number> {
+    const scope = scopeOf(auth);
+    return this.prisma.tenant(scope, async (tx) => {
+      const category = await this.find(tx, scope.workspaceId, input.categoryId);
+      const matches = await this.ruleCandidates(
+        tx,
+        scope.workspaceId,
+        {
+          id: '',
+          categoryId: input.categoryId,
+          matchText: foldText(input.matchText),
+          accountId: input.accountId ?? null,
+          priority: 100,
+        },
+        category.kind,
+      );
+      return matches.length;
+    });
+  }
+
+  /**
+   * Removes a rule and puts back the categories it gave to existing transactions, on the rows
+   * that still have it. Returns how many went back.
+   */
+  async undoRule(auth: AuthContext, ruleId: string, changed: readonly RuleChange[]) {
+    const scope = scopeOf(auth);
+    const restored = await this.prisma.tenant(
+      scope,
+      async (tx) => {
+        const rule = await tx.categoryRule.findFirst({
+          where: { id: ruleId, workspaceId: scope.workspaceId },
+        });
+        if (!rule) return null;
+        await tx.categoryRule.delete({ where: { id: rule.id } });
+        const still = await tx.transaction.findMany({
+          where: {
+            workspaceId: scope.workspaceId,
+            id: { in: changed.map((row) => row.id) },
+            categoryId: rule.categoryId,
+            categorySource: 'RULE',
+          },
+          select: { id: true },
+        });
+        const ids = new Set(still.map((row) => row.id));
+        for (const row of changed) {
+          if (!ids.has(row.id)) continue;
+          await tx.transaction.update({
+            where: { id: row.id },
+            data: { categoryId: row.categoryId, categorySource: row.categorySource },
+          });
+        }
+        return ids.size;
+      },
+      { timeout: 60_000 },
+    );
+    if (restored) this.realtime.emit(scope.workspaceId, 'transactions:changed', { reason: 'edit' });
+    return restored;
+  }
+
+  /** Rows a rule recategorizes: not chosen by hand, matching, and fitting the category's kind. */
+  private async ruleCandidates(
+    tx: Tx,
+    workspaceId: string,
+    rule: CategoryRuleLike,
+    kind: CategoryKind,
+  ): Promise<RuleChange[]> {
+    const candidates = await tx.transaction.findMany({
+      where: {
+        workspaceId,
+        isSplit: false,
+        transferPairId: null,
+        OR: [{ categorySource: null }, { categorySource: { not: 'USER' } }],
+        ...(rule.accountId ? { accountId: rule.accountId } : {}),
+      },
+      select: {
+        id: true,
+        description: true,
+        descriptionRaw: true,
+        accountId: true,
+        amountCents: true,
+        categoryId: true,
+        categorySource: true,
+      },
+      orderBy: { date: 'desc' },
+      take: RULE_BACKFILL_LIMIT,
+    });
+    return candidates
+      .filter(
+        (row) =>
+          categoryFitsAmount(kind, centsFromDb(row.amountCents)) &&
+          ruleMatches(rule, {
+            description: row.description,
+            descriptionRaw: row.descriptionRaw,
+            accountId: row.accountId,
+            merchantKey: null,
+            providerCategory: null,
+          }),
+      )
+      .map((row) => ({
+        id: row.id,
+        categoryId: row.categoryId,
+        categorySource: row.categorySource,
+      }));
   }
 
   async deleteRule(auth: AuthContext, ruleId: string): Promise<void> {

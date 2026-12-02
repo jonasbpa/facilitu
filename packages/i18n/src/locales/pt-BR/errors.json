@@ -33,6 +33,7 @@
   "CONNECTION_EXISTS": "Esta conexão já foi adicionada.",
   "NOT_EDITABLE": "Este lançamento veio do banco e não pode ser alterado assim.",
   "INVALID_SPLIT": "As partes precisam somar o valor do lançamento, com o mesmo sinal.",
+  "CATEGORY_KIND_MISMATCH": "Esta categoria não combina com o valor: uma saída não pode ter categoria de receita, e um lançamento recorrente de entrada precisa de categoria de receita.",
   "IMPORT_UNREADABLE": "Não conseguimos ler este arquivo. Envie um OFX ou um CSV com colunas de data, descrição e valor.",
   "BUDGET_OVERLAP": "Esta categoria já está coberta pelo orçamento da categoria principal ou de uma subcategoria. Remova aquele orçamento antes.",
   "AI_NOT_CONFIGURED": "O assistente não está configurado nesta casa. Quem administra a casa pode ativar em Configurações.",
@@ -43,6 +44,9 @@
   "AI_BAD_RESPONSE": "O provedor de IA respondeu algo que não conseguimos usar. Tente de novo.",
   "AI_REFUSED": "O modelo preferiu não responder a esta pergunta. Tente perguntar de outro jeito.",
   "AI_TRUNCATED": "A resposta ficou longa demais e foi cortada. Peça algo mais específico para ver o restante.",
+  "ASSISTANT_ACTION_CLOSED": "Esta sugestão já foi decidida ou expirou.",
+  "ASSISTANT_ACTION_STALE": "Os dados mudaram desde a sugestão, então nada foi alterado. Peça de novo ao assistente se ainda quiser.",
+  "ASSISTANT_ACTION_LIMIT": "Muitas sugestões ou confirmações seguidas. Espere um pouco e tente de novo.",
   "validation": {
     "REQUIRED": "Preencha este campo.",
     "INVALID_TYPE": "Valor inválido.",

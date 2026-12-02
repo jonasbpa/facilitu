@@ -40,6 +40,7 @@ export const serverErrorCodes = [
   'NOT_EDITABLE',
   'INVALID_SPLIT',
   'IMPORT_UNREADABLE',
+  'CATEGORY_KIND_MISMATCH',
   // Planning (Phase 6)
   'BUDGET_OVERLAP',
   // AI assistant
@@ -51,6 +52,9 @@ export const serverErrorCodes = [
   'AI_BAD_RESPONSE',
   'AI_REFUSED',
   'AI_TRUNCATED',
+  'ASSISTANT_ACTION_CLOSED',
+  'ASSISTANT_ACTION_STALE',
+  'ASSISTANT_ACTION_LIMIT',
 ] as const;
 
 /** Produced by clients (see `@facilitu/api-client`), never sent by the API. */
@@ -100,6 +104,7 @@ export const errorStatus = {
   NOT_EDITABLE: 409,
   INVALID_SPLIT: 400,
   IMPORT_UNREADABLE: 400,
+  CATEGORY_KIND_MISMATCH: 422,
   BUDGET_OVERLAP: 409,
   AI_NOT_CONFIGURED: 409,
   AI_INVALID_KEY: 422,
@@ -109,6 +114,9 @@ export const errorStatus = {
   AI_BAD_RESPONSE: 502,
   AI_REFUSED: 422,
   AI_TRUNCATED: 422,
+  ASSISTANT_ACTION_CLOSED: 409,
+  ASSISTANT_ACTION_STALE: 409,
+  ASSISTANT_ACTION_LIMIT: 429,
 } as const satisfies Record<ServerErrorCode, number>;
 
 /** Interpolation values for a translated message. Keep them free of personal data. */

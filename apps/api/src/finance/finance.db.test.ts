@@ -347,6 +347,100 @@ describe.skipIf(!hasServices)('finance api (PostgreSQL + Redis)', () => {
     expect(withIgnored.totals.outCents).toBe(0);
   });
 
+  it('keeps income categories off money out everywhere a category is set', async () => {
+    const conta = await account(ana, {});
+    const categories = z.array(categorySchema).parse((await ana.get('/api/categories')).body);
+    const salary = categories.find((c) => c.key === 'salary');
+    const groceries = categories.find((c) => c.key === 'groceries');
+    const mismatch = { code: 'CATEGORY_KIND_MISMATCH' };
+
+    const spent = await transaction(ana, { accountId: conta.id, amountCents: -5000 });
+    expect(
+      (
+        await ana.post('/api/transactions', {
+          accountId: conta.id,
+          date: '2026-11-03',
+          amountCents: -100,
+          description: 'Mercado',
+          categoryId: salary?.id,
+        })
+      ).body,
+    ).toMatchObject(mismatch);
+    expect(
+      (await ana.patch(`/api/transactions/${spent.id}`, { categoryId: salary?.id })).body,
+    ).toMatchObject(mismatch);
+
+    // A refund (money in) may stay on an expense category: it nets against it.
+    const refund = await transaction(ana, {
+      accountId: conta.id,
+      amountCents: 1200,
+      categoryId: groceries?.id,
+    });
+    expect(refund.categoryId).toBe(groceries?.id);
+
+    // Flipping money in to money out with an income category is refused.
+    const pay = await transaction(ana, {
+      accountId: conta.id,
+      amountCents: 300000,
+      categoryId: salary?.id,
+    });
+    expect(
+      (await ana.patch(`/api/transactions/${pay.id}`, { amountCents: -300000 })).body,
+    ).toMatchObject(mismatch);
+
+    // Bulk: all or nothing.
+    expect(
+      (
+        await ana.post('/api/transactions/bulk', {
+          ids: [spent.id, pay.id],
+          patch: { categoryId: salary?.id },
+        })
+      ).body,
+    ).toMatchObject(mismatch);
+
+    expect(
+      (
+        await ana.post(`/api/transactions/${spent.id}/split`, {
+          parts: [
+            { amountCents: -3000, categoryId: groceries?.id },
+            { amountCents: -2000, categoryId: salary?.id },
+          ],
+        })
+      ).body,
+    ).toMatchObject(mismatch);
+
+    // Rules skip rows the category does not fit.
+    await transaction(ana, { accountId: conta.id, amountCents: -700, description: 'ACME LTDA' });
+    await transaction(ana, { accountId: conta.id, amountCents: 900, description: 'ACME LTDA' });
+    const rule = await ana.post('/api/category-rules', {
+      matchText: 'acme',
+      categoryId: salary?.id,
+    });
+    expect(rule.body).toMatchObject({ updatedTransactions: 1 });
+
+    // Recurring entries have no refunds: both ways.
+    expect(
+      (
+        await ana.post('/api/recurring', {
+          name: 'Aluguel',
+          amountCents: -150000,
+          dayOfMonth: 5,
+          categoryId: salary?.id,
+        })
+      ).body,
+    ).toMatchObject(mismatch);
+    expect(
+      (
+        await ana.post('/api/recurring', {
+          name: 'Salário',
+          amountCents: 500000,
+          dayOfMonth: 5,
+          categoryId: groceries?.id,
+        })
+      ).body,
+    ).toMatchObject(mismatch);
+  });
+
   it('imports an OFX statement once, then reports duplicates', async () => {
     const card = await account(ana, { type: 'CREDIT_CARD', name: 'Cartão' });
     const ofx = [
