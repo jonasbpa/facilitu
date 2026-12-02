@@ -94,6 +94,11 @@ export default function CardsPage() {
   );
 }
 
+/** A closed bill still waiting for installments the bank has not posted. */
+function isEstimate(bill: CreditCardBill): boolean {
+  return bill.status !== 'OPEN' && bill.source === 'DERIVED' && bill.pendingInstallmentsCents > 0;
+}
+
 function BillLine({ title, bill }: { title: string; bill: CreditCardBill }) {
   const t = useT();
   return (
@@ -109,6 +114,11 @@ function BillLine({ title, bill }: { title: string; bill: CreditCardBill }) {
                 date: formatDate(bill.dueDate, 'sentence'),
               })}
         </Text>
+        {isEstimate(bill) ? (
+          <Text variant="caption" color="inkMuted">
+            {t('cards.estimated')}
+          </Text>
+        ) : null}
       </Col>
       <Col gap={space[1]} style={{ alignItems: 'flex-end' }}>
         <Amount cents={bill.totalCents} />

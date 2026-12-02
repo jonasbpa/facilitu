@@ -36,6 +36,8 @@ export const creditCardBillSchema = z.object({
   financeCharges: z.array(financeChargeSchema),
   /** Installments of earlier purchases inside this bill (all of a FUTURE bill). */
   installmentsCents: centsSchema,
+  /** Installments the bank has not posted yet, projected from earlier ones; part of the total. */
+  pendingInstallmentsCents: centsSchema,
   byCategory: z.array(z.object({ categoryId: z.uuid().nullable(), totalCents: centsSchema })),
   transactionCount: z.number().int(),
 });

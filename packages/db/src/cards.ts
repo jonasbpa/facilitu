@@ -1,4 +1,5 @@
 import {
+  addDays,
   addMonths,
   billForDate,
   billOfMonth,
@@ -17,6 +18,7 @@ import {
   type InstallmentPlan,
   type Month,
   monthOf,
+  nextBusinessDay,
   openBill,
   parseInstallment,
   projectCommitments,
@@ -43,6 +45,8 @@ export interface CardBill extends Omit<DerivedBill, 'status'> {
   financeChargesCents: number;
   financeCharges: FinanceCharge[];
   installmentsCents: number;
+  /** Installments the bank has not posted yet, projected from earlier ones; part of the total. */
+  pendingInstallmentsCents: number;
 }
 
 export interface CardAccountRow {
@@ -163,6 +167,7 @@ export async function loadCardStates(
   }
   const plans = groupInstallments(installmentRows, daysByAccount);
   const installmentIds = new Set(installmentRows.map((row) => row.id));
+  billLateInstallments(movements, installmentRows, plans, daysByAccount);
 
   const states = accounts.map((account): CardState => {
     const days = daysByAccount.get(account.id) ?? null;
@@ -194,7 +199,9 @@ export async function loadCardStates(
       today,
     );
     const paymentsTracked = cardMovements.some((movement) => movement.isPayment);
-    const expected = projectCommitments(accountPlans, open, FUTURE_BILLS + 1);
+    // From the bill that closed last: some banks (Inter) post installments only after closing.
+    const previous = addMonths(open, -1);
+    const expected = projectCommitments(accountPlans, previous, FUTURE_BILLS + 2);
 
     const bills: CardBill[] = derived.map((bill) => {
       const installmentsCents = cardMovements
@@ -210,13 +217,21 @@ export async function loadCardStates(
           candidate.accountId === account.id &&
           monthOf(closingDateFromDue(toDateOnly(candidate.dueDate), days)) === bill.month,
       );
-      // Installments the bank has not posted yet still belong to the open bill.
-      const pending = bill.month === open ? (expected[0]?.totalCents ?? 0) : 0;
+      // Installments the bank has not posted yet still belong to the open bill, and to the bill
+      // that closed last until the bank reports it or its due date passes.
+      const pending =
+        bill.month === open
+          ? (expected[1]?.totalCents ?? 0)
+          : bill.month === previous && !provider && today <= nextBusinessDay(bill.dueDate)
+            ? (expected[0]?.totalCents ?? 0)
+            : 0;
       const base = {
         ...bill,
         derivedTotalCents: bill.totalCents,
         installmentsCents: installmentsCents + pending,
+        pendingInstallmentsCents: pending,
         totalCents: bill.totalCents + pending,
+        status: billStatus(bill, today, bill.totalCents + pending, bill.paidCents, paymentsTracked),
       };
       if (!provider) {
         return {
@@ -231,6 +246,7 @@ export async function loadCardStates(
       return {
         ...base,
         source: 'PROVIDER',
+        pendingInstallmentsCents: 0,
         totalCents,
         dueDate: toDateOnly(provider.dueDate),
         status: billStatus(bill, today, totalCents, bill.paidCents, paymentsTracked),
@@ -244,11 +260,15 @@ export async function loadCardStates(
 
     // Months before the card's first movement are not bills, only empty slots.
     const firstUsed = bills.findIndex(
-      (bill) => bill.transactionCount > 0 || bill.paidCents !== 0 || bill.source === 'PROVIDER',
+      (bill) =>
+        bill.transactionCount > 0 ||
+        bill.paidCents !== 0 ||
+        bill.pendingInstallmentsCents !== 0 ||
+        bill.source === 'PROVIDER',
     );
     bills.splice(0, firstUsed === -1 ? bills.length - 1 : firstUsed);
 
-    const commitments = expected.slice(1);
+    const commitments = expected.slice(2);
     for (const commitment of commitments) {
       const period = billOfMonth(commitment.month, days);
       bills.push({
@@ -262,6 +282,7 @@ export async function loadCardStates(
         financeChargesCents: 0,
         financeCharges: [],
         installmentsCents: commitment.totalCents,
+        pendingInstallmentsCents: commitment.totalCents,
         byCategory: [],
         transactionCount: 0,
       });
@@ -282,4 +303,35 @@ export async function loadCardStates(
 /** The bill a purchase on `date` lands in, for a card with known days. */
 export function billMonthOf(date: DateOnly, days: CardDays): Month {
   return billForDate(date, days).month;
+}
+
+/**
+ * Some banks (Inter) post an installment only after the bill it belongs to has closed, dated in
+ * the next cycle. Its purchase says which bill it belongs to: there the closed bill's estimate
+ * counted it, so the row counts there too, on the bill's last purchase day, instead of being
+ * counted in the open bill as well. Only rows exactly one cycle late are moved.
+ */
+function billLateInstallments(
+  movements: Map<string, CardMovement[]>,
+  installmentRows: readonly InstallmentMovement[],
+  plans: readonly InstallmentPlan[],
+  daysByAccount: ReadonlyMap<string, CardDays | null>,
+): void {
+  const rowsById = new Map(installmentRows.map((row) => [row.id, row]));
+  const billingDates = new Map<string, DateOnly>();
+  for (const plan of plans) {
+    const days = daysByAccount.get(plan.accountId);
+    if (!days) continue;
+    for (const id of plan.transactionIds) {
+      const row = rowsById.get(id);
+      if (!row) continue;
+      const month = addMonths(plan.firstBillMonth, row.installmentNumber - 1);
+      if (billForDate(row.date, days).month !== addMonths(month, 1)) continue;
+      billingDates.set(id, addDays(billOfMonth(month, days).closingDate, -1));
+    }
+  }
+  if (billingDates.size === 0) return;
+  for (const list of movements.values()) {
+    for (const movement of list) movement.date = billingDates.get(movement.id) ?? movement.date;
+  }
 }

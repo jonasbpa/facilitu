@@ -645,6 +645,8 @@
     "projected": "Só as parcelas já conhecidas. Novas compras entram até o fechamento.",
     "fromBank": "Total informado pelo banco",
     "derived": "Calculada pelos lançamentos",
+    "estimated": "Valor previsto",
+    "estimatedHint": "Valor previsto: inclui parcelas que o banco ainda não lançou",
     "installmentsTitle": "Parcelamentos em andamento",
     "noInstallments": "Nenhum parcelamento em andamento.",
     "installmentProgress": "{{paid}} de {{total}}",

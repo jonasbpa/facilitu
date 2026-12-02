@@ -187,7 +187,9 @@ function BillDetail({ bill, accountId }: { bill: CreditCardBill; accountId: stri
             ? t('cards.fromBank')
             : bill.source === 'PROJECTED'
               ? t('cards.projected')
-              : t('cards.derived')}
+              : bill.pendingInstallmentsCents > 0
+                ? t('cards.estimatedHint')
+                : t('cards.derived')}
         </span>
       </div>
       <dl className="grid gap-3 sm:grid-cols-2">
