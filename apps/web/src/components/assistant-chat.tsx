@@ -15,6 +15,7 @@ import { apiClient } from '../api';
 import { cx } from '../lib/cx';
 import { errorMessage } from '../lib/errors';
 import { useHideValues } from '../lib/hide-values-context';
+import { AssistantActionCard } from './assistant-action';
 import { Button, Card, Loading, Notice, TextArea } from './ui';
 
 const SUGGESTIONS = ['month', 'delivery', 'bill', 'forecast'] as const;
@@ -329,17 +330,28 @@ export function AssistantChat({
 
 /** The tools the interface can name; anything else reads as "Pensando". */
 const toolLabels = {
-  get_month_report: true,
+  get_report: true,
   search_transactions: true,
   list_accounts: true,
   list_categories: true,
   list_cards: true,
   get_card: true,
+  simulate_purchase: true,
   get_forecast: true,
+  get_budgets: true,
   list_goals: true,
   list_recurring: true,
+  find_recurring_candidates: true,
+  list_alerts: true,
+  list_connections: true,
+  list_category_rules: true,
   get_net_worth: true,
   get_irpf: true,
+  propose_recurring: true,
+  propose_goal: true,
+  propose_budget: true,
+  propose_category_change: true,
+  propose_category_rule: true,
 } as const;
 
 function Message({ message }: { message: AiMessage }) {
@@ -352,6 +364,9 @@ function Message({ message }: { message: AiMessage }) {
           {t(errorKey(message.errorCode))}
         </Notice>
       ) : null}
+      {message.actions.map((action) => (
+        <AssistantActionCard key={action.id} action={action} />
+      ))}
     </>
   );
 }
