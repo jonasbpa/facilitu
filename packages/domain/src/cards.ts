@@ -279,7 +279,7 @@ export function groupInstallments(
     }
   }
 
-  return [...mergeAmortized(plans).entries()]
+  return [...mergeAmortized(plans, daysByAccount).entries()]
     .map(([key, plan]) => {
       const sample = plan.rows.reduce((a, b) =>
         b.installmentNumber > a.installmentNumber ? b : a,
@@ -312,22 +312,32 @@ export function groupInstallments(
  * - first bill one month later: the bank posted the installment after the bill it belongs to
  *   had closed (Inter), so its date sits one cycle late.
  * A gap in the numbers is never bridged: "JUROS PARCELADO" rows of every Pix parcelado share
- * one merchant, so a gap may hide a different purchase. Plans are taken earliest installment
- * first, so the key of the purchase stays the one its first installment gave it.
+ * one merchant, so a gap may hide a different purchase. A purchase bills one installment per
+ * cycle, so a purchase that already has a row in the cycle of the plan's rows is not it: when
+ * a younger purchase and an older one both post late, the older one's next installment would
+ * otherwise read as the younger one's, on time. Plans are taken earliest installment first, so
+ * the key of the purchase stays the one its first installment gave it.
  */
 function mergeAmortized<T extends { prefix: string; rows: InstallmentMovement[]; first: Month }>(
   plans: ReadonlyMap<string, T>,
+  daysByAccount: ReadonlyMap<string, CardDays | null>,
 ): Map<string, T> {
+  const cyclesOf = (rows: readonly InstallmentMovement[]) =>
+    rows.map((row) => billedMonth(row.date, daysByAccount.get(row.accountId) ?? null));
   const lowest = (plan: T) => Math.min(...plan.rows.map((row) => row.installmentNumber));
   const ordered = [...plans.entries()].sort(
     ([keyA, a], [keyB, b]) => lowest(a) - lowest(b) || keyA.localeCompare(keyB),
   );
   const merged = new Map<string, T>();
   const highest = new Map<string, number>();
+  const cycles = new Map<string, Set<Month>>();
   for (const [key, plan] of ordered) {
     const own = plan.rows.map((row) => row.installmentNumber);
+    const ownCycles = cyclesOf(plan.rows);
     const continues = ([targetKey, candidate]: [string, T]) =>
-      candidate.prefix === plan.prefix && Math.min(...own) === (highest.get(targetKey) ?? 0) + 1;
+      candidate.prefix === plan.prefix &&
+      Math.min(...own) === (highest.get(targetKey) ?? 0) + 1 &&
+      !ownCycles.some((month) => cycles.get(targetKey)?.has(month));
     const candidates = [...merged.entries()].filter(continues);
     const target =
       candidates.find(([, candidate]) => candidate.first === plan.first) ??
@@ -335,11 +345,13 @@ function mergeAmortized<T extends { prefix: string; rows: InstallmentMovement[];
     if (!target) {
       merged.set(key, { ...plan, rows: [...plan.rows] });
       highest.set(key, Math.max(...own));
+      cycles.set(key, new Set(ownCycles));
       continue;
     }
     const [targetKey, candidate] = target;
     candidate.rows.push(...plan.rows);
     highest.set(targetKey, Math.max(...own));
+    for (const month of ownCycles) cycles.get(targetKey)?.add(month);
   }
   return merged;
 }
