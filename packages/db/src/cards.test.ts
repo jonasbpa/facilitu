@@ -85,18 +85,18 @@ const providerBill = (dueDate: string, totalCents: number) => ({
   financeCharges: [],
 });
 
-function fakeTx(bills: ReturnType<typeof providerBill>[]): Tx {
+function fakeTx(bills: ReturnType<typeof providerBill>[], extra: typeof rows = []): Tx {
   return {
     account: { findMany: () => Promise.resolve([account]) },
-    transaction: { findMany: () => Promise.resolve(rows) },
+    transaction: { findMany: () => Promise.resolve([...rows, ...extra]) },
     creditCardBill: { findMany: () => Promise.resolve(bills) },
   } as unknown as Tx;
 }
 
 const knownBills = [providerBill('2026-10-07', 5_160), providerBill('2026-11-07', 55_301)];
 
-async function stateOn(today: string, bills = knownBills) {
-  const { states } = await loadCardStates(fakeTx(bills), 'ws', today);
+async function stateOn(today: string, bills = knownBills, extra: typeof rows = []) {
+  const { states } = await loadCardStates(fakeTx(bills, extra), 'ws', today);
   const state = states[0];
   if (!state) throw new Error('no card state');
   return state;
@@ -149,6 +149,47 @@ describe('bills of a card that posts installments after closing', () => {
     expect(state.bills.find((bill) => bill.month === '2026-12')).toMatchObject({
       totalCents: 0,
       pendingInstallmentsCents: 0,
+    });
+  });
+
+  // The bank posts pix a #3 (47,64 + 2,86) and pix b #2 (25,79 + 1,29) of the December bill.
+  const arrived = (date: string) => [
+    ...installment(date, 'pix a', 3, 3, 4_764, 286),
+    ...installment(date, 'pix b', 2, 2, 2_579, 129),
+  ];
+
+  it.each([
+    ['inside the closed cycle', '2026-11-10'],
+    ['after the closing', '2026-12-02'],
+  ])('counts installments posted %s once', async (_, date) => {
+    const state = await stateOn('2026-12-03', knownBills, arrived(date));
+    // Same December total; the posted rows replace their share of the estimate.
+    expect(state.bills.find((bill) => bill.month === '2026-12')).toMatchObject({
+      status: 'CLOSED',
+      transactionCount: 4,
+      totalCents: 22_319,
+      pendingInstallmentsCents: 14_561,
+    });
+    expect(state.bills.find((bill) => bill.month === '2027-01')).toMatchObject({
+      status: 'OPEN',
+      transactionCount: 0,
+      totalCents: 10_523,
+      pendingInstallmentsCents: 10_523,
+    });
+    expect(state.commitments.map((slot) => [slot.month, slot.totalCents]).slice(0, 2)).toEqual([
+      ['2027-02', 5_705],
+      ['2027-03', 0],
+    ]);
+  });
+
+  it('keeps installments posted after the closing in their bill once it is due', async () => {
+    const state = await stateOn('2026-12-08', knownBills, arrived('2026-12-02'));
+    expect(state.bills.find((bill) => bill.month === '2026-12')).toMatchObject({
+      totalCents: 7_758,
+      pendingInstallmentsCents: 0,
+    });
+    expect(state.bills.find((bill) => bill.month === '2027-01')).toMatchObject({
+      totalCents: 10_523,
     });
   });
 });

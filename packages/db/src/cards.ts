@@ -1,4 +1,5 @@
 import {
+  addDays,
   addMonths,
   billForDate,
   billOfMonth,
@@ -166,6 +167,7 @@ export async function loadCardStates(
   }
   const plans = groupInstallments(installmentRows, daysByAccount);
   const installmentIds = new Set(installmentRows.map((row) => row.id));
+  billLateInstallments(movements, installmentRows, plans, daysByAccount);
 
   const states = accounts.map((account): CardState => {
     const days = daysByAccount.get(account.id) ?? null;
@@ -301,4 +303,35 @@ export async function loadCardStates(
 /** The bill a purchase on `date` lands in, for a card with known days. */
 export function billMonthOf(date: DateOnly, days: CardDays): Month {
   return billForDate(date, days).month;
+}
+
+/**
+ * Some banks (Inter) post an installment only after the bill it belongs to has closed, dated in
+ * the next cycle. Its purchase says which bill it belongs to: there the closed bill's estimate
+ * counted it, so the row counts there too, on the bill's last purchase day, instead of being
+ * counted in the open bill as well. Only rows exactly one cycle late are moved.
+ */
+function billLateInstallments(
+  movements: Map<string, CardMovement[]>,
+  installmentRows: readonly InstallmentMovement[],
+  plans: readonly InstallmentPlan[],
+  daysByAccount: ReadonlyMap<string, CardDays | null>,
+): void {
+  const rowsById = new Map(installmentRows.map((row) => [row.id, row]));
+  const billingDates = new Map<string, DateOnly>();
+  for (const plan of plans) {
+    const days = daysByAccount.get(plan.accountId);
+    if (!days) continue;
+    for (const id of plan.transactionIds) {
+      const row = rowsById.get(id);
+      if (!row) continue;
+      const month = addMonths(plan.firstBillMonth, row.installmentNumber - 1);
+      if (billForDate(row.date, days).month !== addMonths(month, 1)) continue;
+      billingDates.set(id, addDays(billOfMonth(month, days).closingDate, -1));
+    }
+  }
+  if (billingDates.size === 0) return;
+  for (const list of movements.values()) {
+    for (const movement of list) movement.date = billingDates.get(movement.id) ?? movement.date;
+  }
 }
