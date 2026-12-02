@@ -253,7 +253,7 @@ export class AssistantActionsService {
     const preview = previewSchema.parse(row.preview);
     const expired = row.status === 'PROPOSED' && row.expiresAt <= now;
     const undoUntil =
-      row.status === 'APPLIED' && row.decidedAt
+      row.status === 'APPLIED' && row.decidedAt && !row.undoneAt
         ? new Date(row.decidedAt.getTime() + UNDO_WINDOW_MS)
         : null;
     const code = serverErrorCodeSchema.safeParse(row.errorCode);
@@ -332,10 +332,32 @@ export class AssistantActionsService {
 
   async undo(auth: AuthContext, id: string): Promise<AiAction> {
     await this.rateLimiter.consume(`ai-action:${auth.userId}`, DECISIONS_PER_HOUR, 3600);
+    const scope = scopeOf(auth);
+    const now = new Date();
+    // Claimed once, like confirm: a second click (or tab) must not recreate a removed row twice.
+    const claimed = await this.prisma.tenant(scope, (tx) =>
+      tx.assistantAction.updateMany({
+        where: {
+          id,
+          workspaceId: scope.workspaceId,
+          userId: auth.userId,
+          status: 'APPLIED',
+          undoneAt: null,
+          decidedAt: { gt: new Date(now.getTime() - UNDO_WINDOW_MS) },
+        },
+        data: { undoneAt: now },
+      }),
+    );
     const row = await this.find(auth, id);
-    if (this.toAction(row).undoUntil === null) throw new ApiException('ASSISTANT_ACTION_CLOSED');
-    await this.revert(auth, row);
-    const saved = await this.update(auth, id, { status: 'UNDONE', undoneAt: new Date() });
+    if (claimed.count === 0) throw new ApiException('ASSISTANT_ACTION_CLOSED');
+    try {
+      await this.revert(auth, row);
+    } catch (error) {
+      // Nothing was put back: release the claim so the member can try again.
+      await this.update(auth, id, { undoneAt: null });
+      throw error;
+    }
+    const saved = await this.update(auth, id, { status: 'UNDONE' });
     this.logger.log(`Assistant change undone: ${row.kind} (${id})`);
     return this.toAction(saved);
   }

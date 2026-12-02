@@ -234,6 +234,28 @@ describe.skipIf(!hasServices)('assistant proposals (PostgreSQL + Redis)', () => 
     ]);
   });
 
+  it('undoes a deleted goal once, even when undo arrives twice at the same time', async () => {
+    const created = await answer(ana, [
+      { name: 'propose_goal', input: { action: 'create', name: 'Carro', targetBrl: 30000 } },
+    ]);
+    const [create] = created.actions;
+    if (!create) throw new Error('no proposal');
+    await confirm(ana, create);
+    const removed = await answer(ana, [
+      { name: 'list_goals', input: {} },
+      { name: 'propose_goal', input: { action: 'remove', ref: 'g1' } },
+    ]);
+    const [remove] = removed.actions;
+    if (!remove) throw new Error('no proposal');
+    await confirm(ana, remove);
+
+    const undos = await Promise.all(
+      [1, 2].map(() => ana.post(`/api/assistant/actions/${remove.id}/undo`, {})),
+    );
+    expect(undos.map((response) => response.status).sort()).toEqual([200, 409]);
+    expect(goalsResponseSchema.parse((await ana.get('/api/goals')).body).goals).toHaveLength(1);
+  });
+
   it('recategorizes found transactions, keeps the type rule, and undoes it', async () => {
     const conta = accountSchema.parse(
       (await ana.post('/api/accounts', { type: 'CHECKING', name: 'Conta' })).body,
