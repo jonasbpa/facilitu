@@ -292,6 +292,34 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     });
   });
 
+  it('never gives money out an income category, even when the bank tags it as income', async () => {
+    const income = {
+      descriptionRaw: 'Limite convertido em saldo',
+      providerCategory: 'Non-recurring income',
+    };
+    provider.transactions = {
+      'acc-card': [tx({ externalId: 'l1', amountCents: -21134, ...income })],
+      'acc-checking': [tx({ externalId: 'l2', amountCents: 21134, ...income })],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    const rows = await transactions();
+    const out = rows.find((row) => row.externalId === 'l1');
+    const received = rows.find((row) => row.externalId === 'l2');
+    expect(out?.categoryId).toBeNull();
+    expect(received?.category?.key).toBe('other_income');
+
+    // A person's income category on money in goes when the bank turns it into money out.
+    await withTenant(db, { workspaceId, userId: null }, (t) =>
+      t.transaction.update({ where: { id: received?.id ?? '' }, data: { categorySource: 'USER' } }),
+    );
+    provider.transactions = {
+      'acc-checking': [tx({ externalId: 'l2', amountCents: -21134, ...income })],
+    };
+    await sync.syncConnection(connectionId, 'WEBHOOK');
+    const flipped = (await transactions()).find((row) => row.externalId === 'l2');
+    expect(flipped).toMatchObject({ amountCents: -21134n, categoryId: null });
+  });
+
   it('pairs the card bill payment with the payment received on the card', async () => {
     provider.transactions = {
       'acc-checking': [
