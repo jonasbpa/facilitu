@@ -439,6 +439,15 @@ export class TransactionsService {
     return change;
   }
 
+  /** How many other installments of the same purchases a category change would also touch. */
+  async siblingCount(auth: AuthContext, ids: readonly string[]): Promise<number> {
+    const scope = scopeOf(auth);
+    const siblings = await this.prisma.tenant(scope, (tx) =>
+      this.siblingInstallmentIds(tx, scope.workspaceId, ids),
+    );
+    return siblings.length;
+  }
+
   /**
    * Puts back what `recategorize` replaced, on the rows and merchants still as it left them.
    * Returns how many transactions went back.

@@ -9,16 +9,18 @@ import {
   defaultLlmClientFactory,
   LLM_CLIENT_FACTORY,
 } from './assistant-settings.service.js';
+import { AssistantActionsService } from './assistant-actions.service.js';
 import { AssistantToolsService } from './assistant-tools.service.js';
 import { AssistantController } from './assistant.controller.js';
 import { AssistantService } from './assistant.service.js';
 
-/** The household's AI: settings and sealed keys, conversations, and the read-only data tools. */
+/** The household's AI: settings and sealed keys, conversations, data tools and proposed changes. */
 @Module({
   imports: [AuthModule, FinanceModule, InsightsModule, PlanningModule],
   controllers: [AssistantController],
   providers: [
     AssistantService,
+    AssistantActionsService,
     AssistantSettingsService,
     AssistantToolsService,
     { provide: LLM_CLIENT_FACTORY, useValue: defaultLlmClientFactory },
