@@ -1,4 +1,4 @@
-import { providerCategoryKey } from './categories.js';
+import { type CategoryKind, providerCategoryKey } from './categories.js';
 import { foldText } from './text.js';
 
 export interface CategoryRuleLike {
@@ -16,6 +16,8 @@ export interface CategorizationContext {
   memory: ReadonlyMap<string, string>;
   /** System category key → this household's category id. */
   categoryIdByKey: ReadonlyMap<string, string>;
+  /** Category id → kind. With `amountCents` on the input, a match that does not fit is skipped. */
+  kindById?: ReadonlyMap<string, CategoryKind>;
 }
 
 export interface CategorizationInput {
@@ -24,6 +26,8 @@ export interface CategorizationInput {
   merchantKey: string | null;
   accountId: string;
   providerCategory: string | null;
+  /** Signed amount; when known, only categories that fit it (`categoryFitsAmount`) are picked. */
+  amountCents?: number;
 }
 
 export type CategorizationSource = 'RULE' | 'MEMORY' | 'PROVIDER';
@@ -59,16 +63,67 @@ export function categorize(
   input: CategorizationInput,
   context: CategorizationContext,
 ): Categorization | null {
+  // A match whose kind does not fit the money's direction falls through to the next step.
+  const fits = (categoryId: string) => {
+    const kind = context.kindById?.get(categoryId);
+    return input.amountCents === undefined || kind === undefined
+      ? true
+      : categoryFitsAmount(kind, input.amountCents);
+  };
   for (const rule of orderRules(context.rules)) {
-    if (ruleMatches(rule, input)) {
+    if (ruleMatches(rule, input) && fits(rule.categoryId)) {
       return { categoryId: rule.categoryId, source: 'RULE', ruleId: rule.id };
     }
   }
   if (input.merchantKey) {
     const remembered = context.memory.get(input.merchantKey);
-    if (remembered) return { categoryId: remembered, source: 'MEMORY' };
+    if (remembered && fits(remembered)) return { categoryId: remembered, source: 'MEMORY' };
   }
   const key = providerCategoryKey(input.providerCategory);
   const fromProvider = key ? context.categoryIdByKey.get(key) : undefined;
-  return fromProvider ? { categoryId: fromProvider, source: 'PROVIDER' } : null;
+  return fromProvider && fits(fromProvider)
+    ? { categoryId: fromProvider, source: 'PROVIDER' }
+    : null;
+}
+
+export interface CategoryFitOptions {
+  /**
+   * Money in on an expense category is a refund that nets against it (the reports and budgets
+   * rely on it). Recurring entries have no refunds, so they turn this off.
+   */
+  refunds?: boolean;
+}
+
+/**
+ * The category type rule: money out never takes an income category. Money in takes an income
+ * category or, as a refund, an expense one. Transfer categories fit both ways, and so does no
+ * category at all.
+ */
+export function categoryFitsAmount(
+  kind: CategoryKind,
+  amountCents: number,
+  { refunds = true }: CategoryFitOptions = {},
+): boolean {
+  if (kind === 'TRANSFER' || amountCents === 0) return true;
+  if (amountCents < 0) return kind === 'EXPENSE';
+  return kind === 'INCOME' || (refunds && kind === 'EXPENSE');
+}
+
+/** The category kinds a picker offers for an amount, by `categoryFitsAmount`. */
+export function categoryKindsFor(
+  amountCents: number,
+  options: CategoryFitOptions = {},
+): CategoryKind[] {
+  return (['EXPENSE', 'INCOME', 'TRANSFER'] as const).filter((kind) =>
+    categoryFitsAmount(kind, amountCents, options),
+  );
+}
+
+/** True when `kind` is one of `wanted` (a kind or a list of them); no filter when undefined. */
+export function kindAllowed(
+  kind: CategoryKind,
+  wanted: CategoryKind | readonly CategoryKind[] | undefined,
+): boolean {
+  if (wanted === undefined) return true;
+  return typeof wanted === 'string' ? kind === wanted : wanted.includes(kind);
 }

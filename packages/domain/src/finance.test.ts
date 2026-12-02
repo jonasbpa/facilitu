@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addDays,
   categorize,
+  categoryFitsAmount,
   cleanDescription,
   daysBetween,
   foldText,
@@ -116,6 +117,48 @@ describe('categorize', () => {
     expect(categorize({ ...input, providerCategory: 'Groceries' }, context)).toEqual({
       categoryId: 'cat-groceries',
       source: 'PROVIDER',
+    });
+  });
+});
+
+describe('category type rule', () => {
+  it('keeps income categories off money out and allows refunds on expense categories', () => {
+    expect(categoryFitsAmount('INCOME', -100)).toBe(false);
+    expect(categoryFitsAmount('EXPENSE', -100)).toBe(true);
+    expect(categoryFitsAmount('INCOME', 100)).toBe(true);
+    expect(categoryFitsAmount('EXPENSE', 100)).toBe(true);
+    expect(categoryFitsAmount('EXPENSE', 100, { refunds: false })).toBe(false);
+    expect(categoryFitsAmount('TRANSFER', -100)).toBe(true);
+    expect(categoryFitsAmount('TRANSFER', 100, { refunds: false })).toBe(true);
+  });
+
+  it('skips a rule, memory or provider match that does not fit and tries the next step', () => {
+    const context = {
+      rules: [
+        { id: 'r1', categoryId: 'cat-salary', matchText: 'acme', accountId: null, priority: 100 },
+      ],
+      memory: new Map([['acme', 'cat-other-income']]),
+      categoryIdByKey: new Map([
+        ['other_income', 'cat-other-income'],
+        ['shopping', 'cat-shopping'],
+      ]),
+      kindById: new Map([
+        ['cat-salary', 'INCOME' as const],
+        ['cat-other-income', 'INCOME' as const],
+        ['cat-shopping', 'EXPENSE' as const],
+      ]),
+    };
+    const base = { accountId: 'acc-1', merchantKey: 'acme', description: 'ACME' };
+    expect(
+      categorize({ ...base, providerCategory: 'Non-recurring income', amountCents: -500 }, context),
+    ).toBeNull();
+    expect(
+      categorize({ ...base, providerCategory: 'Shopping', amountCents: -500 }, context),
+    ).toEqual({ categoryId: 'cat-shopping', source: 'PROVIDER' });
+    expect(categorize({ ...base, providerCategory: null, amountCents: 500 }, context)).toEqual({
+      categoryId: 'cat-salary',
+      source: 'RULE',
+      ruleId: 'r1',
     });
   });
 });
