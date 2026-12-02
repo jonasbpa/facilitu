@@ -874,7 +874,7 @@
     "noConversations": "Suas conversas aparecem aqui. Só você as vê.",
     "delete": "Excluir conversa",
     "emptyTitle": "Pergunte sobre as finanças da casa",
-    "emptyBody": "O assistente lê os seus dados, mas não altera nada.",
+    "emptyBody": "O assistente lê os seus dados. Ele pode sugerir mudanças, mas nada muda sem você confirmar.",
     "suggestions": {
       "month": "Quanto gastamos este mês, comparado ao mês passado?",
       "delivery": "Quanto gastei com delivery nos últimos três meses?",
@@ -892,7 +892,7 @@
     "askAdmin": "Peça a quem administra a casa para ligar em Configurações.",
     "viewer": "Quem só visualiza a casa não pode usar o assistente, porque cada pergunta consome a chave da casa.",
     "tools": {
-      "get_month_report": "Lendo o relatório do mês",
+      "get_report": "Lendo o relatório",
       "search_transactions": "Procurando lançamentos",
       "list_accounts": "Lendo as contas",
       "list_categories": "Lendo as categorias",
@@ -902,9 +902,82 @@
       "list_goals": "Lendo as metas",
       "list_recurring": "Lendo os lançamentos recorrentes",
       "get_net_worth": "Lendo o patrimônio",
-      "get_irpf": "Lendo as despesas do imposto de renda"
+      "get_irpf": "Lendo as despesas do imposto de renda",
+      "simulate_purchase": "Simulando a compra",
+      "get_budgets": "Lendo os orçamentos",
+      "find_recurring_candidates": "Procurando o que se repete todo mês",
+      "list_alerts": "Lendo os alertas",
+      "list_connections": "Lendo as conexões com os bancos",
+      "list_category_rules": "Lendo as regras de categoria",
+      "propose_recurring": "Preparando uma sugestão",
+      "propose_goal": "Preparando uma sugestão",
+      "propose_budget": "Preparando uma sugestão",
+      "propose_category_change": "Preparando uma sugestão",
+      "propose_category_rule": "Preparando uma sugestão"
     },
-    "offBody": "Ligue com a chave de API da casa para fazer perguntas sobre gastos, faturas e metas."
+    "offBody": "Ligue com a chave de API da casa para fazer perguntas sobre gastos, faturas e metas.",
+    "actions": {
+      "badge": "Sugestão do assistente",
+      "kinds": {
+        "RECURRING_CREATE": "Criar lançamento recorrente",
+        "RECURRING_UPDATE": "Alterar lançamento recorrente",
+        "RECURRING_REMOVE": "Excluir lançamento recorrente",
+        "GOAL_CREATE": "Criar meta",
+        "GOAL_UPDATE": "Alterar meta",
+        "GOAL_ARCHIVE": "Arquivar meta",
+        "GOAL_REMOVE": "Excluir meta",
+        "BUDGET_SET": "Definir orçamento",
+        "BUDGET_REMOVE": "Remover orçamento",
+        "TRANSACTION_CATEGORY": "Mudar a categoria de lançamentos",
+        "CATEGORY_RULE_CREATE": "Criar regra de categoria"
+      },
+      "fields": {
+        "name": "Nome",
+        "amount": "Valor",
+        "direction": "Tipo",
+        "dayOfMonth": "Dia do mês",
+        "category": "Categoria",
+        "account": "Conta",
+        "startMonth": "Começa em",
+        "endMonth": "Termina em",
+        "target": "Objetivo",
+        "targetDate": "Data alvo",
+        "saved": "Já guardado",
+        "goalKind": "Tipo de meta",
+        "limit": "Limite por mês",
+        "matchText": "Quando a descrição contém"
+      },
+      "goalKinds": {
+        "SAVINGS": "Meta de economia",
+        "EMERGENCY_FUND": "Reserva de emergência"
+      },
+      "none": "nenhum",
+      "mixed": "várias",
+      "yes": "sim",
+      "no": "não",
+      "transactions_one": "{{count}} lançamento",
+      "transactions_other": "{{count}} lançamentos",
+      "more_one": "e mais {{count}} lançamento",
+      "more_other": "e mais {{count}} lançamentos",
+      "siblings_one": "Também muda {{count}} parcela da mesma compra.",
+      "siblings_other": "Também muda {{count}} parcelas das mesmas compras.",
+      "matches_one": "{{count}} lançamento que já existe combina com a regra.",
+      "matches_other": "{{count}} lançamentos que já existem combinam com a regra.",
+      "rememberMerchant": "Usar esta categoria nas próximas compras destes estabelecimentos",
+      "applyToExisting": "Aplicar também aos lançamentos que já existem",
+      "confirm": "Confirmar",
+      "discard": "Descartar",
+      "undo": "Desfazer",
+      "status": {
+        "PROPOSED": "Aguardando sua confirmação. Nada muda antes disso.",
+        "APPLIED": "Aplicado.",
+        "DISCARDED": "Descartado.",
+        "EXPIRED": "Expirou sem confirmação.",
+        "FAILED": "Não foi aplicado.",
+        "UNDONE": "Desfeito."
+      },
+      "undoUntil": "Dá para desfazer até {{date}}."
+    }
   },
   "mobile": {
     "retry": "Tentar de novo",

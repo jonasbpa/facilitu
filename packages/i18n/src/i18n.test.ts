@@ -2,7 +2,7 @@ import { errorCodes, validationIssueCodes } from '@facilitu/contracts';
 import { systemCategoryKeys } from '@facilitu/domain';
 import { describe, expect, it } from 'vitest';
 
-import { createI18n, errorKey, resources, validationKey } from './index.js';
+import { actionValueText, createI18n, errorKey, resources, validationKey } from './index.js';
 
 describe('createI18n', () => {
   it('is ready synchronously in pt-BR', () => {
@@ -65,5 +65,29 @@ describe('errors catalog', () => {
   it('follows the copy rules: no exclamation marks', () => {
     const all = JSON.stringify(resources);
     expect(all).not.toContain('!');
+  });
+});
+
+describe('actionValueText', () => {
+  it('writes proposal values for people, hiding money when asked', () => {
+    const { t } = createI18n();
+    expect(actionValueText(t, 'limit', { type: 'money', cents: 80_000 })).toBe('R$ 800,00');
+    expect(
+      actionValueText(t, 'limit', { type: 'money', cents: 80_000 }, { hidden: true }),
+    ).not.toContain('800');
+    expect(actionValueText(t, 'category', { type: 'category', key: 'groceries', name: null })).toBe(
+      'Mercado',
+    );
+    expect(actionValueText(t, 'category', { type: 'category', key: null, name: 'Feira' })).toBe(
+      'Feira',
+    );
+    expect(actionValueText(t, 'goalKind', { type: 'text', text: 'EMERGENCY_FUND' })).toBe(
+      'Reserva de emergência',
+    );
+    expect(actionValueText(t, 'endMonth', { type: 'month', month: '2027-01' })).toBe(
+      'janeiro de 2027',
+    );
+    expect(actionValueText(t, 'category', { type: 'mixed' })).toBe('várias');
+    expect(actionValueText(t, 'category', null)).toBe('nenhum');
   });
 });

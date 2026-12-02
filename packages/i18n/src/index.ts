@@ -1,3 +1,4 @@
+export { actionValueText } from './assistant.js';
 export { createI18n, type CreateI18nOptions } from './create-i18n.js';
 export {
   defaultTimeZone,

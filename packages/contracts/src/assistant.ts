@@ -123,6 +123,8 @@ export const aiActionValueSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('month'), month: monthSchema }),
   z.object({ type: z.literal('number'), value: z.number() }),
   z.object({ type: z.literal('boolean'), value: z.boolean() }),
+  /** Several different values, e.g. the categories of the transactions a change covers. */
+  z.object({ type: z.literal('mixed') }),
   /** A system category has a `key` (translated by clients) unless the household renamed it. */
   z.object({
     type: z.literal('category'),

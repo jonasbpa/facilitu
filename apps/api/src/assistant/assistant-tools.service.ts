@@ -1088,7 +1088,8 @@ export class AssistantToolsService {
     const siblingCount = await this.transactions.siblingCount(auth, ids);
     const previous = new Set(changing.map((row) => row.categoryId));
     const [only] = [...previous];
-    const common = previous.size === 1 && only ? categories.find((row) => row.id === only) : null;
+    const common = only ? categories.find((row) => row.id === only) : undefined;
+    const was = previous.size > 1 ? value.mixed() : common ? value.category(common) : null;
     return {
       kind: 'TRANSACTION_CATEGORY',
       payload: { ids, categoryId: category.id },
@@ -1098,7 +1099,7 @@ export class AssistantToolsService {
         fields: [
           {
             field: 'category',
-            before: common ? value.category(common) : null,
+            before: was,
             after: value.category(category),
           },
         ],

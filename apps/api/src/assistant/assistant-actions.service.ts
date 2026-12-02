@@ -610,6 +610,7 @@ export const value = {
   date: (date: string): AiActionValue => ({ type: 'date', date }),
   month: (month: string): AiActionValue => ({ type: 'month', month }),
   number: (n: number): AiActionValue => ({ type: 'number', value: n }),
+  mixed: (): AiActionValue => ({ type: 'mixed' }),
   category: (category: { key: string | null; name: string | null }): AiActionValue => ({
     type: 'category',
     key: category.name ? null : category.key,
