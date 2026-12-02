@@ -82,18 +82,19 @@ model User {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  avatarImage       Image?           @relation("UserAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
+  avatarImage       Image?            @relation("UserAvatar", fields: [avatarImageId], references: [id], onDelete: SetNull)
   memberships       Membership[]
   sessions          Session[]
   emailTokens       EmailToken[]
-  invitesSent       Invite[]         @relation("InvitedBy")
+  invitesSent       Invite[]          @relation("InvitedBy")
   connections       Connection[]
   accounts          Account[]
-  spentTransactions Transaction[]    @relation("SpentBy")
+  spentTransactions Transaction[]     @relation("SpentBy")
   importBatches     ImportBatch[]
   notifications     Notification[]
   monthlyReports    MonthlyReport[]
   aiConversations   AiConversation[]
+  assistantActions  AssistantAction[]
   pushDevices       PushDevice[]
   recoveryCodes     RecoveryCode[]
   oauthAccounts     OAuthAccount[]
@@ -190,6 +191,7 @@ model Workspace {
   aiSettings       AiSettings?
   aiCredentials    AiCredential[]
   aiConversations  AiConversation[]
+  assistantActions AssistantAction[]
 }
 
 model Membership {
@@ -807,9 +809,10 @@ model AiConversation {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  workspace Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages  AiMessage[]
+  actions   AssistantAction[]
 
   @@index([workspaceId, userId, updatedAt])
 }
@@ -830,7 +833,68 @@ model AiMessage {
   outputTokens   Int?
   createdAt      DateTime      @default(now())
 
-  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  conversation AiConversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  actions      AssistantAction[]
 
   @@index([conversationId, createdAt])
+}
+
+enum AssistantActionKind {
+  RECURRING_CREATE
+  RECURRING_UPDATE
+  RECURRING_REMOVE
+  GOAL_CREATE
+  GOAL_UPDATE
+  GOAL_ARCHIVE
+  GOAL_REMOVE
+  BUDGET_SET
+  BUDGET_REMOVE
+  TRANSACTION_CATEGORY
+  CATEGORY_RULE_CREATE
+}
+
+/// EXPIRED is not stored: a PROPOSED row past `expiresAt` reads as expired.
+enum AssistantActionStatus {
+  PROPOSED
+  APPLIED
+  DISCARDED
+  FAILED
+  UNDONE
+}
+
+/// A change the assistant proposed. Nothing is written until the member who asked confirms it in
+/// the chat; the row then stays as the record of what the assistant changed (and its undo). It
+/// outlives its conversation, so deleting a chat keeps the record.
+model AssistantAction {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  workspaceId    String                @db.Uuid
+  /// The member who asked; the only one who can confirm, discard or undo it.
+  userId         String                @db.Uuid
+  conversationId String?               @db.Uuid
+  /// The answer that proposed it; null until that answer is stored.
+  messageId      String?               @db.Uuid
+  kind           AssistantActionKind
+  status         AssistantActionStatus @default(PROPOSED)
+  /// The service request to run on confirm, checked against the contracts schema.
+  payload        Json
+  /// The targets as they were when proposed: confirm refuses if they changed since.
+  before         Json?
+  /// What confirming wrote (created ids, replaced values), for undo.
+  undo           Json?
+  /// What the chat shows (`aiActionSchema` fields), built from the database, not the model.
+  preview        Json
+  /// A code, never a sentence: why confirming failed.
+  errorCode      String?
+  expiresAt      DateTime
+  decidedAt      DateTime?
+  undoneAt       DateTime?
+  createdAt      DateTime              @default(now())
+
+  workspace    Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation AiConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  message      AiMessage?      @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, createdAt])
+  @@index([workspaceId, userId, createdAt])
 }
