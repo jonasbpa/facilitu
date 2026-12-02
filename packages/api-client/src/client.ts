@@ -1,6 +1,8 @@
 import {
   type AiConversation,
   type DateRange,
+  type AiAction,
+  aiActionSchema,
   type AiConversationDetail,
   aiConversationDetailSchema,
   aiConversationSchema,
@@ -10,6 +12,7 @@ import {
   aiSettingsSchema,
   type AiStreamEvent,
   aiStreamEventSchema,
+  type ConfirmAiActionRequest,
   imagePath,
   isMfaChallenge,
   type LoginResponse,
@@ -194,6 +197,11 @@ const NO_REFRESH =
   /^\/auth\/(login|signup|refresh|logout|password\/(forgot|reset)|verify-email$|email\/confirm$|mfa\/verify$|oauth\/exchange$|passkeys\/login(\/options)?$)/;
 
 const empty = z.unknown().transform(() => undefined);
+
+/** The assistant stream's event types this client knows (`aiStreamEventSchema`). */
+const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set<string>(
+  aiStreamEventSchema.options.map((option) => option.shape.type.value),
+);
 
 function photoForm(file: Blob, fileName: string): FormData {
   const form = new FormData();
@@ -754,6 +762,16 @@ export function createApiClient({
     deleteAiConversation(id: string): Promise<void> {
       return del(`/assistant/conversations/${id}`);
     },
+    /** Applies a change the assistant proposed; the result carries its new status. */
+    confirmAiAction(id: string, body: ConfirmAiActionRequest): Promise<AiAction> {
+      return post(`/assistant/actions/${id}/confirm`, body, aiActionSchema);
+    },
+    discardAiAction(id: string): Promise<AiAction> {
+      return post(`/assistant/actions/${id}/discard`, {}, aiActionSchema);
+    },
+    undoAiAction(id: string): Promise<AiAction> {
+      return post(`/assistant/actions/${id}/undo`, {}, aiActionSchema);
+    },
     /**
      * Asks a question and calls `onEvent` as the answer streams. Resolves when it ends. A refusal
      * before the stream rejects like any other call; so does a connection lost before `done`.
@@ -781,8 +799,15 @@ export function createApiClient({
       let finished = false;
       const handle = (chunk: string) => {
         if (!chunk.startsWith('data: ')) return; // heartbeats are comments
-        const parsed = aiStreamEventSchema.safeParse(JSON.parse(chunk.slice('data: '.length)));
-        if (!parsed.success) throw new ApiError('INVALID_RESPONSE', response.status);
+        const raw: unknown = JSON.parse(chunk.slice('data: '.length));
+        const parsed = aiStreamEventSchema.safeParse(raw);
+        if (!parsed.success) {
+          // An event type added after this client was built is skipped, so an older app keeps
+          // working against a newer server; a known type that does not parse is an error.
+          const type = (raw as { type?: unknown } | null)?.type;
+          if (typeof type === 'string' && !STREAM_EVENT_TYPES.has(type)) return;
+          throw new ApiError('INVALID_RESPONSE', response.status);
+        }
         if (parsed.data.type === 'error') throw new ApiError(parsed.data.code, response.status);
         if (parsed.data.type === 'done') finished = true;
         onEvent(parsed.data);

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import { serverErrorCodeSchema } from './errors.js';
+import { monthSchema } from './cards.js';
+import { centsSchema, dateOnlySchema } from './finance.js';
 
 export const aiProviders = ['OPENAI', 'ANTHROPIC', 'DEEPSEEK'] as const;
 export const aiProviderSchema = z.enum(aiProviders);
@@ -84,12 +86,126 @@ export const aiConversationSchema = z.object({
 });
 export type AiConversation = z.infer<typeof aiConversationSchema>;
 
+// --- Proposed changes ---------------------------------------------------------------------------
+
+export const aiActionKinds = [
+  'RECURRING_CREATE',
+  'RECURRING_UPDATE',
+  'RECURRING_REMOVE',
+  'GOAL_CREATE',
+  'GOAL_UPDATE',
+  'GOAL_ARCHIVE',
+  'GOAL_REMOVE',
+  'BUDGET_SET',
+  'BUDGET_REMOVE',
+  'TRANSACTION_CATEGORY',
+  'CATEGORY_RULE_CREATE',
+] as const;
+export const aiActionKindSchema = z.enum(aiActionKinds);
+export type AiActionKind = z.infer<typeof aiActionKindSchema>;
+
+/** EXPIRED: proposed and never decided in time. */
+export const aiActionStatusSchema = z.enum([
+  'PROPOSED',
+  'APPLIED',
+  'DISCARDED',
+  'EXPIRED',
+  'FAILED',
+  'UNDONE',
+]);
+export type AiActionStatus = z.infer<typeof aiActionStatusSchema>;
+
+/** One value shown on a proposal card; clients format it (money honors "Ocultar valores"). */
+export const aiActionValueSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('money'), cents: centsSchema }),
+  z.object({ type: z.literal('text'), text: z.string() }),
+  z.object({ type: z.literal('date'), date: dateOnlySchema }),
+  z.object({ type: z.literal('month'), month: monthSchema }),
+  z.object({ type: z.literal('number'), value: z.number() }),
+  z.object({ type: z.literal('boolean'), value: z.boolean() }),
+  /** A system category has a `key` (translated by clients) unless the household renamed it. */
+  z.object({
+    type: z.literal('category'),
+    key: z.string().nullable(),
+    name: z.string().nullable(),
+  }),
+]);
+export type AiActionValue = z.infer<typeof aiActionValueSchema>;
+
+export const aiActionFields = [
+  'name',
+  'amount',
+  'direction',
+  'dayOfMonth',
+  'category',
+  'account',
+  'startMonth',
+  'endMonth',
+  'target',
+  'targetDate',
+  'saved',
+  'goalKind',
+  'limit',
+  'matchText',
+] as const;
+export const aiActionFieldSchema = z.object({
+  field: z.enum(aiActionFields),
+  before: aiActionValueSchema.nullable(),
+  after: aiActionValueSchema.nullable(),
+});
+export type AiActionField = z.infer<typeof aiActionFieldSchema>;
+
+/** Most rows one category change touches (the bulk edit's limit). */
+export const AI_ACTION_MAX_TRANSACTIONS = 500;
+/** Rows a proposal card lists; the rest are counted. */
+export const AI_ACTION_SHOWN_TRANSACTIONS = 20;
+
+/**
+ * A change the assistant proposed. The card is built by the server from the database, never from
+ * the model's words; nothing is written until the member confirms it.
+ */
+export const aiActionSchema = z.object({
+  id: z.uuid(),
+  kind: aiActionKindSchema,
+  status: aiActionStatusSchema,
+  errorCode: serverErrorCodeSchema.nullable(),
+  /** What it is about: a goal's or recurring entry's name, a budget's category, a rule's text. */
+  subject: aiActionValueSchema.nullable(),
+  fields: z.array(aiActionFieldSchema),
+  /** For category changes: the first rows it changes (`transactionCount` counts them all). */
+  transactions: z.array(
+    z.object({ date: dateOnlySchema, description: z.string(), amountCents: centsSchema }),
+  ),
+  transactionCount: z.number().int(),
+  /** Installments of the same purchases that follow the change. */
+  siblingCount: z.number().int(),
+  /** For rules: existing rows it would recategorize if applied to them. */
+  matchCount: z.number().int().nullable(),
+  /** Choices the member makes on the card, sent with the confirmation. */
+  asks: z.object({ rememberMerchant: z.boolean(), applyToExisting: z.boolean() }),
+  expiresAt: z.iso.datetime(),
+  /** Until when an applied change can be undone; null when it cannot (any more). */
+  undoUntil: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type AiAction = z.infer<typeof aiActionSchema>;
+
+export const confirmAiActionRequestSchema = z.object({
+  /** Category changes: also use this category for the merchant's next transactions. */
+  rememberMerchant: z.boolean().optional(),
+  /** Rules: also recategorize existing transactions that match. */
+  applyToExisting: z.boolean().optional(),
+});
+export type ConfirmAiActionRequest = z.infer<typeof confirmAiActionRequestSchema>;
+
 export const aiMessageSchema = z.object({
   id: z.uuid(),
   role: z.enum(['USER', 'ASSISTANT']),
   content: z.string(),
   /** The assistant could not answer, or not fully. Clients translate it. */
   errorCode: serverErrorCodeSchema.nullable(),
+  /** Changes this answer proposed, with their current status. */
+  actions: z.array(aiActionSchema).default([]),
   createdAt: z.iso.datetime(),
 });
 export type AiMessage = z.infer<typeof aiMessageSchema>;
