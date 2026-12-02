@@ -9,6 +9,7 @@ import type {
 } from '@facilitu/contracts';
 import {
   centsFromDb,
+  type CategorySource,
   centsToDb,
   enrichTransaction,
   loadCardStates,
@@ -16,7 +17,15 @@ import {
   type Prisma,
   type Tx,
 } from '@facilitu/db';
-import { fromDateOnly, merchantKeyOf, todayIn, toDateOnly, validateSplit } from '@facilitu/domain';
+import {
+  type CategoryKind,
+  categoryFitsAmount,
+  fromDateOnly,
+  merchantKeyOf,
+  todayIn,
+  toDateOnly,
+  validateSplit,
+} from '@facilitu/domain';
 import { Injectable } from '@nestjs/common';
 import type { z } from 'zod';
 
@@ -26,6 +35,27 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeService } from '../realtime/realtime.service.js';
 import { InsightsQueue } from './insights-queue.service.js';
 import { scopeOf, toTransaction } from './serializers.js';
+
+/** What `recategorize` replaced, enough to put it back. */
+export interface CategoryChange {
+  categoryId: string;
+  rows: {
+    id: string;
+    categoryId: string | null;
+    categorySource: CategorySource | null;
+    llmCategorizedAt: string | null;
+  }[];
+  memory: { merchantKey: string; categoryId: string | null }[];
+}
+
+const priorSelect = {
+  id: true,
+  amountCents: true,
+  merchantKey: true,
+  categoryId: true,
+  categorySource: true,
+  llmCategorizedAt: true,
+} as const;
 
 export type TransactionFilters = Omit<z.output<typeof transactionQuerySchema>, 'cursor' | 'limit'>;
 
@@ -201,7 +231,9 @@ export class TransactionsService {
     const scope = scopeOf(auth);
     const row = await this.prisma.tenant(scope, async (tx) => {
       const current = await this.find(tx, scope.workspaceId, transactionId);
-      if (input.categoryId) await this.assertCategory(tx, scope.workspaceId, input.categoryId);
+      const chosen = input.categoryId
+        ? await this.assertCategory(tx, scope.workspaceId, input.categoryId)
+        : null;
       if (input.spentById) await this.assertMember(scope.workspaceId, input.spentById);
       const movesMoney =
         (input.accountId !== undefined && input.accountId !== current.accountId) ||
@@ -217,6 +249,23 @@ export class TransactionsService {
       }
       const categoryChanged =
         input.categoryId !== undefined && input.categoryId !== current.categoryId;
+      // The type rule holds for what this edit changes: a new category, or money that changes
+      // direction. A row that already breaks it (from before the rule) still takes other edits,
+      // since the forms send its category back unchanged.
+      const amountBefore = centsFromDb(current.amountCents);
+      const amountAfter =
+        movesMoney && input.amountCents !== undefined ? input.amountCents : amountBefore;
+      const flipped = Math.sign(amountAfter) !== Math.sign(amountBefore);
+      if (categoryChanged || flipped) {
+        const categoryAfter = categoryChanged
+          ? chosen
+          : current.categoryId
+            ? await tx.category.findFirst({ where: { id: current.categoryId } })
+            : null;
+        if (categoryAfter && !categoryFitsAmount(categoryAfter.kind, amountAfter)) {
+          throw new ApiException('CATEGORY_KIND_MISMATCH');
+        }
+      }
       const updated = await tx.transaction.update({
         where: { id: current.id },
         data: {
@@ -268,10 +317,14 @@ export class TransactionsService {
       async (tx) => {
         const rows = await tx.transaction.findMany({
           where: { workspaceId: scope.workspaceId, id: { in: input.ids } },
-          select: { id: true, tags: true, merchantKey: true },
+          select: { id: true, tags: true, merchantKey: true, amountCents: true },
         });
         if (rows.length === 0) return 0;
-        if (patch.categoryId) await this.assertCategory(tx, scope.workspaceId, patch.categoryId);
+        if (patch.categoryId) {
+          const category = await this.assertCategory(tx, scope.workspaceId, patch.categoryId);
+          // All or nothing: one row the category does not fit refuses the whole edit.
+          for (const row of rows) assertFits(category.kind, centsFromDb(row.amountCents));
+        }
         if (patch.spentById) await this.assertMember(scope.workspaceId, patch.spentById);
         const ids = rows.map((row) => row.id);
         await tx.transaction.updateMany({
@@ -315,6 +368,139 @@ export class TransactionsService {
     return updated;
   }
 
+  /**
+   * Sets one category on transactions the way the bulk edit does (installment siblings follow,
+   * and optionally merchant memory), and returns what it replaced so it can be put back. Refuses
+   * with ASSISTANT_ACTION_STALE when a row is gone or its category is not the expected one.
+   */
+  async recategorize(
+    auth: AuthContext,
+    input: {
+      ids: readonly string[];
+      categoryId: string;
+      rememberMerchant: boolean;
+      expected: ReadonlyMap<string, string | null>;
+    },
+  ): Promise<CategoryChange> {
+    const scope = scopeOf(auth);
+    const change = await this.prisma.tenant(
+      scope,
+      async (tx) => {
+        const category = await this.assertCategory(tx, scope.workspaceId, input.categoryId);
+        const rows = await tx.transaction.findMany({
+          where: { workspaceId: scope.workspaceId, id: { in: [...input.ids] } },
+          select: priorSelect,
+        });
+        if (
+          rows.length !== input.ids.length ||
+          rows.some((row) => input.expected.get(row.id) !== row.categoryId)
+        ) {
+          throw new ApiException('ASSISTANT_ACTION_STALE');
+        }
+        for (const row of rows) assertFits(category.kind, centsFromDb(row.amountCents));
+        const ids = rows.map((row) => row.id);
+        const siblings = await this.siblingInstallmentIds(tx, scope.workspaceId, ids);
+        const siblingRows = await tx.transaction.findMany({
+          where: { workspaceId: scope.workspaceId, id: { in: siblings } },
+          select: priorSelect,
+        });
+        const touched = [...rows, ...siblingRows];
+        await tx.transaction.updateMany({
+          where: { workspaceId: scope.workspaceId, id: { in: touched.map((row) => row.id) } },
+          data: { categoryId: category.id, categorySource: 'USER' },
+        });
+        const memory: CategoryChange['memory'] = [];
+        if (input.rememberMerchant) {
+          const keys = [
+            ...new Set(rows.flatMap((row) => (row.merchantKey ? [row.merchantKey] : []))),
+          ];
+          const known = await tx.merchantMemory.findMany({
+            where: { workspaceId: scope.workspaceId, merchantKey: { in: keys } },
+          });
+          for (const merchantKey of keys) {
+            memory.push({
+              merchantKey,
+              categoryId: known.find((row) => row.merchantKey === merchantKey)?.categoryId ?? null,
+            });
+          }
+          await this.remember(tx, scope.workspaceId, keys, category.id);
+        }
+        return {
+          categoryId: category.id,
+          rows: touched.map((row) => ({
+            id: row.id,
+            categoryId: row.categoryId,
+            categorySource: row.categorySource,
+            llmCategorizedAt: row.llmCategorizedAt?.toISOString() ?? null,
+          })),
+          memory,
+        };
+      },
+      { timeout: 60_000 },
+    );
+    this.changed(scope.workspaceId);
+    return change;
+  }
+
+  /** How many other installments of the same purchases a category change would also touch. */
+  async siblingCount(auth: AuthContext, ids: readonly string[]): Promise<number> {
+    const scope = scopeOf(auth);
+    const siblings = await this.prisma.tenant(scope, (tx) =>
+      this.siblingInstallmentIds(tx, scope.workspaceId, ids),
+    );
+    return siblings.length;
+  }
+
+  /**
+   * Puts back what `recategorize` replaced, on the rows and merchants still as it left them.
+   * Returns how many transactions went back.
+   */
+  async restoreCategories(auth: AuthContext, change: CategoryChange): Promise<number> {
+    const scope = scopeOf(auth);
+    const restored = await this.prisma.tenant(
+      scope,
+      async (tx) => {
+        const still = await tx.transaction.findMany({
+          where: {
+            workspaceId: scope.workspaceId,
+            id: { in: change.rows.map((row) => row.id) },
+            categoryId: change.categoryId,
+            categorySource: 'USER',
+          },
+          select: { id: true },
+        });
+        const ids = new Set(still.map((row) => row.id));
+        for (const row of change.rows) {
+          if (!ids.has(row.id)) continue;
+          await tx.transaction.update({
+            where: { id: row.id },
+            data: {
+              categoryId: row.categoryId,
+              categorySource: row.categorySource,
+              llmCategorizedAt: row.llmCategorizedAt ? new Date(row.llmCategorizedAt) : null,
+            },
+          });
+        }
+        for (const entry of change.memory) {
+          const where = {
+            workspaceId: scope.workspaceId,
+            merchantKey: entry.merchantKey,
+            categoryId: change.categoryId,
+          };
+          if (entry.categoryId) {
+            await tx.merchantMemory.updateMany({ where, data: { categoryId: entry.categoryId } });
+          } else {
+            await tx.merchantMemory.deleteMany({ where });
+          }
+        }
+        return ids.size;
+      },
+      { timeout: 60_000 },
+    );
+    if (restored > 0) this.changed(scope.workspaceId);
+    return restored;
+  }
+
   /** Replaces a transaction by parts that add up to it; the original leaves every total. */
   async split(
     auth: AuthContext,
@@ -332,7 +518,10 @@ export class TransactionsService {
       );
       if (problem) throw new ApiException('INVALID_SPLIT', { reason: problem });
       for (const part of input.parts) {
-        if (part.categoryId) await this.assertCategory(tx, scope.workspaceId, part.categoryId);
+        if (part.categoryId) {
+          const category = await this.assertCategory(tx, scope.workspaceId, part.categoryId);
+          assertFits(category.kind, part.amountCents);
+        }
       }
       await tx.transaction.update({ where: { id: parent.id }, data: { isSplit: true } });
       const created: Prisma.TransactionGetPayload<object>[] = [];
@@ -405,12 +594,19 @@ export class TransactionsService {
     const scope = scopeOf(auth);
     const row = await this.prisma.tenant(scope, async (tx) => {
       const account = await this.assertManualAccount(tx, scope.workspaceId, input.accountId);
-      if (input.categoryId) await this.assertCategory(tx, scope.workspaceId, input.categoryId);
+      if (input.categoryId) {
+        const category = await this.assertCategory(tx, scope.workspaceId, input.categoryId);
+        assertFits(category.kind, input.amountCents);
+      }
       if (input.spentById) await this.assertMember(scope.workspaceId, input.spentById);
       const enrichment = input.categoryId
         ? null
         : enrichTransaction(
-            { accountId: account.id, descriptionRaw: input.description },
+            {
+              accountId: account.id,
+              descriptionRaw: input.description,
+              amountCents: input.amountCents,
+            },
             await loadCategorizationContext(tx, scope.workspaceId),
           );
       return tx.transaction.create({
@@ -467,9 +663,10 @@ export class TransactionsService {
     return account;
   }
 
-  private async assertCategory(tx: Tx, workspaceId: string, categoryId: string): Promise<void> {
+  private async assertCategory(tx: Tx, workspaceId: string, categoryId: string) {
     const category = await tx.category.findFirst({ where: { id: categoryId, workspaceId } });
     if (!category) throw new ApiException('NOT_FOUND', { resource: 'category' });
+    return category;
   }
 
   /** "Who spent it" must be someone in the household. */
@@ -491,24 +688,37 @@ export class TransactionsService {
     ids: readonly string[],
     categoryId: string | null,
   ): Promise<void> {
-    const rows = await tx.transaction.findMany({
-      where: { workspaceId, id: { in: [...ids] }, account: { type: 'CREDIT_CARD' } },
-      select: { accountId: true },
-    });
-    if (rows.length === 0) return;
-    const accountIds = [...new Set(rows.map((row) => row.accountId))];
-    const { states } = await loadCardStates(tx, workspaceId, todayIn(), accountIds);
-    const chosen = new Set(ids);
-    const siblings = states
-      .flatMap((state) => state.plans)
-      .filter((plan) => plan.transactionIds.some((id) => chosen.has(id)))
-      .flatMap((plan) => plan.transactionIds)
-      .filter((id) => !chosen.has(id));
+    const siblings = await this.siblingInstallmentIds(tx, workspaceId, ids);
     if (siblings.length === 0) return;
     await tx.transaction.updateMany({
       where: { workspaceId, id: { in: siblings } },
       data: { categoryId, categorySource: categoryId ? 'USER' : null },
     });
+  }
+
+  /** The other installments of the same purchases, from the grouping the cards page uses. */
+  private async siblingInstallmentIds(
+    tx: Tx,
+    workspaceId: string,
+    ids: readonly string[],
+  ): Promise<string[]> {
+    const rows = await tx.transaction.findMany({
+      where: { workspaceId, id: { in: [...ids] }, account: { type: 'CREDIT_CARD' } },
+      select: { accountId: true },
+    });
+    if (rows.length === 0) return [];
+    const accountIds = [...new Set(rows.map((row) => row.accountId))];
+    const { states } = await loadCardStates(tx, workspaceId, todayIn(), accountIds);
+    const chosen = new Set(ids);
+    return [
+      ...new Set(
+        states
+          .flatMap((state) => state.plans)
+          .filter((plan) => plan.transactionIds.some((id) => chosen.has(id)))
+          .flatMap((plan) => plan.transactionIds)
+          .filter((id) => !chosen.has(id)),
+      ),
+    ];
   }
 
   private async remember(
@@ -526,6 +736,11 @@ export class TransactionsService {
       });
     }
   }
+}
+
+/** The category type rule (`categoryFitsAmount`): money out never takes an income category. */
+function assertFits(kind: CategoryKind, amountCents: number): void {
+  if (!categoryFitsAmount(kind, amountCents)) throw new ApiException('CATEGORY_KIND_MISMATCH');
 }
 
 function normalizeTags(tags: readonly string[]): string[] {

@@ -1,4 +1,5 @@
 import type { Category, CategoryKind } from '@facilitu/contracts';
+import { kindAllowed } from '@facilitu/domain';
 
 import { useT } from './i18n';
 import { categoryColors, type ColorName } from './theme';
@@ -41,10 +42,13 @@ export interface CategoryOption {
 }
 
 /** Categories as a two-level list for pickers: each parent, then its children. */
-export function useCategoryOptions(categories: readonly Category[], kind?: CategoryKind) {
+export function useCategoryOptions(
+  categories: readonly Category[],
+  kind?: CategoryKind | readonly CategoryKind[],
+) {
   const name = useCategoryName();
   const visible = categories.filter(
-    (category) => !category.archived && (!kind || category.kind === kind),
+    (category) => !category.archived && kindAllowed(category.kind, kind),
   );
   const byName = (a: Category, b: Category) => name(a).localeCompare(name(b), 'pt-BR');
   const options: CategoryOption[] = [];

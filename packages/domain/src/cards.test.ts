@@ -17,6 +17,7 @@ import {
   nextBusinessDay,
   parseInstallment,
   projectCommitments,
+  simulateInstallments,
 } from './index.js';
 
 const nubank = { closingDay: 3, dueDay: 10 };
@@ -402,5 +403,19 @@ describe('installments', () => {
       0, 15_000, 15_000, 15_000, 15_000, 0,
     ]);
     expect(commitments[1]?.byAccount).toEqual({ card: 15_000 });
+  });
+});
+
+describe('simulateInstallments', () => {
+  it('puts each part in the right bill, the odd cents in the first', () => {
+    const days = { closingDay: 13, dueDay: 20 };
+    expect(simulateInstallments('2026-11-13', days, 100_000, 3)).toEqual([
+      { number: 1, month: '2026-12', dueDate: '2026-12-20', amountCents: 33_334 },
+      { number: 2, month: '2027-01', dueDate: '2027-01-20', amountCents: 33_333 },
+      { number: 3, month: '2027-02', dueDate: '2027-02-20', amountCents: 33_333 },
+    ]);
+    expect(simulateInstallments('2026-11-12', days, 5_000, 1)).toEqual([
+      { number: 1, month: '2026-11', dueDate: '2026-11-20', amountCents: 5_000 },
+    ]);
   });
 });

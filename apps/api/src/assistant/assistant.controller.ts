@@ -1,4 +1,5 @@
 import {
+  type AiAction,
   type AiConversation,
   type AiConversationDetail,
   type AiModelsResponse,
@@ -12,6 +13,8 @@ import {
   sendAiMessageRequestSchema,
   type UpdateAiSettingsRequest,
   updateAiSettingsRequestSchema,
+  type ConfirmAiActionRequest,
+  confirmAiActionRequestSchema,
 } from '@facilitu/contracts';
 import {
   Body,
@@ -31,6 +34,7 @@ import {
 
 import { type AuthContext, CurrentAuth, MinRole } from '../auth/auth.context.js';
 import { ZodValidationPipe } from '../errors/zod-validation.pipe.js';
+import { AssistantActionsService } from './assistant-actions.service.js';
 import { AssistantSettingsService } from './assistant-settings.service.js';
 import { AssistantService } from './assistant.service.js';
 
@@ -53,6 +57,7 @@ export class AssistantController {
   constructor(
     private readonly assistant: AssistantService,
     private readonly settings: AssistantSettingsService,
+    private readonly actions: AssistantActionsService,
   ) {}
 
   @Get('settings')
@@ -125,6 +130,42 @@ export class AssistantController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<void> {
     return this.assistant.removeConversation(auth, id);
+  }
+
+  /**
+   * Applies a change the assistant proposed, as the member who asked it (only they can). The
+   * result carries the new status; a change that could not be applied comes back FAILED.
+   */
+  @Post('actions/:id/confirm')
+  @MinRole('MEMBER')
+  @HttpCode(HttpStatus.OK)
+  confirmAction(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(confirmAiActionRequestSchema)) body: ConfirmAiActionRequest,
+  ): Promise<AiAction> {
+    return this.actions.confirm(auth, id, body);
+  }
+
+  @Post('actions/:id/discard')
+  @MinRole('MEMBER')
+  @HttpCode(HttpStatus.OK)
+  discardAction(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<AiAction> {
+    return this.actions.discard(auth, id);
+  }
+
+  /** Puts back what an applied change replaced, within a week and while nothing changed since. */
+  @Post('actions/:id/undo')
+  @MinRole('MEMBER')
+  @HttpCode(HttpStatus.OK)
+  undoAction(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<AiAction> {
+    return this.actions.undo(auth, id);
   }
 
   /**

@@ -113,7 +113,11 @@ export class ImportsService {
               amountCents: centsToDb(row.amountCents),
               descriptionRaw: row.description,
               ...enrichTransaction(
-                { accountId: account.id, descriptionRaw: row.description },
+                {
+                  accountId: account.id,
+                  descriptionRaw: row.description,
+                  amountCents: row.amountCents,
+                },
                 context,
               ),
             })),

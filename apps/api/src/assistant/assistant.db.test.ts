@@ -413,7 +413,7 @@ describe.skipIf(!hasServices)('assistant api (PostgreSQL + Redis)', () => {
             'search_transactions',
             { from: null, to: null, text: null, category: null, direction: null, limit: null },
           ],
-          ['get_month_report', { month: '2026-11' }],
+          ['get_report', { month: '2026-11' }],
         ] as const) {
           outputs[name] = (await request.runTool({ name, input })).content;
         }
@@ -423,7 +423,7 @@ describe.skipIf(!hasServices)('assistant api (PostgreSQL + Redis)', () => {
       await chatAs(bia, 'O que tem aqui?');
       expect(outputs['list_accounts']).not.toContain('Reserva secreta');
       expect(outputs['search_transactions']).not.toContain('Compra escondida');
-      expect(outputs['get_month_report']).not.toContain('123.45');
+      expect(outputs['get_report']).not.toContain('123.45');
 
       await chatAs(ana, 'E aqui?');
       expect(outputs['list_accounts']).toContain('Reserva secreta');
@@ -454,8 +454,14 @@ describe.skipIf(!hasServices)('assistant api (PostgreSQL + Redis)', () => {
       ['list_recurring', {}],
       ['get_net_worth', {}],
       ['get_forecast', { days: 30 }],
-      ['get_month_report', { month: null }],
+      ['get_report', { month: null, year: null, from: null, to: null }],
+      ['get_report', { year: 2026 }],
       ['get_irpf', { year: 2025 }],
+      ['get_budgets', { month: null }],
+      ['list_alerts', {}],
+      ['list_connections', {}],
+      ['list_category_rules', {}],
+      ['find_recurring_candidates', {}],
     ])('%s reads without leaking ids', async (name, input) => {
       const { content, isError } = await runTool(name, input);
       expect(isError).toBe(false);
@@ -468,7 +474,10 @@ describe.skipIf(!hasServices)('assistant api (PostgreSQL + Redis)', () => {
       });
       expect(await runTool('get_card', { card: 'Não existe' })).toMatchObject({ isError: true });
       expect(await runTool('nope', {})).toMatchObject({ isError: true });
-      expect(await runTool('get_month_report', undefined)).toMatchObject({ isError: true });
+      expect(await runTool('get_report', undefined)).toMatchObject({ isError: true });
+      expect(await runTool('get_report', { month: '2026-11', year: 2026 })).toMatchObject({
+        isError: true,
+      });
     });
 
     it('filters by a category and its subcategories, by name', async () => {

@@ -19,3 +19,4 @@ One file per decision: context, decision, consequences. A decision that changes 
 | [0013](0013-household-llm-keys.md) | The household brings its LLM key | Accepted |
 | [0015](0015-sign-in-methods-and-photos.md) | Sign-in methods, the second step and photos | Accepted |
 | [0016](0016-installable-web-and-web-push.md) | The installable site and web push | Accepted |
+| [0017](0017-assistant-proposes-member-confirms.md) | The assistant proposes, the member confirms | Accepted |

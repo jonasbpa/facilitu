@@ -42,8 +42,16 @@ describe('sendAiMessage', () => {
     expect(events).toEqual([
       { type: 'text', delta: 'Ol' },
       { type: 'text', delta: 'á' },
-      { type: 'done', message },
+      // An answer from a server without proposals reads as one with none.
+      { type: 'done', message: { ...message, actions: [] } },
     ]);
+  });
+
+  it('skips event types it does not know, so a newer server does not break it', async () => {
+    const events = await collect(
+      streamed([data({ type: 'something_new', x: 1 }), data({ type: 'done', message })]),
+    );
+    expect(events.map((event) => event.type)).toEqual(['done']);
   });
 
   it('rejects with the code of a refusal before the stream', async () => {
@@ -92,6 +100,6 @@ describe('sendAiMessage', () => {
       '/api/auth/refresh',
       '/api/assistant/messages',
     ]);
-    expect(events).toEqual([{ type: 'done', message }]);
+    expect(events).toEqual([{ type: 'done', message: { ...message, actions: [] } }]);
   });
 });

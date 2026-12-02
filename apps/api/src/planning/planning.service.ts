@@ -22,6 +22,7 @@ import {
 } from '@facilitu/db';
 import {
   addMonths,
+  categoryFitsAmount,
   daysInMonth,
   emergencyFundTarget,
   type ForecastBill,
@@ -254,7 +255,7 @@ export class PlanningService {
   ): Promise<RecurringEntry> {
     const scope = scopeOf(auth);
     const row = await this.prisma.tenant(scope, async (tx) => {
-      await this.assertRefs(tx, scope.workspaceId, input);
+      await this.assertRefs(tx, scope.workspaceId, input, input.amountCents);
       return tx.recurringEntry.create({
         data: {
           workspaceId: scope.workspaceId,
@@ -282,7 +283,16 @@ export class PlanningService {
         where: { id, workspaceId: scope.workspaceId },
       });
       if (!entry) throw new ApiException('NOT_FOUND');
-      await this.assertRefs(tx, scope.workspaceId, input);
+      // The type rule holds for the result: the category kept and the new amount, or the other way.
+      await this.assertRefs(
+        tx,
+        scope.workspaceId,
+        {
+          accountId: input.accountId,
+          categoryId: input.categoryId === undefined ? entry.categoryId : input.categoryId,
+        },
+        input.amountCents ?? centsFromDb(entry.amountCents),
+      );
       return tx.recurringEntry.update({
         where: { id },
         data: {
@@ -438,6 +448,7 @@ export class PlanningService {
     tx: Tx,
     workspaceId: string,
     input: { categoryId?: string | null | undefined; accountId?: string | null | undefined },
+    amountCents: number,
   ): Promise<void> {
     if (input.accountId) await this.assertAccount(tx, workspaceId, input.accountId);
     if (input.categoryId) {
@@ -445,6 +456,10 @@ export class PlanningService {
         where: { id: input.categoryId, workspaceId },
       });
       if (!category) throw new ApiException('NOT_FOUND', { resource: 'category' });
+      // A recurring entry has no refunds: income takes income categories, expenses expense ones.
+      if (!categoryFitsAmount(category.kind, amountCents, { refunds: false })) {
+        throw new ApiException('CATEGORY_KIND_MISMATCH');
+      }
     }
   }
 }

@@ -5,6 +5,7 @@ import {
   findDuplicateCharges,
   findFees,
   findPriceIncreases,
+  findRecurringCandidates,
   type Movement,
 } from './index.js';
 
@@ -129,5 +130,32 @@ describe('fees', () => {
         date: '2026-11-03',
       },
     ]);
+  });
+});
+
+describe('recurring candidates', () => {
+  it('finds monthly charges and income with steady amounts, skipping irregular ones', () => {
+    const found = findRecurringCandidates([
+      movement('n1', '2026-08-10', -5_590),
+      movement('n2', '2026-09-10', -5_590),
+      movement('n3', '2026-10-11', -5_990),
+      movement('s1', '2026-08-05', 500_000, { merchantKey: 'acme', description: 'Salário' }),
+      movement('s2', '2026-09-05', 500_000, { merchantKey: 'acme', description: 'Salário' }),
+      movement('s3', '2026-10-05', 510_000, { merchantKey: 'acme', description: 'Salário' }),
+      // Twice in a month is shopping, not a subscription.
+      movement('m1', '2026-08-01', -3_000, { merchantKey: 'mercado' }),
+      movement('m2', '2026-08-20', -3_000, { merchantKey: 'mercado' }),
+      movement('m3', '2026-09-01', -3_000, { merchantKey: 'mercado' }),
+      movement('m4', '2026-10-01', -3_000, { merchantKey: 'mercado' }),
+      // Amounts too far apart.
+      movement('u1', '2026-08-03', -1_000, { merchantKey: 'uber' }),
+      movement('u2', '2026-09-03', -9_000, { merchantKey: 'uber' }),
+      movement('u3', '2026-10-03', -2_000, { merchantKey: 'uber' }),
+    ]);
+    expect(found.map((candidate) => [candidate.merchantKey, candidate.direction])).toEqual([
+      ['acme', 'in'],
+      ['netflix', 'out'],
+    ]);
+    expect(found[1]).toMatchObject({ lastCents: -5_990, dayOfMonth: 10, months: 3 });
   });
 });

@@ -7,7 +7,13 @@ import {
   workspaceQueryOptions,
 } from '@facilitu/api-client';
 import type { Account, Category, Member, Transaction, TransactionQuery } from '@facilitu/contracts';
-import { periodFromSearch, periodRange, thisMonth } from '@facilitu/domain';
+import {
+  categoryFitsAmount,
+  categoryKindsFor,
+  periodFromSearch,
+  periodRange,
+  thisMonth,
+} from '@facilitu/domain';
 import { formatDate } from '@facilitu/i18n';
 import { radius, space } from '@facilitu/tokens';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -434,7 +440,7 @@ export default function TransactionsPage() {
           key={editing?.id ?? 'new'}
           row={editing ?? undefined}
           accounts={accounts}
-          categoryOptions={categoryOptions}
+          categories={categories}
           members={members}
           onClose={() => {
             setEditing(null);
@@ -618,14 +624,14 @@ function TransactionRow({
 function TransactionSheet({
   row,
   accounts,
-  categoryOptions,
+  categories,
   members,
   onClose,
 }: {
   /** Absent when adding. */
   row?: Transaction | undefined;
   accounts: Account[];
-  categoryOptions: SelectOption[];
+  categories: Category[];
   members: Member[];
   onClose: () => void;
 }) {
@@ -669,6 +675,10 @@ function TransactionSheet({
   const spentByValue = spentById ?? me.data?.user.id ?? '';
   const isoDate = parseDateInput(date);
   const amountCents = direction === 'out' ? -magnitude : magnitude;
+  // The type rule: money out offers no income categories.
+  const outOptions = useCategoryOptions(categories, categoryKindsFor(-1));
+  const inOptions = useCategoryOptions(categories, categoryKindsFor(1));
+  const categoryOptions = direction === 'out' ? outOptions : inOptions;
 
   const done = async () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.finance() });
@@ -772,7 +782,13 @@ function TransactionSheet({
           { value: 'out', label: t('transactions.filters.out') },
           { value: 'in', label: t('transactions.filters.in') },
         ]}
-        onChange={(value) => setDirection(value as 'out' | 'in')}
+        onChange={(value) => {
+          const next = value as 'out' | 'in';
+          setDirection(next);
+          // A category that does not fit the new direction is cleared.
+          const kind = categories.find((category) => category.id === categoryId)?.kind;
+          if (kind && !categoryFitsAmount(kind, next === 'out' ? -1 : 1)) setCategoryId('');
+        }}
       />
       <MoneyField
         label={t('transactions.fields.amount')}
