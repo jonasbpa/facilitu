@@ -225,8 +225,9 @@ export interface InstallmentPlan {
  *
  * Installments with interest (Pix parcelado, "JUROS PARCELADO") follow the Price table: the
  * principal grows and the interest shrinks every month (R$ 42,41 + 8,09, then 44,95 + 5,55), so
- * amounts alone split one purchase. Plans with the same account, merchant, count and first bill
- * whose installment numbers never repeat are read as one purchase, priced by its latest one.
+ * amounts alone split one purchase. A plan that continues another one installment later (same
+ * account, merchant and count) is read as the same purchase, priced by its latest installment;
+ * see mergeAmortized.
  */
 export function groupInstallments(
   rows: readonly InstallmentMovement[],
@@ -304,9 +305,15 @@ export function groupInstallments(
 }
 
 /**
- * Joins plans of one Price-amortized purchase: same account, merchant, count and first bill, and
- * no installment number seen twice. Plans are taken earliest installment first, so the key of
- * the purchase stays the one its first installment gave it.
+ * Joins plans that are proven to be one purchase: same account, merchant and count, and the
+ * plan picks up at the installment right after the last one the purchase has (1, 2, then 3,
+ * never 1 then 3). Two shapes count as proof:
+ * - same first bill: a Price-amortized purchase, whose amounts change every month;
+ * - first bill one month later: the bank posted the installment after the bill it belongs to
+ *   had closed (Inter), so its date sits one cycle late.
+ * A gap in the numbers is never bridged: "JUROS PARCELADO" rows of every Pix parcelado share
+ * one merchant, so a gap may hide a different purchase. Plans are taken earliest installment
+ * first, so the key of the purchase stays the one its first installment gave it.
  */
 function mergeAmortized<T extends { prefix: string; rows: InstallmentMovement[]; first: Month }>(
   plans: ReadonlyMap<string, T>,
@@ -316,23 +323,23 @@ function mergeAmortized<T extends { prefix: string; rows: InstallmentMovement[];
     ([keyA, a], [keyB, b]) => lowest(a) - lowest(b) || keyA.localeCompare(keyB),
   );
   const merged = new Map<string, T>();
-  const numbers = new Map<string, Set<number>>();
+  const highest = new Map<string, number>();
   for (const [key, plan] of ordered) {
-    const own = new Set(plan.rows.map((row) => row.installmentNumber));
-    const target = [...merged.entries()].find(
-      ([targetKey, candidate]) =>
-        candidate.prefix === plan.prefix &&
-        candidate.first === plan.first &&
-        [...own].every((number) => !numbers.get(targetKey)?.has(number)),
-    );
+    const own = plan.rows.map((row) => row.installmentNumber);
+    const continues = ([targetKey, candidate]: [string, T]) =>
+      candidate.prefix === plan.prefix && Math.min(...own) === (highest.get(targetKey) ?? 0) + 1;
+    const candidates = [...merged.entries()].filter(continues);
+    const target =
+      candidates.find(([, candidate]) => candidate.first === plan.first) ??
+      candidates.find(([, candidate]) => addMonths(candidate.first, 1) === plan.first);
     if (!target) {
       merged.set(key, { ...plan, rows: [...plan.rows] });
-      numbers.set(key, own);
+      highest.set(key, Math.max(...own));
       continue;
     }
     const [targetKey, candidate] = target;
     candidate.rows.push(...plan.rows);
-    for (const number of own) numbers.get(targetKey)?.add(number);
+    highest.set(targetKey, Math.max(...own));
   }
   return merged;
 }

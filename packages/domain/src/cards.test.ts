@@ -298,6 +298,66 @@ describe('installments', () => {
     expect(plans.map((plan) => plan.installmentCents).sort()).toEqual([275, 409]);
   });
 
+  it('never bridges a gap in installment numbers between purchases of one merchant', () => {
+    const inter = new Map([['card', { closingDay: 1, dueDay: 7 }]]);
+    const interest = (id: string, date: string, number: number, amountCents: number) =>
+      row(id, date, number, {
+        amountCents,
+        description: 'JUROS PARCELADO',
+        merchantKey: 'juros parcelado',
+        totalInstallments: 3,
+      });
+    // Purchase A has only installment 1 (November bill); purchase B shows only installment 3,
+    // whose first bill is also November. Merged, A would read as paid 3/3.
+    const plans = groupInstallments(
+      [interest('a1', '2026-10-24', 1, -714), interest('b3', '2026-12-10', 3, -286)],
+      inter,
+    );
+    expect(plans).toHaveLength(2);
+    expect(plans.every((plan) => plan.firstBillMonth === '2026-11')).toBe(true);
+    expect(plans.find((plan) => plan.transactionIds.includes('a1'))).toMatchObject({
+      paidInstallments: 1,
+      remainingCents: 1_428,
+    });
+  });
+
+  it('joins an installment posted after its bill closed to its own purchase only', () => {
+    const inter = new Map([['card', { closingDay: 1, dueDay: 7 }]]);
+    const interest = (id: string, date: string, number: number, amountCents: number) =>
+      row(id, date, number, {
+        amountCents,
+        description: 'JUROS PARCELADO',
+        merchantKey: 'juros parcelado',
+        totalInstallments: 3,
+      });
+    const plans = groupInstallments(
+      [
+        // Purchase A: first bill October; installment 3 belongs to December but is dated after
+        // the December closing, so its own date points to a November first bill.
+        interest('a1', '2026-09-15', 1, -809),
+        interest('a2', '2026-10-08', 2, -555),
+        interest('a3', '2026-12-02', 3, -286),
+        // Purchase B: first bill November, installment 2 not posted yet.
+        interest('b1', '2026-10-24', 1, -714),
+      ],
+      inter,
+    );
+    expect(plans.map((plan) => plan.transactionIds.join(',')).sort()).toEqual(['a1,a2,a3', 'b1']);
+    expect(plans.find((plan) => plan.transactionIds.includes('a1'))).toMatchObject({
+      firstBillMonth: '2026-10',
+      paidInstallments: 3,
+      remainingCents: 0,
+    });
+    expect(plans.find((plan) => plan.transactionIds.includes('b1'))).toMatchObject({
+      firstBillMonth: '2026-11',
+      paidInstallments: 1,
+    });
+    // B's installments 2 and 3 are still to come; A adds nothing more.
+    expect(projectCommitments(plans, '2026-12', 2).map((slot) => slot.totalCents)).toEqual([
+      714, 714,
+    ]);
+  });
+
   it('projects the installments still to come per bill month', () => {
     const plans = groupInstallments([row('1', '2026-10-15', 1), row('2', '2026-11-15', 2)], days);
     // Installment 2 sits in the December bill; 3 to 6 come from January on.
