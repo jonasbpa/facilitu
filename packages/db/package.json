@@ -2,6 +2,7 @@
   "name": "@facilitu/db",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "description": "Prisma schema, migrations and the tenant-scoped database client shared by the api and the worker.",
   "type": "module",
   "exports": {

@@ -2,6 +2,7 @@
   "name": "@facilitu/api",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "description": "NestJS API: REST under /api and the socket.io gateway.",
   "type": "module",
   "files": [

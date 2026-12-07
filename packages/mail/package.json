@@ -2,6 +2,7 @@
   "name": "@facilitu/mail",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "description": "Server-side email: templates rendered from the emails catalog, and the log, Mailpit and Resend transports.",
   "type": "module",
   "sideEffects": false,

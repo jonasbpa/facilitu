@@ -2,6 +2,7 @@
   "name": "@facilitu/api-client",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "description": "Typed fetch client and TanStack Query factories for the Facilitu API.",
   "type": "module",
   "sideEffects": false,

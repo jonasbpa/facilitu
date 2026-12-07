@@ -2,6 +2,7 @@
   "name": "@facilitu/worker",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "description": "NestJS standalone worker: BullMQ consumers.",
   "type": "module",
   "files": [

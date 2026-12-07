@@ -2,6 +2,7 @@
   "name": "@facilitu/config",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "description": "Shared TypeScript, ESLint and Prettier presets.",
   "type": "module",
   "bin": {
