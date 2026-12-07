@@ -45,7 +45,7 @@ describe.skipIf(!hasServices)('assistant proposals (PostgreSQL + Redis)', () => 
     t.llm.models = ['model-a'];
     t.llm.listModels = () => Promise.resolve(t.llm.models);
     ana = new TestClient(t.baseUrl);
-    await ana.post('/api/auth/signup', {
+    await ana.signup({
       name: 'Ana',
       email: 'ana@example.com',
       password: 'senha-forte-123',
@@ -55,7 +55,7 @@ describe.skipIf(!hasServices)('assistant proposals (PostgreSQL + Redis)', () => 
       (await ana.post('/api/workspace/invites', { email: 'bia@example.com', role: 'MEMBER' })).body,
     );
     bia = new TestClient(t.baseUrl);
-    await bia.post('/api/auth/signup', {
+    await bia.signup({
       name: 'Bia',
       email: 'bia@example.com',
       password: 'senha-forte-123',

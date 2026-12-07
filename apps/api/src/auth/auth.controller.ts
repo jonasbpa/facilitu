@@ -70,6 +70,13 @@ export class AuthController {
   ) {}
 
   @Public()
+  @Get('signup/status')
+  @Header('Cache-Control', 'no-store')
+  async signupStatus(): Promise<{ bootstrapRequired: boolean }> {
+    return { bootstrapRequired: await this.auth.isBootstrapRequired() };
+  }
+
+  @Public()
   @Post('signup')
   @Header('Cache-Control', 'no-store')
   async signup(

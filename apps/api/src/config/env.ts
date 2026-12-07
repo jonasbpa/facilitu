@@ -1,3 +1,4 @@
+import { defaultMailFrom } from '@facilitu/mail';
 import { z } from 'zod';
 
 const logLevels = ['fatal', 'error', 'warn', 'log', 'debug', 'verbose'] as const;
@@ -38,7 +39,7 @@ export const envSchema = z
     DATABASE_URL: url(['postgres', 'postgresql']),
     REDIS_URL: url(['redis', 'rediss']),
     /** Public origin of the web app (scheme + host). Browser websocket handshakes must match it. */
-    APP_ORIGIN: z.url().transform((value) => new URL(value).origin),
+    APP_ORIGIN: url(['http', 'https']).transform((value) => new URL(value).origin),
     /**
      * Proxies allowed to set X-Forwarded-For, in Express "trust proxy" terms: a number of hops
      * (`1`) or a list of addresses and names (`loopback`). The default fits an API behind a proxy
@@ -62,17 +63,21 @@ export const envSchema = z
     /** Sessions expire after this many days without a refresh. */
     SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
     /**
-     * `invite`: only people with an invite can sign up (plus the very first user, who creates
-     * the first household). `open`: anyone can sign up.
+     * After setup, `invite` requires an invite and `open` allows anyone to sign up.
      */
     SIGNUP_MODE: z.enum(['invite', 'open']).default('invite'),
+    /** Required to create the first household. Generate with `openssl rand -hex 32`. */
+    BOOTSTRAP_TOKEN: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.string().min(32).max(128).optional(),
+    ),
     /**
      * `resend` sends through Resend (needs RESEND_API_KEY), `mailpit` delivers to the local
      * Mailpit inbox, `log` only logs that an email was due.
      */
     MAIL_TRANSPORT: z.enum(['log', 'mailpit', 'resend']).default('log'),
     MAILPIT_URL: z.url().default('http://127.0.0.1:8025'),
-    MAIL_FROM: z.email().default('nao-responda@facilitu.jonasbpa.dev'),
+    MAIL_FROM: z.preprocess((value) => (value === '' ? undefined : value), z.email().optional()),
     /** Resend API key (resend.com → API Keys, sending access only). */
     RESEND_API_KEY: optionalSecret,
     /**
@@ -121,7 +126,8 @@ export const envSchema = z
       z.string().min(32).optional(),
     ),
   })
-  .superRefine(requireResendKey);
+  .superRefine(requireResendKey)
+  .transform((env) => ({ ...env, MAIL_FROM: env.MAIL_FROM ?? defaultMailFrom(env.APP_ORIGIN) }));
 
 export type Env = z.infer<typeof envSchema>;
 

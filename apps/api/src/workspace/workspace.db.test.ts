@@ -30,7 +30,7 @@ describe.skipIf(!hasServices)('workspace, members and invites', () => {
 
   async function owner() {
     const c = new TestClient(t.baseUrl);
-    await c.post('/api/auth/signup', {
+    await c.signup({
       name: 'Ana',
       email: 'ana@example.com',
       password,
@@ -45,8 +45,8 @@ describe.skipIf(!hasServices)('workspace, members and invites', () => {
     expect(created.status).toBe(201);
     const { url } = createInviteResponseSchema.parse(created.body);
     const c = new TestClient(t.baseUrl);
-    const signup = await c.post('/api/auth/signup', {
-      name: email.split('@')[0],
+    const signup = await c.signup({
+      name: email.split('@')[0] ?? email,
       email,
       password,
       inviteToken: tokenFromUrl(url),
@@ -74,7 +74,7 @@ describe.skipIf(!hasServices)('workspace, members and invites', () => {
       status: 'PENDING',
     });
 
-    const wrongEmail = await new TestClient(t.baseUrl).post('/api/auth/signup', {
+    const wrongEmail = await new TestClient(t.baseUrl).signup({
       name: 'Caio',
       email: 'caio@example.com',
       password,
@@ -83,7 +83,7 @@ describe.skipIf(!hasServices)('workspace, members and invites', () => {
     expect(wrongEmail.body).toMatchObject({ code: 'INVITE_EMAIL_MISMATCH' });
 
     const bia = new TestClient(t.baseUrl);
-    const signup = await bia.post('/api/auth/signup', {
+    const signup = await bia.signup({
       name: 'Bia',
       email: 'bia@example.com',
       password,
@@ -181,7 +181,7 @@ describe.skipIf(!hasServices)('workspace, members and invites', () => {
       (await ana.post('/api/workspace/invites', { email: 'bia@example.com', role: 'MEMBER' })).body,
     );
     expect((await ana.delete(`/api/workspace/invites/${created.invite.id}`)).status).toBe(204);
-    const signup = await new TestClient(t.baseUrl).post('/api/auth/signup', {
+    const signup = await new TestClient(t.baseUrl).signup({
       name: 'Bia',
       email: 'bia@example.com',
       password,

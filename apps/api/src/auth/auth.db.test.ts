@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   createTestApp,
   hasServices,
+  TEST_BOOTSTRAP_TOKEN,
   type TestApp,
   TestClient,
   tokenFromUrl,
@@ -17,7 +18,7 @@ describe.skipIf(!hasServices)('auth (PostgreSQL + Redis)', () => {
   const client = () => new TestClient(t.baseUrl);
 
   async function signup(c: TestClient, email = 'ana@example.com', extra: object = {}) {
-    return c.post('/api/auth/signup', {
+    return c.signup({
       name: 'Ana',
       email,
       password,
@@ -64,7 +65,7 @@ describe.skipIf(!hasServices)('auth (PostgreSQL + Redis)', () => {
   it('rejects a taken email and weak passwords', async () => {
     await signup(client());
     expect((await signup(client())).body).toMatchObject({ code: 'EMAIL_TAKEN' });
-    const weak = await client().post('/api/auth/signup', {
+    const weak = await client().signup({
       name: 'Bia',
       email: 'bia@example.com',
       password: 'curta',
@@ -82,8 +83,7 @@ describe.skipIf(!hasServices)('auth (PostgreSQL + Redis)', () => {
 
   it('accepts a bearer token and returns tokens to native clients', async () => {
     const native = new TestClient(t.baseUrl, null);
-    const response = await native.post(
-      '/api/auth/signup',
+    const response = await native.signup(
       { name: 'Ana', email: 'ana@example.com', password, workspaceName: 'Casa' },
       { 'x-facilitu-client': 'native' },
     );
@@ -369,13 +369,40 @@ describe.skipIf(!hasServices)('signup in invite mode', () => {
     await t.reset();
   });
 
-  it('lets the first user in, then requires an invite', async () => {
+  it('requires the setup code and lets only one request create the first household', async () => {
+    const c = new TestClient(t.baseUrl);
     const body = { name: 'Ana', email: 'ana@example.com', password, workspaceName: 'Casa' };
-    expect((await new TestClient(t.baseUrl).post('/api/auth/signup', body)).status).toBe(201);
-    const second = await new TestClient(t.baseUrl).post('/api/auth/signup', {
-      ...body,
-      email: 'bia@example.com',
+    expect((await c.get('/api/auth/signup/status')).body).toEqual({ bootstrapRequired: true });
+    for (const bootstrapToken of [undefined, 'invalid-bootstrap-token-for-tests']) {
+      const blocked = await c.post('/api/auth/signup', { ...body, bootstrapToken });
+      expect(blocked.body).toMatchObject({ statusCode: 403, code: 'BOOTSTRAP_TOKEN_REQUIRED' });
+    }
+
+    const results = await Promise.all([
+      c.post('/api/auth/signup', { ...body, bootstrapToken: TEST_BOOTSTRAP_TOKEN }),
+      new TestClient(t.baseUrl).signup({ ...body, email: 'bia@example.com' }),
+    ]);
+    expect(results.map(({ status }) => status).sort()).toEqual([201, 403]);
+    expect(results.find(({ status }) => status === 403)?.body).toMatchObject({
+      code: 'SIGNUP_CLOSED',
     });
-    expect(second.body).toMatchObject({ statusCode: 403, code: 'SIGNUP_CLOSED' });
+    expect(await t.prisma.workspace.count()).toBe(1);
+    expect((await c.get('/api/auth/signup/status')).body).toEqual({ bootstrapRequired: false });
+  });
+
+  it('blocks setup without a configured token even in open mode', async () => {
+    const unconfigured = await createTestApp({ BOOTSTRAP_TOKEN: '', SIGNUP_MODE: 'open' });
+    try {
+      const response = await new TestClient(unconfigured.baseUrl).signup({
+        name: 'Ana',
+        email: 'ana@example.com',
+        password,
+        workspaceName: 'Casa',
+      });
+      expect(response.body).toMatchObject({ statusCode: 403, code: 'BOOTSTRAP_TOKEN_REQUIRED' });
+      expect(await unconfigured.prisma.workspace.count()).toBe(0);
+    } finally {
+      await unconfigured.close();
+    }
   });
 });

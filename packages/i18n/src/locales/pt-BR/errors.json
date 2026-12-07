@@ -15,6 +15,7 @@
   "EMAIL_TAKEN": "Já existe uma conta com este e-mail. Entre ou redefina a senha.",
   "INVALID_TOKEN": "Este link expirou ou já foi usado. Peça um novo.",
   "SIGNUP_CLOSED": "O cadastro está fechado. Peça um convite a quem já usa o Facilitu.",
+  "BOOTSTRAP_TOKEN_REQUIRED": "Use o código de configuração da instância para criar a primeira conta com uma senha.",
   "NO_WORKSPACE": "Você ainda não faz parte de nenhuma casa.",
   "LAST_OWNER": "A casa precisa de pelo menos um dono. Passe a posse para outra pessoa antes.",
   "INVITE_EMAIL_MISMATCH": "Este convite é para outro e-mail. Entre com a conta convidada.",

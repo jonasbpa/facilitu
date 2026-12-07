@@ -37,7 +37,7 @@ describe.skipIf(!hasServices)('planning api (PostgreSQL + Redis)', () => {
   beforeEach(async () => {
     await t.reset();
     ana = new TestClient(t.baseUrl);
-    await ana.post('/api/auth/signup', {
+    await ana.signup({
       name: 'Ana',
       email: 'ana@example.com',
       password,
@@ -47,7 +47,7 @@ describe.skipIf(!hasServices)('planning api (PostgreSQL + Redis)', () => {
       (await ana.post('/api/workspace/invites', { email: 'bia@example.com', role: 'MEMBER' })).body,
     );
     bia = new TestClient(t.baseUrl);
-    await bia.post('/api/auth/signup', {
+    await bia.signup({
       name: 'Bia',
       email: 'bia@example.com',
       password,

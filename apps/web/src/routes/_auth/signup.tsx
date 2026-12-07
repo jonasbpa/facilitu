@@ -1,4 +1,8 @@
-import { invitePreviewQueryOptions, queryKeys } from '@facilitu/api-client';
+import {
+  invitePreviewQueryOptions,
+  queryKeys,
+  signupStatusQueryOptions,
+} from '@facilitu/api-client';
 import { PASSWORD_MIN_LENGTH } from '@facilitu/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
@@ -26,10 +30,13 @@ function Signup() {
     ...invitePreviewQueryOptions(apiClient, invite ?? ''),
     enabled: Boolean(invite),
   });
+  const status = useQuery({ ...signupStatusQueryOptions(apiClient), enabled: !invite });
+  const bootstrapRequired = !invite && status.data?.bootstrapRequired;
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [workspaceName, setWorkspaceName] = useState('');
+  const [bootstrapToken, setBootstrapToken] = useState('');
 
   const signup = useMutation({
     mutationFn: () =>
@@ -38,6 +45,7 @@ function Signup() {
         email: invite ? (preview.data?.email ?? email) : email,
         password,
         ...(invite ? { inviteToken: invite } : { workspaceName }),
+        ...(bootstrapRequired && bootstrapToken.trim() ? { bootstrapToken } : {}),
       }),
     onSuccess: async (me) => {
       queryClient.setQueryData(queryKeys.me(), me);
@@ -108,12 +116,23 @@ function Signup() {
             onChange={(event) => setWorkspaceName(event.target.value)}
           />
         )}
+        {bootstrapRequired ? (
+          <TextField
+            label={t('auth.signup.bootstrapToken')}
+            type="password"
+            autoComplete="off"
+            required
+            value={bootstrapToken}
+            error={fields.bootstrapToken}
+            onChange={(event) => setBootstrapToken(event.target.value)}
+          />
+        ) : null}
         {signup.isError ? <Notice tone="danger">{errorMessage(t, signup.error)}</Notice> : null}
         <Button type="submit" loading={signup.isPending}>
           {t('auth.signup.submit')}
         </Button>
       </form>
-      <OAuthButtons />
+      {bootstrapRequired ? null : <OAuthButtons />}
       <p className="text-ink-muted">
         {t('auth.signup.haveAccount')}{' '}
         <Link

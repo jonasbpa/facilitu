@@ -118,6 +118,16 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
     return { c, response: await c.post('/api/auth/oauth/exchange', { code }) };
   }
 
+  async function createOwner() {
+    const response = await new TestClient(t.baseUrl).signup({
+      name: 'Dono',
+      email: 'owner@example.com',
+      password,
+      workspaceName: 'Casa do Dono',
+    });
+    expect(response.status).toBe(201);
+  }
+
   it('lists only the configured providers and asks the provider with PKCE', async () => {
     const providers = await new TestClient(t.baseUrl).get('/api/auth/oauth/providers');
     expect(providers.body).toEqual({ providers: ['google', 'github'] });
@@ -139,7 +149,14 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
     expect(start.headers.getSetCookie()[0]).toMatch(/^fc_oauth=.+HttpOnly/i);
   });
 
-  it('creates a password-less account with its own household on first sign-in', async () => {
+  it('refuses to create the first household through OAuth', async () => {
+    const landing = await browserTrip(await startUrl(new TestClient(t.baseUrl), 'google'));
+    expect(landing.searchParams.get('error')).toBe('BOOTSTRAP_TOKEN_REQUIRED');
+    expect(await t.prisma.workspace.count()).toBe(0);
+  });
+
+  it('creates a password-less account with its own household after setup in open mode', async () => {
+    await createOwner();
     const { c, response } = await signInWith('google');
     const body = authResponseSchema.parse(response.body);
     expect(body.user).toMatchObject({
@@ -162,7 +179,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
 
   it('links to the existing account with the same verified email, and asks for 2FA', async () => {
     const ana = new TestClient(t.baseUrl);
-    await ana.post('/api/auth/signup', {
+    await ana.signup({
       name: 'Ana',
       email: 'ana@example.com',
       password,
@@ -187,6 +204,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
   });
 
   it('refuses unverified emails, replayed links and answers from another browser', async () => {
+    await createOwner();
     account.emailVerified = false;
     const unverified = await browserTrip(await startUrl(new TestClient(t.baseUrl), 'google'));
     expect(unverified.searchParams.get('error')).toBe('OAUTH_EMAIL_UNVERIFIED');
@@ -213,6 +231,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
   });
 
   it('exchanges each callback code once', async () => {
+    await createOwner();
     const c = new TestClient(t.baseUrl);
     const landing = await browserTrip(await startUrl(c, 'google'));
     const code = landing.searchParams.get('code');
@@ -224,7 +243,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
 
   it('links from settings, refuses an identity used elsewhere, and keeps one way in', async () => {
     const ana = new TestClient(t.baseUrl);
-    await ana.post('/api/auth/signup', {
+    await ana.signup({
       name: 'Ana',
       email: 'ana@example.com',
       password,
@@ -239,7 +258,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
       ).status,
     ).toBe(401);
 
-    account = { id: '2002', email: 'ana.pessoal@gmail.com', emailVerified: true, name: 'Ana' };
+    account = { id: '2002', email: 'ana.pessoal@example.com', emailVerified: true, name: 'Ana' };
     const linked = await browserTrip(
       await startUrl(ana, 'google', { client: 'native', intent: 'link' }),
     );
@@ -252,7 +271,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
 
     // Bia cannot link the same Google account.
     const bia = new TestClient(t.baseUrl);
-    await bia.post('/api/auth/signup', {
+    await bia.signup({
       name: 'Bia',
       email: 'bia@example.com',
       password,
@@ -282,7 +301,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
     try {
       closed.app.get(OAuthService).http = t.app.get(OAuthService).http;
       const owner = new TestClient(closed.baseUrl);
-      await owner.post('/api/auth/signup', {
+      await owner.signup({
         name: 'Dono',
         email: 'dono@example.com',
         password,

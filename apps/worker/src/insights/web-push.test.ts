@@ -22,7 +22,7 @@ const rfc = {
 const vapid = {
   publicKey: rfc.senderPublic,
   privateKey: rfc.senderPrivate,
-  subject: 'https://facilitu.jonasbpa.dev',
+  subject: 'https://app.example.com',
 };
 const keys = { p256dh: rfc.receiverPublic, auth: rfc.auth };
 const endpoint = 'https://web.push.apple.com/abc';

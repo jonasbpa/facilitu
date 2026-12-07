@@ -30,8 +30,11 @@ export const signupRequestSchema = z.object({
   /** Required unless joining through an invite. */
   workspaceName: workspaceNameSchema.optional(),
   inviteToken: linkTokenSchema.optional(),
+  bootstrapToken: z.string().trim().min(32).max(128).optional(),
 });
 export type SignupRequest = z.infer<typeof signupRequestSchema>;
+
+export const signupStatusSchema = z.object({ bootstrapRequired: z.boolean() });
 
 export const loginRequestSchema = z.object({
   email: emailSchema,

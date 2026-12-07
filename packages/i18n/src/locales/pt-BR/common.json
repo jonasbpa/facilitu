@@ -120,6 +120,7 @@
       "haveAccount": "Já tem conta?",
       "login": "Entrar",
       "workspaceHint": "Por exemplo: Casa da Ana e do João.",
+      "bootstrapToken": "Código de configuração",
       "inviteTitle": "Entrar na casa {{workspace}}",
       "inviteBody": "{{inviter}} convidou você. Crie sua conta com o e-mail {{email}}."
     },

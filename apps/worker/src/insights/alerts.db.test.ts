@@ -52,7 +52,7 @@ describe.skipIf(!url)('alerts and monthly reports (PostgreSQL)', () => {
     const env = parseEnv({
       REDIS_URL: 'redis://x:1',
       DATABASE_URL: url,
-      APP_ORIGIN: 'https://facilitu.jonasbpa.dev',
+      APP_ORIGIN: 'https://app.example.com',
     });
     alerts = new AlertsService(db, mailer, env, realtime, {
       send: (messages) => {
@@ -132,7 +132,7 @@ describe.skipIf(!url)('alerts and monthly reports (PostgreSQL)', () => {
     const anaMail = mails.find((mail) => mail.to === 'ana@example.com');
     expect(anaMail?.subject).toBe('Facilitu: 3 alertas novos');
     expect(anaMail?.text).toContain('Juros: Juros do rotativo');
-    expect(anaMail?.text).toContain('https://facilitu.jonasbpa.dev/notifications');
+    expect(anaMail?.text).toContain('https://app.example.com/notifications');
     expect(events.filter((event) => event.event === 'notification:new')).toHaveLength(2);
 
     mails.length = 0;
@@ -211,7 +211,7 @@ describe.skipIf(!url)('alerts and monthly reports (PostgreSQL)', () => {
       const env = parseEnv({
         REDIS_URL: 'redis://x:1',
         DATABASE_URL: url,
-        APP_ORIGIN: 'https://facilitu.jonasbpa.dev',
+        APP_ORIGIN: 'https://app.example.com',
       });
       const mailer: Mailer = { send: () => Promise.resolve(true) };
       const realtime = { publish: () => Promise.resolve() } as unknown as RealtimePublisher;
@@ -238,7 +238,7 @@ describe.skipIf(!url)('alerts and monthly reports (PostgreSQL)', () => {
     expect(mails[0]?.subject).toBe('Facilitu: o resumo de outubro de 2026 da casa Casa');
     expect(mails[0]?.text).toContain('Entradas: R$ 9.000,00');
     expect(mails[0]?.text).toContain('Mercado: R$ 800,00');
-    expect(mails[0]?.text).toContain('https://facilitu.jonasbpa.dev/report?month=2026-10');
+    expect(mails[0]?.text).toContain('https://app.example.com/report?month=2026-10');
     expect(await reports.sendAll(new Date('2026-11-01T12:00:00Z'))).toBe(0);
   });
 });

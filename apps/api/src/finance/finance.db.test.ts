@@ -38,7 +38,7 @@ describe.skipIf(!hasServices)('finance api (PostgreSQL + Redis)', () => {
   beforeEach(async () => {
     await t.reset();
     ana = new TestClient(t.baseUrl);
-    const signup = await ana.post('/api/auth/signup', {
+    const signup = await ana.signup({
       name: 'Ana',
       email: 'ana@example.com',
       password,
@@ -49,7 +49,7 @@ describe.skipIf(!hasServices)('finance api (PostgreSQL + Redis)', () => {
       (await ana.post('/api/workspace/invites', { email: 'bia@example.com', role: 'MEMBER' })).body,
     );
     bia = new TestClient(t.baseUrl);
-    await bia.post('/api/auth/signup', {
+    await bia.signup({
       name: 'Bia',
       email: 'bia@example.com',
       password,

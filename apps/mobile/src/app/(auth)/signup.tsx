@@ -1,4 +1,8 @@
-import { invitePreviewQueryOptions, queryKeys } from '@facilitu/api-client';
+import {
+  invitePreviewQueryOptions,
+  queryKeys,
+  signupStatusQueryOptions,
+} from '@facilitu/api-client';
 import { PASSWORD_MIN_LENGTH } from '@facilitu/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -18,10 +22,13 @@ export default function Signup() {
     ...invitePreviewQueryOptions(apiClient, invite ?? ''),
     enabled: Boolean(invite),
   });
+  const status = useQuery({ ...signupStatusQueryOptions(apiClient), enabled: !invite });
+  const bootstrapRequired = !invite && status.data?.bootstrapRequired;
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [workspaceName, setWorkspaceName] = useState('');
+  const [bootstrapToken, setBootstrapToken] = useState('');
   const signup = useMutation({
     mutationFn: () =>
       apiClient.signup({
@@ -29,6 +36,7 @@ export default function Signup() {
         email: invite ? (preview.data?.email ?? email) : email.trim(),
         password,
         ...(invite ? { inviteToken: invite } : { workspaceName }),
+        ...(bootstrapRequired && bootstrapToken.trim() ? { bootstrapToken } : {}),
       }),
     onSuccess: (me) => queryClient.setQueryData(queryKeys.me(), me),
   });
@@ -85,14 +93,27 @@ export default function Signup() {
           error={fields.workspaceName}
         />
       )}
+      {bootstrapRequired ? (
+        <TextField
+          label={t('auth.signup.bootstrapToken')}
+          value={bootstrapToken}
+          onChangeText={setBootstrapToken}
+          secureTextEntry
+          autoCapitalize="none"
+          autoComplete="off"
+          error={fields.bootstrapToken}
+        />
+      ) : null}
       {signup.isError ? <Notice tone="danger">{errorMessage(t, signup.error)}</Notice> : null}
       <Button loading={signup.isPending} onPress={() => signup.mutate()}>
         {t('auth.signup.submit')}
       </Button>
-      <OAuthButtons
-        onSignedIn={(me) => queryClient.setQueryData(queryKeys.me(), me)}
-        onMfa={(mfa) => router.replace({ pathname: '/login', params: { mfa } })}
-      />
+      {bootstrapRequired ? null : (
+        <OAuthButtons
+          onSignedIn={(me) => queryClient.setQueryData(queryKeys.me(), me)}
+          onMfa={(mfa) => router.replace({ pathname: '/login', params: { mfa } })}
+        />
+      )}
       <Text color="inkMuted">{t('auth.signup.haveAccount')}</Text>
       <LinkText onPress={() => router.replace('/login')}>{t('auth.signup.login')}</LinkText>
     </AuthFrame>
