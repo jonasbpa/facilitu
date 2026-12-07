@@ -6,9 +6,8 @@ Status: Phases 1–8 done · last updated 2026-11-06
 
 Facilitu is a household finance planner for Brazilian families.
 
-- **Phase 1, personal:** one household (two adults), using MeuPluggy to read the real accounts of each person.
-- **Phase 2, SaaS:** the same product sold to other households, using Pluggy Connect under a commercial contract.
-- The code is multi-tenant from the first commit, so the SaaS phase does not need a rewrite.
+- Each operator runs their own instance with a Pluggy development application and MeuPluggy for personal bank sync.
+- Household workspaces isolate members and their financial data.
 - Interface language: pt-BR, through i18n. Every user-facing string goes through translation catalogs.
 
 ## 2. Decisions
@@ -23,7 +22,7 @@ Facilitu is a household finance planner for Brazilian families.
 | [0006](adr/0006-auth-in-nestjs.md) | Authentication built in NestJS | Accepted |
 | [0007](adr/0007-i18n-from-day-one.md) | i18n from day one, pt-BR default | Accepted |
 | [0008](adr/0008-web-first-then-expo.md) | Web first, then the Expo mobile app | Accepted |
-| [0009](adr/0009-self-hosting-oracle-cloudflare.md) | Self-hosting on an Oracle ARM VM behind Cloudflare: proxied DNS, Origin CA, one hostname | Accepted; edge and deploy superseded by 0012 |
+| [0009](adr/0009-self-hosting-oracle-cloudflare.md) | Single-origin deployment behind an HTTPS reverse proxy | Accepted; edge and deploy superseded by 0012 |
 | [0010](adr/0010-i18next.md) | i18next for translations on web, mobile and server | Accepted |
 | [0011](adr/0011-build-and-test-tooling.md) | Build and test tooling: tsc-built ESM packages and apps, Vitest | Accepted |
 | [0012](adr/0012-shared-host-nginx-and-ci-deploy.md) | Shared host nginx as the edge; images built in CI and loaded over SSH | Accepted |
@@ -35,8 +34,7 @@ Facilitu is a household finance planner for Brazilian families.
 
 | Fact | Consequence |
 | --- | --- |
-| MeuPluggy is free for personal use only: up to 5 connections, no commercial use, refreshed every 24h, no manual refresh, authorization lasts one year (`consentExpiresAt`, then `LOGIN_ERROR` / `USER_AUTHORIZATION_EXPIRED`). | Phase 1 runs free. Each adult has their own MeuPluggy account. The app warns before consent expires. SaaS needs Pluggy Connect. |
-| Our banks: Mercado Pago, Banco do Brasil, Nubank, Inter, C6. | Exactly 5 connections per person, no slack. A sixth institution goes through OFX/CSV import. |
+| MeuPluggy is free for personal use only: up to 5 connections, no commercial use, refreshed every 24h, no manual refresh, authorization lasts one year (`consentExpiresAt`, then `LOGIN_ERROR` / `USER_AUTHORIZATION_EXPIRED`). | The app warns before consent expires. Use OFX/CSV imports for additional institutions. |
 | The Bills product is guaranteed only on regulated Open Finance connections (direct connectors: Inter PF and Itaú Cartões only). | Bills are also derived from transactions plus each card's closing and due day. Phase 3 starts by checking what MeuPluggy returns for each bank. |
 | Installments carry `installmentNumber` and `totalInstallments` but no group id; `totalAmount` only on direct connectors; they move from PENDING without `billId` to POSTED with `billId`. | Installment grouping and future-bill projection are our own logic, in `packages/domain`. |
 | Monthly limits per CPF and institution: recent transactions (7 days) 240 calls, historical (7 days to 12 months) 4 calls, bills 30, accounts 4. | Fetch history once, then sync incrementally. Never re-fetch history casually. |
@@ -133,14 +131,13 @@ Transfer matching is critical: without it, a card bill is counted twice (the pur
 - Automatic subscription and recurring-payment detection
 - Couple settlement ("acerto de contas"): split rules, who owes whom
 
-### SaaS phase
+### Commercial integration considerations
 
 - Pluggy commercial contract; Pluggy Connect widget on web and mobile with `clientUserId`
 - Billing (Stripe or a Brazilian gateway with Pix), plans built around number of connections
 - LGPD: consent terms, privacy policy, data export, account deletion that also deletes provider items (Apple requires in-app account deletion)
 - Field-level encryption for sensitive data (MFA done, ADR 0015), audit log, Sentry and OpenTelemetry, no personal data in logs
 - Admin backoffice
-- Backups and a restore runbook (deferred until then, see §9)
 
 ## 8. Roadmap
 
@@ -149,7 +146,7 @@ Each phase lands as one or more pull requests to `main`.
 | Phase | Name | Deliverable |
 | --- | --- | --- |
 | 0 | Bootstrap | Repository settings, README, this plan, ADRs, design system reference |
-| 1 | Foundation (done) | Monorepo and tooling, docker-compose for local dev, CI (lint, type-check, test, build), `packages/tokens`, `packages/i18n`, deploy skeleton on the VM behind Cloudflare |
+| 1 | Foundation (done) | Monorepo and tooling, Docker Compose for local dev, CI (lint, type-check, test, build), `packages/tokens`, `packages/i18n`, deployment skeleton |
 | 2 | Auth and workspace (done) | Sign-up and login, sessions, household, invites, roles, RLS, private accounts |
 | 3 | Pluggy (MeuPluggy) (done; data check pending) | Data check per bank, connections, accounts, initial and incremental sync, webhooks, BullMQ, live sync status |
 | 4 | Transactions (done) | List, filters, bulk edit, split; categorization, rules, merchant memory; transfer matching; OFX/CSV import; manual accounts; export |
@@ -173,7 +170,7 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 ### Phases 2–4 summary
 
 - **Prisma moved to `packages/db`**, shared by the api and the worker; the migrate image runs from there.
-- **Auth (ADR 0006):** Argon2id and HS256 access tokens from `node:crypto` (no new dependencies); access token in an httpOnly cookie (or `Authorization: Bearer` for native apps), refresh token rotated on every use with reuse detection and a 30 s grace for racing tabs; Redis rate limits on login, sign-up and email endpoints; mutations with a foreign `Origin` refused. Sign-up is invite-only except for the first user (`SIGNUP_MODE`). Emails render from the `emails` catalog and go to Mailpit locally, log-only in production.
+- **Auth (ADR 0006):** Argon2id and HS256 access tokens from `node:crypto` (no new dependencies); access token in an httpOnly cookie (or `Authorization: Bearer` for native apps), refresh token rotated on every use with reuse detection and a 30 s grace for racing tabs; Redis rate limits on login, sign-up and email endpoints; mutations with a foreign `Origin` refused. A setup code protects the first sign-up. Afterward the default `SIGNUP_MODE=invite` requires invitations. The `emails` catalog supplies templates for Mailpit locally and Resend for real delivery.
 - **Tenancy (ADR 0004):** every finance table has a `tenant_isolation` policy. Tenant transactions `SET LOCAL ROLE facilitu_app` (not a superuser, so the policies bind even though the app logs in as the owner) and set `app.workspace_id` / `app.user_id`. Private accounts, and through them their transactions, are filtered by the database itself, totals included. System jobs run without a user.
 - **Sync (Phase 3):** `FinancialDataProvider` and a fetch-based `PluggyProvider` (API key cached in Redis, `/v2/transactions` cursor paging). The first sync reads 365 days once; later syncs read the days since the last one plus a 7-day overlap. Webhooks are authenticated, stored once per `eventId` and only queue a BullMQ job; a daily reconcile catches missed ones. The worker pushes `sync:progress` and `transactions:changed` through Redis pub/sub to the api's socket rooms. Connections are registered by MeuPluggy item id (GET /v2/items is not available for MeuPluggy).
 - **Transactions (Phase 4):** system category tree seeded per workspace with a Pluggy category map; enrichment order rules, then merchant memory, then provider category; transfer matching between the household's own accounts (card bill payments included); filters, cursor pages and totals that skip transfers and ignored rows; bulk edits, splits, manual entries, OFX/CSV import (UTF-8 or Windows-1252, idempotent) and a pt-BR CSV export.
@@ -182,7 +179,7 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 
 ### Phases 5–7 summary
 
-- **Rename:** the project became **Facilitu** (package scope `@facilitu`, database role `facilitu_app`, host `facilitu.jonasbpa.dev`). Production was redeployed from an empty database, so the first migrations were renamed in place.
+- **Rename:** the project became **Facilitu**, with the `@facilitu` package scope and `facilitu_app` database role.
 - **Leftovers of Phase 4:** XLSX export next to the CSV (exceljs, real dates and numbers, no formulas). Email goes through `packages/mail` (render from the `emails` catalog; log, Mailpit or Resend over plain fetch), shared by the api and the worker.
 - **Credit cards (Phase 5):** bills are named by the month they close in; a purchase before the closing date belongs to that bill, one on the closing day or later to the next ("melhor dia de compra" = closing day). Bills are derived from transactions (`packages/domain` cards.ts); provider bills (Pluggy `/bills`, read at most every 20 h per card for the 30-call quota) override the total of the bill with the same due date and add the minimum payment and finance charges. Payments in the next cycle pay a bill; without payment data in the card feed a past bill is never called overdue. Installments carry no purchase id, so purchases are grouped by account, merchant, count, amount and first bill, for both cycle-dated and purchase-dated feeds (to confirm in the data check); installments still to come give the open bill's expected total, six projected bills and the commitments per month.
 - **Planning (Phase 6):** budgets per expense category (subcategories count toward the parent; overlapping budgets refused), goals that follow a linked account's balance when the viewer can see it, the emergency fund suggested at six months of average spending, recurring entries, a day-by-day cash flow forecast of checking, savings and cash through recurring entries and unpaid card bills, and net worth from balances with a monthly history. Balance snapshots are stored per account (daily job) so history respects private accounts.
@@ -202,20 +199,16 @@ How each phase is implemented (branching, worktrees, PR split) is decided per ph
 - **Push:** `PushDevice` per session, `notifyByPush` per member, and one generic message per alert evaluation through Expo.
 - **Checked on an Android phone (first EAS build, 2026-11-06):** push and opening the alerts screen from it, staying signed in, the assistant's streaming, statement import, export sharing, icon and splash screen.
 - **iOS without a paid account ([ADR 0016](adr/0016-installable-web-and-web-push.md)):** the site installs from Safari to the Home Screen and receives alerts through web push.
-- **Still open:** `assetlinks.json` for links from emails, the native iOS app, and a store release (Phase 9).
+- **Still open:** the native iOS app and a store release (Phase 9).
 
 ## 9. Infrastructure
 
-- **Host:** Oracle Cloud Always Free ARM VM (Ampere A1), Vinhedo region, pay-as-you-go account. The VM is shared with another of the owner's apps (Ubuntu 22.04, host nginx 1.18). Facilitu runs with Docker Compose in `/srv/facilitu`: web (static build on nginx), api, worker, PostgreSQL, Redis. Runbook: [deploy/README.md](../deploy/README.md).
-- **Domain:** `facilitu.jonasbpa.dev`, DNS and TLS on Cloudflare.
-- **Routing:** one hostname, path-based: `/` web app, `/api` REST, `/socket.io` realtime, `/api/webhooks/pluggy` webhooks. Same origin means no CORS and simple cookies. Cloudflare Universal SSL covers only one subdomain level under `jonasbpa.dev`, so a host like `api.facilitu.jonasbpa.dev` would need an extra certificate.
-- **Ingress:** Cloudflare proxied DNS, SSL/TLS mode Full (strict), with a Cloudflare Origin CA certificate (`/etc/ssl/facilitu/origin.{pem,key}`) on the host nginx, which proxies to the web container (`127.0.0.1:8180`) and the API (`127.0.0.1:3100`). The host already limits 443 to Cloudflare's IP ranges and restores the client IP from `CF-Connecting-IP`; Authenticated Origin Pulls stays off because the shared zone-level certificate adds nothing on top of that filter. The API trusts exactly one proxy hop. See [ADR 0012](adr/0012-shared-host-nginx-and-ci-deploy.md).
-- **WebSockets:** proxied by Cloudflare. socket.io's default 25 s ping keeps connections under Cloudflare's 100 s idle timeout.
-- **Webhook security behind Cloudflare:** secret header and `clientId` check in the API; Pluggy's source IP comes in `CF-Connecting-IP`, or is enforced by a Cloudflare WAF rule on the webhook path.
-- **Images and deploys:** on a push to `main` that can change the server (not only docs, the mobile app or workflows; a manual run always deploys), GitHub Actions runs CI, builds the four images for `linux/arm64` on an arm64 runner, loads them on the VM over SSH (no registry) and runs `deploy.sh <sha>`; `:previous` is kept for rollback.
-- **Secrets:** one `/srv/facilitu/.env` on the VM (mode 600), never committed; `deploy/env.production.example` documents the keys. Deploy credentials are GitHub Actions secrets.
-- **Mobile builds:** EAS Build and Submit, not on the VM.
-- **Backups: deferred by decision.** Risk accepted for the personal phase: losing the VM loses manual data (categories, rules, notes, goals, manual accounts) and anything older than the 12 months Pluggy can return again. Revisit before anyone outside the household uses the product.
+- **Host:** Docker Compose runs the web container, API, worker, PostgreSQL and Redis. Follow the [self-hosting guide](../SELF_HOSTING.md) or the [example CI deployment](../deploy/README.md).
+- **Routing:** one HTTPS hostname for the web app, `/api/` (including Pluggy webhooks) and `/socket.io/`. The edge proxy supports WebSocket upgrades and the API trusts one proxy hop. The web container supplies the CSP and other web security headers.
+- **Images and deploys:** Compose can build the four image targets from a checkout. The optional GitHub Actions pipeline builds arm64 images, ships them over SSH, and keeps `:previous` tags for rollback.
+- **Secrets:** use the repository's [environment template](../.env.example) and keep the resulting `.env` private. CI deploy credentials live in the GitHub production environment.
+- **Mobile builds:** the operator builds a separate Android app for their instance. See the [mobile guide](../apps/mobile/README.md).
+- **Backups:** the operator backs up PostgreSQL and verifies restores.
 
 ## 10. Localization
 
@@ -242,6 +235,5 @@ See [design-system.md](design-system.md). `packages/tokens` (`tokens.json`) is t
 ## 13. Open questions
 
 - What MeuPluggy returns per bank (bills, investments, loans, the sign of card amounts): answered by the Phase 3 data check once the Pluggy credentials are in place.
-- A per-zone custom Authenticated Origin Pulls certificate, if 443 on the host ever opens beyond Cloudflare (ADR 0012).
 - Move to TypeScript 7 once typescript-eslint supports it (ADR 0011).
 - Backup strategy (deferred).

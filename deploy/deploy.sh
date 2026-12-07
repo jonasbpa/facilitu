@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs on the server, in /srv/facilitu, after CI has loaded facilitu-{api,worker,migrate,web}:<sha>
+# Runs on the server after CI has loaded facilitu-{api,worker,migrate,web}:<sha>
 # and copied compose.yml and this script next to .env.
 #
 # Usage:
@@ -10,7 +10,7 @@ set -Eeuo pipefail
 cd "$(dirname "$0")"
 images=(api worker migrate web)
 
-[[ -f .env ]] || { echo "Missing $(pwd)/.env (template: deploy/env.production.example)." >&2; exit 1; }
+[[ -f .env ]] || { echo "Missing $(pwd)/.env (template: .env.example in the repository)." >&2; exit 1; }
 
 tag() { docker image tag "facilitu-$1:$2" "facilitu-$1:$3"; }
 exists() { docker image inspect "facilitu-$1:$2" >/dev/null 2>&1; }
