@@ -13,14 +13,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, Stack } from 'expo-router';
 import { Plus, Send, Sparkles, Square, Trash2 } from 'lucide-react-native';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  TextInput,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AssistantActionCard } from '@/components/assistant-action';
@@ -40,6 +33,7 @@ import {
 import { apiClient } from '@/lib/api';
 import { useHideValues } from '@/lib/hide-values-context';
 import { errorMessage, useT } from '@/lib/i18n';
+import { useKeyboardShown, useWindowTop } from '@/lib/keyboard';
 import { faces, useTheme } from '@/lib/theme';
 
 const SUGGESTIONS = ['month', 'delivery', 'bill', 'forecast'] as const;
@@ -78,6 +72,7 @@ export default function AssistantPage() {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [browsing, setBrowsing] = useState(false);
   const provider = settings.data?.provider;
+  const { top: chatTop, onLayout: measureChat } = useWindowTop();
   const title = <Stack.Screen options={{ title: t('assistant.title') }} />;
 
   if (settings.isPending) {
@@ -126,7 +121,7 @@ export default function AssistantPage() {
   }
 
   return (
-    <>
+    <View onLayout={measureChat} style={{ flex: 1 }}>
       {title}
       <Row gap={space[2]} style={{ padding: space[3] }}>
         <Button grow variant="secondary" size="sm" onPress={() => setBrowsing(true)}>
@@ -147,6 +142,7 @@ export default function AssistantPage() {
       <Chat
         conversationId={conversationId}
         provider={t(`settings.ai.providers.${provider}`)}
+        keyboardOffset={chatTop}
         onConversation={setConversationId}
       />
       <Sheet
@@ -162,7 +158,7 @@ export default function AssistantPage() {
           }}
         />
       </Sheet>
-    </>
+    </View>
   );
 }
 
@@ -229,15 +225,19 @@ function Conversations({
 function Chat({
   conversationId,
   provider,
+  keyboardOffset,
   onConversation,
 }: {
   conversationId: string | null;
   provider: string;
+  /** How far the chat's parent starts from the top of the window. */
+  keyboardOffset: number;
   onConversation: (id: string) => void;
 }) {
   const t = useT();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const keyboardShown = useKeyboardShown();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState('');
   /** What this screen just sent or received, on top of what the server has stored. */
@@ -339,16 +339,20 @@ function Chat({
 
   const empty = conversationId === null && messages.length === 0 && !sending;
   return (
+    // Android draws edge to edge, so the window no longer shrinks for the keyboard: the chat pads
+    // itself on both platforms.
     <KeyboardAvoidingView
       style={{ flex: 1 }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 96 : 0}
+      behavior="padding"
+      keyboardVerticalOffset={keyboardOffset}
     >
       <ScrollView
         ref={scroller}
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"
         onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}
+        // The keyboard shrinks the list: keep the latest message in sight.
+        onLayout={() => scroller.current?.scrollToEnd({ animated: false })}
         contentContainerStyle={{ padding: space[4], gap: space[4] }}
       >
         {empty ? (
@@ -392,7 +396,8 @@ function Chat({
       <View
         style={{
           padding: space[3],
-          paddingBottom: Math.max(space[3], insets.bottom),
+          // The keyboard covers the navigation bar, so its inset would only leave a gap.
+          paddingBottom: keyboardShown ? space[3] : Math.max(space[3], insets.bottom),
           gap: space[2],
           borderTopWidth: 1,
           borderTopColor: colors.line,

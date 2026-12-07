@@ -140,6 +140,15 @@ export function AssistantChat({
     end.current?.scrollIntoView?.({ block: 'nearest' });
   }, [messages.length, preview, tool]);
 
+  useEffect(() => {
+    // The keyboard shrinks the page (interactive-widget=resizes-content): keep the latest message
+    // in sight. Only where the messages scroll in their own box, or this would scroll the page.
+    if (layout === 'page') return;
+    const follow = () => end.current?.scrollIntoView?.({ block: 'nearest' });
+    window.addEventListener('resize', follow);
+    return () => window.removeEventListener('resize', follow);
+  }, [layout]);
+
   useEffect(() => () => abort.current?.abort(), []);
 
   useEffect(() => onSendingChange?.(sending), [onSendingChange, sending]);
