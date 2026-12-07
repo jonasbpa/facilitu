@@ -4,7 +4,11 @@
     "base": {
       "node": "24.20.0",
       "pnpm": "12.16.1",
-      "env": { "EXPO_PUBLIC_API_URL": "https://facilitu.jonasbpa.dev" }
+      "env": {
+        "APP_HOST": "facilitu.jonasbpa.dev",
+        "ANDROID_PACKAGE": "dev.jonasbpa.facilitu",
+        "EAS_PROJECT_ID": "2cde6a74-cbf8-4295-ba82-b3e4fa24b590"
+      }
     },
     "development": {
       "extends": "base",
@@ -17,6 +21,11 @@
       "distribution": "internal",
       "android": { "buildType": "apk" }
     },
-    "production": { "extends": "base" }
+    "production": {
+      "extends": "base",
+      "env": {
+        "ANDROID_CERT_SHA256": "58:4F:3B:35:12:5C:99:41:F5:59:B2:4E:14:C5:E6:6D:5D:3F:59:5F:EE:CA:19:DC:DC:DB:1E:2C:98:18:A9:7F"
+      }
+    }
   }
 }

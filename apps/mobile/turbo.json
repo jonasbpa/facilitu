@@ -1,0 +1,15 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "env": [
+        "APP_HOST",
+        "ANDROID_PACKAGE",
+        "IOS_BUNDLE_IDENTIFIER",
+        "EAS_PROJECT_ID",
+        "EXPO_PUBLIC_API_URL",
+        "GOOGLE_SERVICES_JSON"
+      ]
+    }
+  }
+}

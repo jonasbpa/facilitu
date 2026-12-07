@@ -84,10 +84,15 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
 CMD ["node", "dist/main.js"]
 
 # ---------------------------------------------------------------------------------------------
+FROM build AS web-assets
+ARG ANDROID_PACKAGE
+ARG ANDROID_CERT_SHA256
+RUN node deploy/web/write-assetlinks.mjs
+
 # Runs as the image's unprivileged nginx user on port 8080.
 FROM ${WEB_IMAGE} AS web
 COPY deploy/web/default.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
+COPY --from=web-assets /repo/apps/web/dist /usr/share/nginx/html
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=5s --retries=3 \
   CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]

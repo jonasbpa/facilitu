@@ -1,7 +1,12 @@
 import type { ExpoConfig } from 'expo/config';
 
-/** Not a secret: it names the project on EAS and goes inside the app. */
-const EAS_PROJECT_ID = '2cde6a74-cbf8-4295-ba82-b3e4fa24b590';
+const { APP_HOST, ANDROID_PACKAGE, IOS_BUNDLE_IDENTIFIER, EAS_PROJECT_ID, GOOGLE_SERVICES_JSON } =
+  process.env;
+const apiUrl = new URL(
+  process.env.EXPO_PUBLIC_API_URL || (APP_HOST ? `https://${APP_HOST}` : 'http://localhost:5173'),
+);
+const linkHost = APP_HOST || (apiUrl.protocol === 'https:' ? apiUrl.hostname : undefined);
+const bundleIdentifier = IOS_BUNDLE_IDENTIFIER || ANDROID_PACKAGE;
 
 /** Static app identity. `apiUrl` is read at runtime through `expo-constants`. */
 const config: ExpoConfig = {
@@ -13,7 +18,7 @@ const config: ExpoConfig = {
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
   android: {
-    package: 'dev.jonasbpa.facilitu',
+    ...(ANDROID_PACKAGE ? { package: ANDROID_PACKAGE } : {}),
     versionCode: 1,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
@@ -21,25 +26,27 @@ const config: ExpoConfig = {
       backgroundColor: '#0b6b4f',
     },
     // Links in emails open the app once the host serves assetlinks.json (apps/mobile/README.md).
-    intentFilters: [
-      {
-        action: 'VIEW',
-        autoVerify: true,
-        category: ['BROWSABLE', 'DEFAULT'],
-        data: [
-          { scheme: 'https', host: 'facilitu.jonasbpa.dev', pathPrefix: '/invite/' },
-          { scheme: 'https', host: 'facilitu.jonasbpa.dev', path: '/reset-password' },
-          { scheme: 'https', host: 'facilitu.jonasbpa.dev', path: '/verify-email' },
-          { scheme: 'https', host: 'facilitu.jonasbpa.dev', path: '/confirm-email' },
-        ],
-      },
-    ],
-    ...(process.env.GOOGLE_SERVICES_JSON
-      ? { googleServicesFile: process.env.GOOGLE_SERVICES_JSON }
+    ...(linkHost
+      ? {
+          intentFilters: [
+            {
+              action: 'VIEW',
+              autoVerify: true,
+              category: ['BROWSABLE', 'DEFAULT'],
+              data: [
+                { scheme: 'https', host: linkHost, pathPrefix: '/invite/' },
+                { scheme: 'https', host: linkHost, path: '/reset-password' },
+                { scheme: 'https', host: linkHost, path: '/verify-email' },
+                { scheme: 'https', host: linkHost, path: '/confirm-email' },
+              ],
+            },
+          ],
+        }
       : {}),
+    ...(GOOGLE_SERVICES_JSON ? { googleServicesFile: GOOGLE_SERVICES_JSON } : {}),
   },
   ios: {
-    bundleIdentifier: 'dev.jonasbpa.facilitu',
+    ...(bundleIdentifier ? { bundleIdentifier } : {}),
     supportsTablet: false,
   },
   web: { bundler: 'metro', output: 'single' },
@@ -60,8 +67,8 @@ const config: ExpoConfig = {
     ],
   ],
   extra: {
-    apiUrl: process.env.EXPO_PUBLIC_API_URL ?? 'https://facilitu.jonasbpa.dev',
-    eas: { projectId: EAS_PROJECT_ID },
+    apiUrl: apiUrl.origin,
+    ...(EAS_PROJECT_ID ? { eas: { projectId: EAS_PROJECT_ID } } : {}),
   },
 };
 
