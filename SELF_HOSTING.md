@@ -78,13 +78,15 @@ For a source install, use `deploy/compose.self-host.yml` in place of `deploy/com
 
 Meu Pluggy's free API path is for reading your own banking data, with up to five connections for personal, non-commercial use. Each operator uses their own Pluggy development application and Meu Pluggy account. Meu Pluggy refreshes the data every 24 hours. For unsupported banks or additional accounts, use manual accounts and imports.
 
+[Back up PostgreSQL](#back-up) before reconnecting, replacing an item or removing a connection. Removing a connection in Facilitu deletes its linked accounts, all transactions on those accounts and their stored credit card bills. Facilitu deletes the same records when it processes Pluggy's `item/deleted` webhook, which you register in step 5. You can also export the transactions as CSV or XLSX for a separate copy.
+
 1. Connect and authorize each bank in Meu Pluggy.
 2. Sign in to the Pluggy Dashboard with the same account. Under **Applications**, create a development application and put its client ID and client secret in `PLUGGY_CLIENT_ID` and `PLUGGY_CLIENT_SECRET`.
 3. In the application's **Demo** tab, choose **Connect Account**, select the **MeuPluggy** connector and sign in. If you use a custom connector selection, enable MeuPluggy there first.
 4. Copy each `itemId` from **Connected Items** on the Demo page. After rerunning Compose with the Pluggy credentials, open **Contas** in Facilitu and add each connection using its item ID.
 5. For webhook-driven sync, generate `PLUGGY_WEBHOOK_SECRET` and rerun Compose. In the application's **Webhooks** tab in Pluggy, register `https://app.example.com/api/webhooks/pluggy` for event `all`. Add the custom `x-facilitu-webhook-secret` header with that value. Daily reconciliation also runs independently of webhooks.
 
-The app warns before authorization expires. To renew the application's authorization, repeat step 3. Check the resulting item ID in Pluggy before resuming sync. Bank-level consent may also need renewal in Meu Pluggy. If the item ID changes, retain the original records and check your options in [Discussions Q&A](https://github.com/jonasbpa/facilitu/discussions/categories/q-a) before replacing the connection. [Pluggy's personal-use guide](https://docs.pluggy.ai/en/docs/guides/meu-pluggy-personal-use) · [Webhook reference](https://docs.pluggy.ai/en/docs/developer-tools/webhooks-ref)
+The app warns before authorization expires. To renew the application's authorization, repeat step 3. Check the resulting item ID in Pluggy before resuming sync. Bank-level consent may also need renewal in Meu Pluggy. If the item ID changes, check your options in [Discussions Q&A](https://github.com/jonasbpa/facilitu/discussions/categories/q-a) before removing the old connection. [Pluggy's personal-use guide](https://docs.pluggy.ai/en/docs/guides/meu-pluggy-personal-use) · [Webhook reference](https://docs.pluggy.ai/en/docs/developer-tools/webhooks-ref)
 
 ## Optional integrations
 
@@ -132,7 +134,7 @@ Check that the command succeeded before copying the dump to encrypted storage. A
 
 ### Test a restore
 
-1. On an isolated host or project, use the same release and database owner as the backup. Restore the operator configuration securely, set a separate origin, and keep outbound integrations and the app services stopped while restoring. Provision a fresh PostgreSQL volume and start only `postgres`.
+1. On an isolated host or project, use the same release and database owner as the backup. Restore the operator configuration securely, set a separate `APP_ORIGIN`, and keep outbound integrations and the app services stopped while restoring. On the same host as production, use a distinct Compose project name, set unused `API_PORT` and `WEB_PORT` values in the copied `.env`, and point the reverse proxy for the restore origin at those ports. Provision a fresh PostgreSQL volume and start only `postgres`.
 2. In the target database, create the `facilitu_app` role and grant it to the database owner before restoring. Use `CREATE ROLE facilitu_app NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE; GRANT facilitu_app TO CURRENT_USER;` on a fresh server. Preserve any additional roles your installation uses. Restore the dump into the empty database with `pg_restore --exit-on-error`, preserving ownership and privileges.
 3. Start the matching stack on the isolated origin with external integrations disabled at the network boundary. Check `/api/health/ready`, sign-in, household membership and private-account visibility. If you use LLM keys, verify their sealing secret is available for recovery. Reopen integrations only on the intended instance.
 
