@@ -13,14 +13,35 @@ chmod 600 .env
 
 Set `APP_ORIGIN` to your HTTPS origin. Generate independent values with `openssl rand -hex 32` for `POSTGRES_PASSWORD`, `AUTH_SECRET`, and `BOOTSTRAP_TOKEN`. Keep these values private. The database password is interpolated into a URL, so use URL-safe characters.
 
-Build and start the app:
+Start the app from a released version or build it from your checkout.
+
+### Run a released version
+
+Each [release](https://github.com/jonasbpa/facilitu/releases) publishes the `api`, `worker`, `migrate` and `web` images for `linux/amd64` and `linux/arm64` as `ghcr.io/jonasbpa/facilitu-<service>`, tagged with the version (for example `0.1.0`) and `latest`. Set `FACILITU_VERSION` in `.env` to the release without the leading `v`, check out the matching tag so the compose files match the images, then pull and start:
+
+```sh
+git checkout v0.1.0
+docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml pull
+docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml \
+  up -d --wait api worker web
+```
+
+To upgrade, read the release notes, check out the new tag, change `FACILITU_VERSION` and repeat both commands. Pin a version rather than `latest` so each upgrade is a deliberate step. Images carry build provenance; verify one with `gh attestation verify oci://ghcr.io/jonasbpa/facilitu-api:0.1.0 --repo jonasbpa/facilitu`.
+
+The released `web` image has no Android App Links file. If you ship the Android app, build the images from your checkout instead, with `ANDROID_PACKAGE` and `ANDROID_CERT_SHA256` set.
+
+### Build from your checkout
 
 ```sh
 docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.self-host.yml \
   up -d --build --wait api worker web
 ```
 
-Compose starts PostgreSQL and Redis, applies migrations, and waits for the app services. The API and web ports are bound to loopback, and the data services live on an internal network. Keep the named volumes across upgrades and back up PostgreSQL with `pg_dump` and a restore process you have tested. Repeat the command after checking out an updated release or changing settings.
+Repeat the command after checking out an updated release or changing settings.
+
+### What Compose runs
+
+Compose starts PostgreSQL and Redis, applies migrations, and waits for the app services. The API and web ports are bound to loopback, and the data services live on an internal network. Keep the named volumes across upgrades and back up PostgreSQL with `pg_dump` and a restore process you have tested.
 
 ## Serve HTTPS
 

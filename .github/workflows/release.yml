@@ -1,0 +1,48 @@
+name: Release
+
+# Release Please reads the conventional commits on main and keeps a release pull request open with
+# the next version and its CHANGELOG.md entry. Merging that pull request tags vX.Y.Z, creates the
+# GitHub Release and publishes the container images. The SSH rollout in deploy.yml is separate.
+on:
+  push:
+    branches: [main]
+
+# One release run at a time; never cancel one halfway through tagging or publishing.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release-please:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # A release created with GITHUB_TOKEN does not trigger other workflows, so call the image
+  # workflow directly instead of relying on its release event.
+  images:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+      packages: write
+    uses: ./.github/workflows/images.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}

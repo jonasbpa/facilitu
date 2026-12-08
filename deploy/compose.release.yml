@@ -1,0 +1,12 @@
+# Compose override for running a released version from GHCR instead of building from a checkout.
+# Set FACILITU_VERSION in .env to a release without the leading "v" (for example 0.1.0); see
+# https://github.com/jonasbpa/facilitu/releases. Paths are relative to deploy/compose.yml.
+services:
+  migrate:
+    image: ghcr.io/jonasbpa/facilitu-migrate:${FACILITU_VERSION:?set FACILITU_VERSION to a release such as 0.1.0}
+  api:
+    image: ghcr.io/jonasbpa/facilitu-api:${FACILITU_VERSION:?set FACILITU_VERSION to a release such as 0.1.0}
+  worker:
+    image: ghcr.io/jonasbpa/facilitu-worker:${FACILITU_VERSION:?set FACILITU_VERSION to a release such as 0.1.0}
+  web:
+    image: ghcr.io/jonasbpa/facilitu-web:${FACILITU_VERSION:?set FACILITU_VERSION to a release such as 0.1.0}

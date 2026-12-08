@@ -1,0 +1,251 @@
+name: Images
+
+# Builds the api, worker, migrate and web images of a release for linux/amd64 and linux/arm64 and
+# pushes them to GHCR as ghcr.io/<owner>/facilitu-<service>:<version> (and :latest for the newest
+# release). Each architecture builds on a native runner; a final job joins them into one
+# multi-arch tag and attests its build provenance.
+#
+# release.yml calls this after Release Please creates a release. A release published by hand runs
+# it through the release event, and a manual run rebuilds the images of an existing tag.
+on:
+  release:
+    types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag, for example v0.1.0
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish, for example v0.1.0
+        required: true
+        type: string
+
+concurrency:
+  group: images-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      registry: ${{ steps.meta.outputs.registry }}
+      latest: ${{ steps.meta.outputs.latest }}
+    steps:
+      - id: meta
+        env:
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+          OWNER: ${{ github.repository_owner }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Expected a release tag such as v1.2.3, got: $TAG" >&2
+            exit 1
+          fi
+          # :latest follows the repository's latest release, so rebuilding an older tag or a
+          # prerelease never moves it backwards.
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
+          latest=false
+          if [ "$newest" = "$TAG" ]; then latest=true; fi
+          {
+            echo "tag=$TAG"
+            echo "version=${TAG#v}"
+            echo "registry=ghcr.io/${OWNER,,}"
+            echo "latest=$latest"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    name: Build ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      REGISTRY: ${{ needs.prepare.outputs.registry }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PLATFORM: linux/${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+
+      - id: labels
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          {
+            echo 'value<<EOF'
+            echo "org.opencontainers.image.source=$SOURCE"
+            echo "org.opencontainers.image.url=$SOURCE"
+            echo "org.opencontainers.image.licenses=AGPL-3.0-or-later"
+            echo "org.opencontainers.image.version=$VERSION"
+            echo "org.opencontainers.image.revision=$(git rev-parse HEAD)"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # Each image is pushed by digest only; the merge job tags the multi-arch index. The four
+      # builds share the build stage through this runner's builder.
+      - id: api
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: api
+          platforms: ${{ env.PLATFORM }}
+          labels: |
+            ${{ steps.labels.outputs.value }}
+            org.opencontainers.image.title=facilitu-api
+            org.opencontainers.image.description=Facilitu API (NestJS)
+          outputs: type=image,name=${{ env.REGISTRY }}/facilitu-api,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=release-${{ matrix.arch }}
+          cache-to: type=gha,scope=release-${{ matrix.arch }},mode=max
+
+      - id: worker
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: worker
+          platforms: ${{ env.PLATFORM }}
+          labels: |
+            ${{ steps.labels.outputs.value }}
+            org.opencontainers.image.title=facilitu-worker
+            org.opencontainers.image.description=Facilitu background worker (NestJS, BullMQ)
+          outputs: type=image,name=${{ env.REGISTRY }}/facilitu-worker,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=release-${{ matrix.arch }}
+
+      - id: migrate
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: migrate
+          platforms: ${{ env.PLATFORM }}
+          labels: |
+            ${{ steps.labels.outputs.value }}
+            org.opencontainers.image.title=facilitu-migrate
+            org.opencontainers.image.description=Facilitu database migrations (Prisma)
+          outputs: type=image,name=${{ env.REGISTRY }}/facilitu-migrate,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=release-${{ matrix.arch }}
+
+      # Built without ANDROID_PACKAGE / ANDROID_CERT_SHA256: Android App Links are specific to an
+      # instance, so operators who ship the Android app build the web image themselves.
+      - id: web
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: web
+          platforms: ${{ env.PLATFORM }}
+          labels: |
+            ${{ steps.labels.outputs.value }}
+            org.opencontainers.image.title=facilitu-web
+            org.opencontainers.image.description=Facilitu web app (static build on unprivileged nginx)
+          outputs: type=image,name=${{ env.REGISTRY }}/facilitu-web,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=release-${{ matrix.arch }}
+
+      - name: Record digests
+        env:
+          API: ${{ steps.api.outputs.digest }}
+          WORKER: ${{ steps.worker.outputs.digest }}
+          MIGRATE: ${{ steps.migrate.outputs.digest }}
+          WEB: ${{ steps.web.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          printf '%s' "$API" > "$RUNNER_TEMP/digests/api"
+          printf '%s' "$WORKER" > "$RUNNER_TEMP/digests/worker"
+          printf '%s' "$MIGRATE" > "$RUNNER_TEMP/digests/migrate"
+          printf '%s' "$WEB" > "$RUNNER_TEMP/digests/web"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digests-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    needs: [prepare, build]
+    name: Publish ${{ matrix.service }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+      packages: write
+    strategy:
+      matrix:
+        service: [api, worker, migrate, web]
+    env:
+      IMAGE: ${{ needs.prepare.outputs.registry }}/facilitu-${{ matrix.service }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      LATEST: ${{ needs.prepare.outputs.latest }}
+      SERVICE: ${{ matrix.service }}
+      SOURCE: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digests-*
+          path: ${{ runner.temp }}/digests
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - id: index
+        run: |
+          tags=(--tag "$IMAGE:$VERSION")
+          if [ "$LATEST" = true ]; then tags+=(--tag "$IMAGE:latest"); fi
+          sources=()
+          for arch in amd64 arm64; do
+            sources+=("$IMAGE@$(cat "$RUNNER_TEMP/digests/digests-$arch/$SERVICE")")
+          done
+          docker buildx imagetools create "${tags[@]}" \
+            --annotation "index:org.opencontainers.image.source=$SOURCE" \
+            --annotation "index:org.opencontainers.image.licenses=AGPL-3.0-or-later" \
+            --annotation "index:org.opencontainers.image.version=$VERSION" \
+            --annotation "index:org.opencontainers.image.description=Facilitu $SERVICE image" \
+            "${sources[@]}"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+
+      # Artifact attestations need a public repository (or GitHub Enterprise Cloud for private ones).
+      - if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true
