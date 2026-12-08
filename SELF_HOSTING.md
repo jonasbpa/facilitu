@@ -46,9 +46,9 @@ The web container sends its own Content Security Policy and other security heade
 
 ## Create the first household
 
-Open your instance and choose **Criar conta**. Enter a password, household name, and the value of `BOOTSTRAP_TOKEN` in **Código de configuração**. Your account becomes the household owner. Once setup is complete, configured OAuth providers follow the instance's signup mode.
+Open your instance and choose **Criar conta**. Enter a password, household name, and the value of `BOOTSTRAP_TOKEN` in **Código de configuração**. Your account becomes the household owner.
 
-Once the household exists, clear `BOOTSTRAP_TOKEN` and rerun Compose to remove the token from the running API. With the default `SIGNUP_MODE=invite`, share invite links from the household settings to add members.
+Once the household exists, clear `BOOTSTRAP_TOKEN` and rerun Compose to remove the token from the running API. New accounts require an invitation by default, including when signing up through Google or GitHub. Share invite links from household settings to add members. Set `SIGNUP_MODE=open` explicitly to allow public registration.
 
 ## Connect banks with Pluggy
 

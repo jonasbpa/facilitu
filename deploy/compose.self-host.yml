@@ -1,6 +1,7 @@
 # Compose override for building from a checkout. Paths are relative to deploy/compose.yml.
 services:
   api:
+    # Inherits the invite-only signup default from compose.yml.
     build:
       context: ..
       dockerfile: deploy/Dockerfile

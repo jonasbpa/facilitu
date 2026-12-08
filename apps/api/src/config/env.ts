@@ -63,7 +63,7 @@ export const envSchema = z
     /** Sessions expire after this many days without a refresh. */
     SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
     /**
-     * After setup, `invite` requires an invite and `open` allows anyone to sign up.
+     * After setup, signup requires an invite unless `open` is set explicitly.
      */
     SIGNUP_MODE: z.enum(['invite', 'open']).default('invite'),
     /** Required to create the first household. Generate with `openssl rand -hex 32`. */

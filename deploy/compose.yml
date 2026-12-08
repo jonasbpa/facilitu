@@ -79,6 +79,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-log}
       LOG_FORMAT: json
       AUTH_SECRET: ${AUTH_SECRET:?}
+      # Require invitations after setup unless open signup is explicitly enabled.
       SIGNUP_MODE: ${SIGNUP_MODE:-invite}
       BOOTSTRAP_TOKEN: ${BOOTSTRAP_TOKEN:-}
       # Use resend with a verified domain to send mail. Invites can also be shared by link.

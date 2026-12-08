@@ -80,6 +80,8 @@ Emails (verification, password reset, invites) land in Mailpit at <http://localh
 
 Before creating the first account, set `BOOTSTRAP_TOKEN` in `apps/api/.env` to a value generated with `openssl rand -hex 32`. Restart the API if it is running. Enter the token in **Código de configuração** on the sign-up page.
 
+After the first account, new accounts require an invitation by default, including when signing up through Google or GitHub. Set `SIGNUP_MODE=open` explicitly to allow public registration.
+
 The tests that need real services (row-level security, auth, sync) run when `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set, as CI does. Locally, put them in a gitignored `.env.test` in `apps/api`, `apps/worker` and `packages/db`, pointing at a database you do not mind truncating (the db and worker tests append their own suffix to the database name):
 
 ```sh
