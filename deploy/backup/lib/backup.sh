@@ -102,25 +102,6 @@ MIGRATION=$(psql -XAtq --no-password -c "SELECT migration_name FROM _prisma_migr
   WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY finished_at DESC LIMIT 1" \
   2>/dev/null) || MIGRATION=unknown
 
-# --- redis (optional) -----------------------------------------------------------------------------
-STAGE=redis
-REDIS_INCLUDED=false
-REDIS_SNAPSHOT_AT=
-if is_true "${BACKUP_REDIS_RDB:-false}"; then
-  RDB=${BACKUP_REDIS_RDB_PATH:-/redis-data/dump.rdb}
-  [ -r "$RDB" ] || fail "BACKUP_REDIS_RDB is on but the RDB file is not readable"
-  if ! mkdir "$BUNDLE/redis" || ! cp "$RDB" "$BUNDLE/redis/dump.rdb"; then
-    fail "could not copy the RDB file"
-  fi
-  _mtime=$(stat -c %Y "$BUNDLE/redis/dump.rdb")
-  REDIS_SNAPSHOT_AT=$(date -u -d "@$_mtime" +%Y-%m-%dT%H:%M:%SZ)
-  REDIS_INCLUDED=true
-  _age=$(((NOW - _mtime) / 3600))
-  if [ "$_age" -ge "${BACKUP_REDIS_MAX_AGE_HOURS:-24}" ]; then
-    log "warning: the Redis snapshot is ${_age}h old"
-  fi
-fi
-
 # --- manifest -------------------------------------------------------------------------------------
 STAGE=manifest
 cd "$BUNDLE" || fail "cannot enter the staging directory"
@@ -140,8 +121,6 @@ RCLONE_VERSION=$(rclone version 2>/dev/null | head -n 1)
   printf '  "database": "%s",\n' "$(json_escape "$PGDATABASE")"
   printf '  "serverVersion": "%s",\n' "$(json_escape "$SERVER_VERSION")"
   printf '  "lastMigration": "%s",\n' "$(json_escape "${MIGRATION:-none}")"
-  printf '  "redisIncluded": %s,\n' "$REDIS_INCLUDED"
-  printf '  "redisSnapshotAt": "%s",\n' "$REDIS_SNAPSHOT_AT"
   printf '  "tools": {\n'
   printf '    "backupImage": "%s",\n' "$(json_escape "${FACILITU_BACKUP_VERSION:-dev}")"
   printf '    "pgDump": "%s",\n' "$(json_escape "$PG_DUMP_VERSION")"

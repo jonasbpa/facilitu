@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end test of the backup image against throwaway containers: PostgreSQL 18 with RLS and
-# binary rows, MinIO as the S3 target, Redis for the optional RDB copy and a tiny HTTP sink that
-# records alert requests. It backs up, restores into a new database and into a fresh server,
+# binary rows, MinIO as the S3 target and a tiny HTTP sink that records alert requests. It backs up, restores into a new database and into a fresh server,
 # compares row counts and checksums, and checks the refusals, failure alerts and pruning.
 #
 # Needs only Docker. From the repository root:
@@ -14,7 +13,6 @@ ID="fbt-$$-${RANDOM}"
 NET="$ID-net"
 IMAGE=${BACKUP_TEST_IMAGE:-facilitu-backup:test}
 PG_IMAGE=${PG_IMAGE:-postgres:18-alpine}
-REDIS_IMAGE=${REDIS_IMAGE:-redis:7-alpine}
 MINIO_IMAGE=${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
 SINK_IMAGE=${SINK_IMAGE:-alpine:3.25}
 PG_PASSWORD=pg-secret-6f1d2c
@@ -24,8 +22,8 @@ TMP=$(mktemp -d)
 PASSED=0
 
 cleanup() {
-  docker rm -f "$ID-pg" "$ID-pg2" "$ID-minio" "$ID-redis" "$ID-sink" >/dev/null 2>&1 || true
-  docker volume rm "$ID-redis-data" "$ID-local" >/dev/null 2>&1 || true
+  docker rm -f "$ID-pg" "$ID-pg2" "$ID-minio" "$ID-sink" >/dev/null 2>&1 || true
+  docker volume rm "$ID-local" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
   rm -rf "$TMP"
 }
@@ -55,9 +53,6 @@ for name in pg pg2; do
 done
 docker run -d --name "$ID-minio" --network "$NET" --network-alias minio \
   -e MINIO_ROOT_USER=backup-test -e MINIO_ROOT_PASSWORD="$S3_SECRET" "$MINIO_IMAGE" server /data >/dev/null
-docker volume create "$ID-redis-data" >/dev/null
-docker run -d --name "$ID-redis" --network "$NET" -v "$ID-redis-data:/data" "$REDIS_IMAGE" \
-  redis-server --appendonly yes >/dev/null
 # Answers every request with 200 and appends it to a log.
 docker run -d --name "$ID-sink" --network "$NET" --network-alias sink "$SINK_IMAGE" sh -c \
   'while true; do printf "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" |
@@ -72,10 +67,6 @@ wait_pg() {
 }
 wait_pg "$ID-pg"
 wait_pg "$ID-pg2"
-for _ in $(seq 30); do
-  docker exec "$ID-redis" redis-cli ping >/dev/null 2>&1 && break
-  sleep 1
-done
 
 psql_in() { docker exec -i "$1" psql -X -q -v ON_ERROR_STOP=1 -U facilitu -d "$2" "${@:3}"; }
 
@@ -119,9 +110,6 @@ SQL
 SOURCE=$(fingerprint "$ID-pg" facilitu)
 echo "$SOURCE"
 
-docker exec "$ID-redis" redis-cli set bull:test:marker 1 >/dev/null
-docker exec "$ID-redis" redis-cli save >/dev/null
-
 step "keys and bucket"
 docker run --rm "$IMAGE" age-keygen >"$TMP/identity" 2>/dev/null
 docker run --rm "$IMAGE" age-keygen >"$TMP/other-identity" 2>/dev/null
@@ -150,12 +138,12 @@ for _ in $(seq 30); do
   sleep 1
 done
 
-step "backup to S3 with every tier due today and the Redis RDB"
+step "backup to S3 with every tier due today"
 DOW=$(date -u +%u)
 DOM=$(date -u +%d | sed 's/^0//')
 [ "$DOM" -le 28 ] || DOM=0
 backup_run "${S3_ENV[@]}" -e BACKUP_WEEKLY_DAY="$DOW" -e BACKUP_MONTHLY_DAY="$DOM" \
-  -e BACKUP_REDIS_RDB="${TEST_REDIS:-true}" -v "$ID-redis-data:/redis-data:ro" "$IMAGE" run 2>&1 |
+  "$IMAGE" run 2>&1 |
   tee "$TMP/backup.log"
 grep -q 'done in' "$TMP/backup.log" || fail "backup did not finish"
 ok "backup finished"
@@ -202,18 +190,13 @@ restore_run -e PGHOST=postgres "${S3_ENV[@]}" "$IMAGE" restore latest \
 [ "$(fingerprint "$ID-pg" facilitu_restore)" = "$SOURCE" ] || fail "--force restore differs"
 ok "--force restore matches"
 
-step "restore into a fresh server with globals, and the Redis RDB"
-mkdir "$TMP/out"
-chmod 0777 "$TMP/out"
-restore_run -e PGHOST=postgres2 "${S3_ENV[@]}" -v "$TMP/out:/out" "$IMAGE" restore latest \
-  --identity /keys/identity --target-db facilitu --with-globals \
-  ${TEST_REDIS_OUT---redis-rdb-out /out/dump.rdb}
+step "restore into a fresh server with globals"
+restore_run -e PGHOST=postgres2 "${S3_ENV[@]}" "$IMAGE" restore latest \
+  --identity /keys/identity --target-db facilitu --with-globals
 [ "$(fingerprint "$ID-pg2" facilitu)" = "$SOURCE" ] || fail "fresh server restore differs"
 psql_in "$ID-pg2" facilitu -A -t -c "SELECT rolname FROM pg_roles WHERE rolname = 'facilitu_app'" |
   grep -q facilitu_app || fail "facilitu_app role missing after --with-globals"
-docker run --rm -v "$TMP/out:/out:ro" "$REDIS_IMAGE" redis-check-rdb /out/dump.rdb >/dev/null ||
-  fail "restored RDB does not check"
-ok "fresh server restored with the app role; RDB is valid"
+ok "fresh server restored with the app role"
 
 step "a wrong identity fails"
 if restore_run -e PGHOST=postgres "${S3_ENV[@]}" "$IMAGE" restore latest \

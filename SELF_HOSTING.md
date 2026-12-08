@@ -94,6 +94,8 @@ See [Pluggy's personal-use guide](https://docs.pluggy.ai/en/docs/guides/meu-plug
 
 The optional `backup` service writes one encrypted archive a day and uploads it to an S3-compatible bucket (Cloudflare R2, Backblaze B2, AWS S3, MinIO) or a local volume. It is off unless you enable it. Each archive holds a `pg_dump` custom-format dump of the Facilitu database, the cluster roles and grants (`pg_dumpall --globals-only --no-role-passwords`), and a manifest with versions and SHA-256 checksums. Profile photos and household images are stored in PostgreSQL, so the dump includes them.
 
+Redis is not in the archives. It holds BullMQ job queues, schedules and caches. After a restore, the app starts with an empty Redis, recreates its schedules, and the daily reconcile job brings bank data up to date. Replaying jobs from an old snapshot could repeat work that already ran.
+
 The archive is compressed with zstd and encrypted with [age](https://age-encryption.org) to public keys you choose. The server holds only the public keys. Without a matching private key, nobody can read the archives, including you. The plaintext dump exists only in the container's private in-memory `/work` directory and is deleted before upload.
 
 The archives do not contain `.env`. Keep `POSTGRES_PASSWORD`, `AUTH_SECRET`, `AI_KEY_SECRET`, the VAPID pair and your provider keys in a password manager. A restore without the original `AUTH_SECRET` signs everyone out and turns off 2FA. Without the original `AI_KEY_SECRET`, households must enter their LLM keys again.
