@@ -1,15 +1,21 @@
 import type { AccountType, ConnectionStatus } from '@facilitu/contracts';
-import { normalizeProviderAmount, toCents, todayIn } from '@facilitu/domain';
+import { type Cents, negateCents, toCents, todayIn, withDirection } from '@facilitu/domain';
 import type { Redis } from 'ioredis';
 
 import {
-  type FinancialDataProvider,
+  type BankConnector,
+  type ConnectionReader,
+  type ConnectionRef,
+  type ConnectorCapabilities,
   ProviderError,
   type ProviderAccount,
+  type ProviderAccountRef,
   type ProviderBill,
   type ProviderItem,
   type ProviderTransaction,
-} from './financial-data-provider.js';
+  type SyncPage,
+  type SyncRequest,
+} from './connector.js';
 
 /** Fields of the Pluggy API this provider reads (docs.pluggy.ai, API reference). */
 interface PluggyItem {
@@ -74,7 +80,7 @@ const API_KEY_CACHE = 'facilitu:pluggy:api-key';
 const API_KEY_TTL_SECONDS = 100 * 60;
 const HOUSEHOLD_TIME_ZONE = 'America/Sao_Paulo';
 
-export interface PluggyProviderOptions {
+export interface PluggyConnectorOptions {
   clientId: string | undefined;
   clientSecret: string | undefined;
   baseUrl: string;
@@ -119,6 +125,28 @@ function dayOf(value: string | null | undefined): number | null {
   return date ? Number(date.slice(8, 10)) : null;
 }
 
+/**
+ * Applies our sign convention (negative = money out) to a Pluggy amount.
+ *
+ * - Bank accounts: `type` decides the direction when present, whatever the sign of `amount`.
+ * - Credit cards: Pluggy reports purchases as positive amounts (the debt grows) and payments
+ *   or refunds as negative, so the sign flips.
+ *
+ * The card convention comes from Pluggy's examples and is to be confirmed per bank against
+ * real data (docs/architecture.md); it lives only here so a correction is one change.
+ */
+export function pluggyAmountCents(
+  amount: number,
+  type: string | null | undefined,
+  accountType: AccountType,
+): Cents {
+  const value = toCents(amount);
+  if (accountType === 'CREDIT_CARD') return negateCents(value);
+  if (type === 'DEBIT') return withDirection(value, 'out');
+  if (type === 'CREDIT') return withDirection(value, 'in');
+  return value;
+}
+
 const cents = (value: number | null | undefined) =>
   value === null || value === undefined ? null : toCents(value);
 
@@ -136,16 +164,23 @@ export const pluggyMappers = {
     };
   },
 
-  account(account: PluggyAccount): ProviderAccount {
+  account(account: PluggyAccount, observedAt = new Date()): ProviderAccount {
     const type = accountType(account);
-    const balance = cents(account.balance) ?? 0;
+    const balance = cents(account.balance);
     return {
       externalId: account.id,
       type,
       name: account.marketingName || account.name || type,
       number: account.number ? account.number.replace(/\D/g, '').slice(-4) || null : null,
-      // Pluggy reports what a card owes as a positive balance.
-      balanceCents: type === 'CREDIT_CARD' ? -balance : balance,
+      // Pluggy reports what a card owes as a positive balance. No balance is no balance, not 0.
+      balance:
+        balance === null
+          ? null
+          : {
+              cents: type === 'CREDIT_CARD' ? negateCents(balance) : balance,
+              currency: 'BRL',
+              observedAt,
+            },
       creditLimitCents: cents(account.creditData?.creditLimit),
       availableCreditCents: cents(account.creditData?.availableCreditLimit),
       closingDay: dayOf(account.creditData?.balanceCloseDate),
@@ -158,11 +193,7 @@ export const pluggyMappers = {
       externalId: transaction.id,
       // Pluggy dates are instants (local midnight in UTC); the household's calendar day counts.
       date: todayIn(HOUSEHOLD_TIME_ZONE, new Date(transaction.date)),
-      amountCents: normalizeProviderAmount({
-        amount: transaction.amount,
-        type: transaction.type ?? null,
-        accountType: type,
-      }),
+      amountCents: pluggyAmountCents(transaction.amount, transaction.type, type),
       status: transaction.status === 'PENDING' ? 'PENDING' : 'POSTED',
       descriptionRaw: (transaction.descriptionRaw || transaction.description || '').trim() || '-',
       merchantName: transaction.merchant?.name || transaction.merchant?.businessName || null,
@@ -189,25 +220,73 @@ export const pluggyMappers = {
   },
 };
 
+/** Pluggy as the registry sees it: one connection is one Pluggy item. */
+export const PLUGGY_CAPABILITIES: ConnectorCapabilities = {
+  balances: true,
+  transactions: { bank: true, card: true },
+  // The Bills product allows 30 calls a month per institution (docs/architecture.md).
+  bills: { refreshHours: 20 },
+  positions: false,
+  investmentMovements: false,
+  // Bounded by SYNC_HISTORY_DAYS (at most 365) and Pluggy's monthly limits, not declared here.
+  maxHistoryDays: null,
+  events: ['webhook', 'polling'],
+};
+
+/** Opaque page token: where the next page of `/v2/transactions` lives. */
+interface TransactionCursor {
+  path: string;
+  query: Record<string, string>;
+}
+
+function encodeCursor(cursor: TransactionCursor): string {
+  return Buffer.from(JSON.stringify(cursor)).toString('base64url');
+}
+
+function decodeCursor(token: string): TransactionCursor {
+  try {
+    const cursor = JSON.parse(
+      Buffer.from(token, 'base64url').toString('utf8'),
+    ) as TransactionCursor;
+    if (typeof cursor.path === 'string' && cursor.path.startsWith('/') && cursor.query) {
+      return cursor;
+    }
+  } catch {
+    // Falls through to the error below.
+  }
+  throw new ProviderError('PROVIDER_UNAVAILABLE', false, 'Invalid transactions page token');
+}
+
 /**
  * Pluggy over plain fetch (no SDK). The API key comes from POST /auth and is cached in Redis
  * for every worker; it never leaves the backend (docs/architecture.md).
  */
-export class PluggyProvider implements FinancialDataProvider {
-  readonly name = 'pluggy';
+export class PluggyConnector implements BankConnector {
+  readonly provider = 'pluggy';
+  readonly capabilities = PLUGGY_CAPABILITIES;
   private readonly fetch: typeof fetch;
 
-  constructor(private readonly options: PluggyProviderOptions) {
+  constructor(private readonly options: PluggyConnectorOptions) {
     this.fetch = options.fetch ?? ((...args) => globalThis.fetch(...args));
   }
 
-  async getItem(externalId: string): Promise<ProviderItem> {
+  reader(connection: ConnectionRef): ConnectionReader {
+    const itemId = connection.externalId;
+    return {
+      getItem: () => this.getItem(itemId),
+      listAccounts: () => this.listAccounts(itemId),
+      listTransactions: (account, request) => this.listTransactions(account, request),
+      listBills: (account) => this.listBills(account),
+    };
+  }
+
+  private async getItem(externalId: string): Promise<ProviderItem> {
     return pluggyMappers.item(
       await this.get<PluggyItem>(`/items/${encodeURIComponent(externalId)}`),
     );
   }
 
-  async listAccounts(itemExternalId: string): Promise<ProviderAccount[]> {
+  private async listAccounts(itemExternalId: string): Promise<ProviderAccount[]> {
     const accounts: PluggyAccount[] = [];
     for (let page = 1; ; page += 1) {
       const result = await this.get<Page<PluggyAccount>>('/accounts', {
@@ -217,50 +296,58 @@ export class PluggyProvider implements FinancialDataProvider {
       accounts.push(...result.results);
       if (!result.totalPages || page >= result.totalPages) break;
     }
-    return accounts.map((account) => pluggyMappers.account(account));
+    const observedAt = new Date();
+    return accounts.map((account) => pluggyMappers.account(account, observedAt));
   }
 
-  /** GET /v2/transactions, following the `next` cursor (v1 is removed after 2026-12-31). */
-  async listTransactions(
-    account: { externalId: string; type: AccountType },
-    range: { from: string; to: string },
-  ): Promise<ProviderTransaction[]> {
-    const transactions: PluggyTransaction[] = [];
-    let query: Record<string, string> | null = {
+  /**
+   * One page of GET /v2/transactions (v1 is removed after 2026-12-31). The page token carries
+   * Pluggy's `next` cursor.
+   */
+  private async listTransactions(
+    account: ProviderAccountRef,
+    request: SyncRequest,
+  ): Promise<SyncPage<ProviderTransaction>> {
+    const query: Record<string, string> = {
       accountId: account.externalId,
-      dateFrom: range.from,
-      dateTo: range.to,
+      dateFrom: request.from,
+      dateTo: request.to,
     };
-    let path = '/v2/transactions';
-    for (let guard = 0; query && guard < 1000; guard += 1) {
-      const result: Page<PluggyTransaction> = await this.get(path, query);
-      transactions.push(...result.results);
-      const next = result.next;
-      if (!next) break;
-      // `next` is appended to the path as is (a query string); accept a bare cursor too.
-      if (next.startsWith('?')) {
-        query = Object.fromEntries(new URLSearchParams(next.slice(1)));
-      } else if (next.startsWith('http')) {
-        const url = new URL(next);
-        path = url.pathname;
-        query = Object.fromEntries(url.searchParams);
-      } else {
-        query = { ...query, after: next };
-      }
+    const cursor: TransactionCursor = request.pageToken
+      ? decodeCursor(request.pageToken)
+      : { path: '/v2/transactions', query };
+    const result = await this.get<Page<PluggyTransaction>>(cursor.path, cursor.query);
+    const items = result.results.map((transaction) =>
+      pluggyMappers.transaction(transaction, account.type),
+    );
+    const next = result.next;
+    if (!next) return { items };
+    // `next` is appended to the path as is (a query string); accept a full URL or a bare cursor.
+    let following: TransactionCursor;
+    if (next.startsWith('?')) {
+      following = {
+        path: cursor.path,
+        query: Object.fromEntries(new URLSearchParams(next.slice(1))),
+      };
+    } else if (next.startsWith('http')) {
+      const url = new URL(next);
+      following = { path: url.pathname, query: Object.fromEntries(url.searchParams) };
+    } else {
+      following = { path: cursor.path, query: { ...cursor.query, after: next } };
     }
-    return transactions.map((transaction) => pluggyMappers.transaction(transaction, account.type));
+    return { items, nextPageToken: encodeCursor(following) };
   }
 
   /**
    * GET /bills for one card. Connectors without the Bills product answer an empty page or an
    * error; both mean "derive the bills from transactions".
    */
-  async listBills(accountExternalId: string): Promise<ProviderBill[]> {
+  private async listBills(account: ProviderAccountRef): Promise<ProviderBill[]> {
     const bills: PluggyBill[] = [];
     try {
       for (let page = 1; ; page += 1) {
         const result = await this.get<Page<PluggyBill>>('/bills', {
-          accountId: accountExternalId,
+          accountId: account.externalId,
           page: String(page),
         });
         bills.push(...result.results);

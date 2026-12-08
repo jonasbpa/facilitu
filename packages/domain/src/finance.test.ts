@@ -10,7 +10,6 @@ import {
   isDateOnly,
   matchTransfers,
   merchantKeyOf,
-  normalizeProviderAmount,
   providerCategoryKey,
   systemCategories,
   systemCategoryKeys,
@@ -245,27 +244,6 @@ describe('matchTransfers', () => {
         tx('d', 'inter', '2026-11-20', 5000),
       ]),
     ).toEqual([]);
-  });
-});
-
-describe('normalizeProviderAmount', () => {
-  it('uses the transaction type on bank accounts', () => {
-    expect(
-      normalizeProviderAmount({ amount: -212.45, type: 'DEBIT', accountType: 'CHECKING' }),
-    ).toBe(-21245);
-    expect(
-      normalizeProviderAmount({ amount: 212.45, type: 'DEBIT', accountType: 'CHECKING' }),
-    ).toBe(-21245);
-    expect(
-      normalizeProviderAmount({ amount: 2482.26, type: 'CREDIT', accountType: 'SAVINGS' }),
-    ).toBe(248226);
-  });
-
-  it('flips card amounts: purchases are positive at the provider', () => {
-    expect(
-      normalizeProviderAmount({ amount: 159.2, type: 'CREDIT', accountType: 'CREDIT_CARD' }),
-    ).toBe(-15920);
-    expect(normalizeProviderAmount({ amount: -500, accountType: 'CREDIT_CARD' })).toBe(50000);
   });
 });
 

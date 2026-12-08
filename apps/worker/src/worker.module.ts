@@ -18,8 +18,8 @@ import { mailerProvider } from './insights/mailer.js';
 import { pushSenderProvider } from './insights/push.js';
 import { MonthlyReportService } from './insights/monthly-report.service.js';
 import { SnapshotService } from './insights/snapshot.service.js';
-import { FINANCIAL_DATA_PROVIDER } from './provider/financial-data-provider.js';
-import { PluggyProvider } from './provider/pluggy.provider.js';
+import { ConnectorRegistry } from './provider/connector-registry.js';
+import { PluggyConnector } from './provider/pluggy.connector.js';
 import { RealtimePublisher } from './realtime/realtime.publisher.js';
 import { ReconcileScheduler } from './sync/reconcile.scheduler.js';
 import { SyncProcessor } from './sync/sync.processor.js';
@@ -67,18 +67,21 @@ export class WorkerModule {
         InsightsProcessor,
         InsightsScheduler,
         {
-          provide: FINANCIAL_DATA_PROVIDER,
+          // One connector per `Connection.provider` (docs/connectors.md).
+          provide: ConnectorRegistry,
           inject: [WORKER_CONFIG],
           useFactory: (config: Env) =>
-            new PluggyProvider({
-              clientId: config.PLUGGY_CLIENT_ID,
-              clientSecret: config.PLUGGY_CLIENT_SECRET,
-              baseUrl: config.PLUGGY_API_URL,
-              redis: new Redis(config.REDIS_URL, {
-                connectionName: 'facilitu-worker-pluggy',
-                maxRetriesPerRequest: 1,
+            new ConnectorRegistry([
+              new PluggyConnector({
+                clientId: config.PLUGGY_CLIENT_ID,
+                clientSecret: config.PLUGGY_CLIENT_SECRET,
+                baseUrl: config.PLUGGY_API_URL,
+                redis: new Redis(config.REDIS_URL, {
+                  connectionName: 'facilitu-worker-pluggy',
+                  maxRetriesPerRequest: 1,
+                }),
               }),
-            }),
+            ]),
         },
       ],
     };
