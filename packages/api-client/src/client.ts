@@ -224,6 +224,16 @@ export function toQueryString(
   return text ? `?${text}` : '';
 }
 
+/**
+ * `url` without trailing slashes. A loop, not `/\/+$/`: that regex rescans a run of slashes once per
+ * start position, which is quadratic on a base URL with many slashes.
+ */
+function withoutTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url.charAt(end - 1) === '/') end -= 1;
+  return url.slice(0, end);
+}
+
 export function createApiClient({
   baseUrl = API_PREFIX,
   fetch: fetchImpl = (...args) => globalThis.fetch(...args),
@@ -231,7 +241,7 @@ export function createApiClient({
   onSessionExpired,
   tokens,
 }: ApiClientOptions = {}) {
-  const root = baseUrl.replace(/\/+$/, '');
+  const root = withoutTrailingSlashes(baseUrl);
   let refreshing: Promise<'ok' | 'rejected' | 'unavailable'> | null = null;
 
   /** Read per attempt: a retry after a refresh must carry the new access token. */
