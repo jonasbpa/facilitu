@@ -33,6 +33,21 @@ fetch from Pluggy ─► upsert by external id (bulk INSERT … ON CONFLICT) ─
 
 Transfer matching is critical: without it, a card bill is counted twice (the purchases on the card and the payment from checking).
 
+### Card bill payments
+
+Banks show a bill payment differently through Pluggy, so the signals go in this order: Pluggy's `operationType` (`PAGAMENTO_FATURA`/`PAGAMENTO` on the card; `ESTORNO`, `CASHBACK`, `TARIFA` are never payments), then the provider category (`Credit card payment`, `Transfer - Internal`), then the text as a hint (`packages/domain/src/card-payments.ts`).
+
+| Bank   | Bank account side                                                 | Card side                                                                                  | Notes                                                                  |
+| ------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| Inter  | "Pagamento efetuado - Pagamento Fatura", "Débito automático fatura" (Transfers) | "PAGTO DEBITO AUTOMATICO" (Transfer - Internal), "PAGAMENTO ON LINE" (Shopping) | Card side often arrives a sync or more later; PENDING rows come back POSTED under a new id. |
+| C6     | "Pgto Fat Cartao C6" (Credit card payment), "C6 BANK" (Loans)     | "Pagamento recebido" (Credit card payment), "Inclusao de Pagamento" (Transfers)            | Can send a PENDING "Inclusao" and a POSTED "Pagamento recebido" for one payment. |
+| Nubank | "Pagamento de fatura" (Transfers)                                 | "Pagamento recebido" (Credit card payment)                                                 | "Encerramento de dívida", "Crédito de …" and refunds are not payments. |
+| BB     | "Pagamento de Boleto" (Credit card payment)                       | —                                                                                          | Pays other banks' cards by boleto.                                     |
+
+Matching runs in two passes. The card pass pairs each card credit that may be a payment with an outflow of the exact amount within 5 days: bill payments first, then outflows from the card's own bank login, then untagged transfers; spending categories never. The account pass pairs the rest between bank accounts, and a bill payment never takes part in it: it waits for its card credit instead of pairing with an unrelated transfer of the same amount (a savings box redemption, a Pix to oneself).
+
+Until the card credit arrives, an unpaired bill payment from a bank account pays the bill that closed before it: any amount from the card's own bank login (partial and minimum payments), and only the bill's total, remainder or minimum from another bank. Paying at least the minimum is not overdue. A payment beyond a bill carries to the next one (paying before the closing). A PENDING row the provider stopped returning, with a POSTED row of the same amount in its place, is marked ignored (never deleted).
+
 ## Security and privacy baseline
 
 - Provider API keys only on the backend; Pluggy stores bank credentials, we store item ids.
