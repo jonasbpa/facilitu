@@ -511,8 +511,9 @@ function pendingPaymentDuplicates(
  * Bank debits whose card credit already arrived but has not paired yet (matching runs after
  * every account is synced). Each credit accounts for one debit of its amount within a few days:
  * from the card's own bank login first, or from a login with no card of its own, never a debit
- * that is another card's own payment. Returns the debits left and, for each credit, the date
- * of the debit it accounts for.
+ * that is another card's own payment. Within each of those two tiers it is a maximum matching
+ * (augmenting paths), so the nearest pair never leaves a credit and a debit both counted.
+ * Returns the debits left and, for each credit, the date of the debit it accounts for.
  */
 function withoutCountedCredits(
   payments: readonly BankBillPayment[],
@@ -521,42 +522,61 @@ function withoutCountedCredits(
 ): { remaining: BankBillPayment[]; debitDateOfCredit: Map<string, DateOnly> } {
   const connectionOf = new Map(accounts.map((account) => [account.id, account.connectionId]));
   const cardLogins = new Set(accounts.map((account) => account.connectionId).filter(Boolean));
-  const edges = credits.flatMap((credit) => {
+  const ordered = [...credits].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id),
+  );
+  /** Debits a credit may account for in a tier, closest first. */
+  const optionsOf = (credit: (typeof ordered)[number], sameLoginTier: boolean) => {
     const connectionId = connectionOf.get(credit.accountId) ?? null;
     return payments
-      .filter(
-        (payment) =>
-          credit.amountCents === -payment.amountCents &&
-          Math.abs(daysBetween(credit.date, payment.date)) <= MAX_PAYMENT_LAG_DAYS,
-      )
-      .flatMap((payment) => {
+      .filter((payment) => {
+        if (credit.amountCents !== -payment.amountCents) return false;
+        if (Math.abs(daysBetween(credit.date, payment.date)) > MAX_PAYMENT_LAG_DAYS) return false;
         const sameLogin = connectionId !== null && payment.connectionId === connectionId;
-        if (!sameLogin && payment.connectionId && cardLogins.has(payment.connectionId)) return [];
-        return [
-          {
-            credit,
-            payment,
-            rank: [sameLogin ? 0 : 1, Math.abs(daysBetween(credit.date, payment.date))],
-          },
-        ];
-      });
-  });
-  edges.sort(
-    (a, b) =>
-      (a.rank[0] ?? 0) - (b.rank[0] ?? 0) ||
-      (a.rank[1] ?? 0) - (b.rank[1] ?? 0) ||
-      a.credit.id.localeCompare(b.credit.id) ||
-      a.payment.id.localeCompare(b.payment.id),
-  );
-  const debitDateOfCredit = new Map<string, DateOnly>();
-  const counted = new Set<string>();
-  for (const { credit, payment } of edges) {
-    if (debitDateOfCredit.has(credit.id) || counted.has(payment.id)) continue;
-    debitDateOfCredit.set(credit.id, payment.date);
-    counted.add(payment.id);
+        if (sameLoginTier) return sameLogin;
+        return !sameLogin && !(payment.connectionId && cardLogins.has(payment.connectionId));
+      })
+      .sort(
+        (a, b) =>
+          Math.abs(daysBetween(credit.date, a.date)) - Math.abs(daysBetween(credit.date, b.date)) ||
+          a.date.localeCompare(b.date) ||
+          a.id.localeCompare(b.id),
+      );
+  };
+  const creditOfDebit = new Map<string, string>();
+  const debitOfCredit = new Map<string, BankBillPayment>();
+  for (const sameLoginTier of [true, false]) {
+    const options = new Map(
+      ordered
+        .filter((credit) => !debitOfCredit.has(credit.id))
+        .map((credit) => [credit.id, optionsOf(credit, sameLoginTier)]),
+    );
+    const owner = new Map<string, string>();
+    const augment = (creditId: string, seen: Set<string>): boolean => {
+      for (const payment of options.get(creditId) ?? []) {
+        if (creditOfDebit.has(payment.id) || seen.has(payment.id)) continue;
+        seen.add(payment.id);
+        const current = owner.get(payment.id);
+        if (current === undefined || augment(current, seen)) {
+          owner.set(payment.id, creditId);
+          return true;
+        }
+      }
+      return false;
+    };
+    for (const creditId of options.keys()) augment(creditId, new Set());
+    for (const [paymentId, creditId] of owner) {
+      const payment = payments.find((each) => each.id === paymentId);
+      if (!payment) continue;
+      creditOfDebit.set(paymentId, creditId);
+      debitOfCredit.set(creditId, payment);
+    }
   }
+  const debitDateOfCredit = new Map(
+    [...debitOfCredit].map(([creditId, payment]) => [creditId, payment.date]),
+  );
   return {
-    remaining: payments.filter((payment) => !counted.has(payment.id)),
+    remaining: payments.filter((payment) => !creditOfDebit.has(payment.id)),
     debitDateOfCredit,
   };
 }

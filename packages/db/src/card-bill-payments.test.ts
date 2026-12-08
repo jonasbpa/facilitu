@@ -669,4 +669,34 @@ describe('allocation edge cases', () => {
       paidCents: 27_799,
     });
   });
+
+  it('offsets unpaired credits against debits without leaving one counted twice', async () => {
+    const credit = (date: string) =>
+      cardRow({
+        accountId: 'inter',
+        date,
+        amountCents: 10_000,
+        descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+        providerCategory: 'Transfer - Internal',
+      });
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-10-15', amountCents: -10_000 }),
+        cardRow({ accountId: 'inter', date: '2026-11-15', amountCents: -20_000 }),
+        credit('2026-11-30'),
+        credit('2026-12-05'),
+      ],
+      bills: [bill('inter', '2026-11-07', 10_000), bill('inter', '2026-12-07', 20_000)],
+      bank: [
+        bankPayment('login-inter', '2026-11-26', 10_000),
+        bankPayment('login-inter', '2026-11-30', 10_000),
+      ],
+    };
+    const bills = await billsOn(world, '2026-12-09', 'inter');
+    // 20,000 paid in all: November settled, December has the 10,000 carried, not 20,000.
+    expect(billOf(bills, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 10_000 });
+    expect(billOf(bills, '2026-12').paidCents).toBe(10_000);
+    expect(billOf(bills, '2026-12').status).not.toBe('PAID');
+  });
 });
