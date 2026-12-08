@@ -26,6 +26,10 @@ Set the repository variable `DEPLOY_ENABLED` to `true` when the host is ready. S
 
 The workflow runs CI, builds the four image targets natively on arm64, and streams them to the server. It copies `compose.yml` and `deploy.sh`, runs database migrations, and waits for the app services to become healthy.
 
+## Optional backups
+
+The workflow ships only the `api`, `worker`, `migrate` and `web` images and restarts only those services. It copies `compose.yml` with the `backup` service, which stays off until you enable its profile. To enable backups on this host, first get the image: pull a released `ghcr.io/jonasbpa/facilitu-backup` by digest and tag it `facilitu-backup:current`, or build it with `docker build -t facilitu-backup:current deploy/backup`. Then add `COMPOSE_PROFILES=backup` and the backup settings to `.env`, and start it with `docker compose up -d backup`. Rebuild or pull it again when the backup scripts change. See [Backups](../SELF_HOSTING.md#backups).
+
 ## Verify and roll back
 
 After a server change on `main` or a manual workflow run on `main`, check the workflow and health endpoints:
