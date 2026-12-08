@@ -10,7 +10,7 @@ Copy the repository's [environment template](../.env.example) to `.env` in the d
 
 [The nginx example](host/nginx/) routes `/api/` and `/socket.io/` to the API and forwards everything else to the web container. Place the two snippet files under `/etc/nginx/snippets/`. Install the site in your nginx configuration, set the hostname and certificates for your instance, and match the upstream ports to your Compose bindings. Test it with `nginx -t` and reload nginx.
 
-The web container sends the web security headers. Once the new web image is active, remove the security-headers snippet from the host's web location to avoid duplicate headers. Keep the includes for the API and socket locations. If rolling back to a web image that predates this change, restore the host include for the web location first.
+After the new web image is live, remove the `facilitu-security-headers.conf` include from the host nginx web location so the container's WebSocket policy takes effect. Keep the include in `/api/` and `/socket.io/`. Run `nginx -t` and reload nginx.
 
 ## GitHub Actions
 
@@ -35,4 +35,4 @@ curl -fsS https://app.example.com/api/health
 curl -fsS https://app.example.com/api/health/ready
 ```
 
-From the deployment directory, `docker compose ps` shows service health and `docker compose logs -f api worker web` shows app logs. `bash deploy.sh --rollback` swaps the current and previous image tags. Keep database migrations compatible with both releases because a rollback only changes the images.
+From the deployment directory, `docker compose ps` shows service health and `docker compose logs -f api worker web` shows app logs. Before rolling back to an older web image that relies on host security headers, restore the include in the web location, run `nginx -t`, and reload nginx. `bash deploy.sh --rollback` swaps the current and previous image tags. Keep database migrations compatible with both releases because a rollback only changes the images.

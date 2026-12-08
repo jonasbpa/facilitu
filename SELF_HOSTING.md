@@ -42,7 +42,9 @@ app.example.com {
 }
 ```
 
-The web container sends its own Content Security Policy and other security headers. A CDN in front of the proxy needs a trusted client-IP configuration. Disable CDN features that inject scripts because the CSP permits only the app's scripts.
+The web container sends its own Content Security Policy and other security headers. Preserve the public `Host` header, including any non-default port, so the container can allow same-host WebSockets. If your host nginx already adds the security-headers snippet, remove its include from the web location after the new image is live. Keep the includes for `/api/` and `/socket.io/`. Restore the web include before rolling back to an image that relies on host headers. Test and reload nginx after each change.
+
+A CDN in front of the proxy needs a trusted client-IP configuration. Disable CDN features that inject scripts because the CSP permits only the app's scripts.
 
 ## Create the first household
 
