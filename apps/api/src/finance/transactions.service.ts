@@ -287,7 +287,7 @@ export class TransactionsService {
           ...(input.description !== undefined ? { description: input.description } : {}),
           ...(input.notes !== undefined ? { notes: input.notes || null } : {}),
           ...(input.tags !== undefined ? { tags: normalizeTags(input.tags) } : {}),
-          ...(input.ignored !== undefined ? { ignored: input.ignored, autoIgnoredAt: null } : {}),
+          ...(input.ignored !== undefined ? ignoredChange(input.ignored) : {}),
           ...(input.taxDeductible !== undefined ? { taxDeductible: input.taxDeductible } : {}),
           ...(input.spentById !== undefined ? { spentById: input.spentById } : {}),
         },
@@ -336,7 +336,7 @@ export class TransactionsService {
                   categorySource: patch.categoryId ? 'USER' : null,
                 }
               : {}),
-            ...(patch.ignored !== undefined ? { ignored: patch.ignored, autoIgnoredAt: null } : {}),
+            ...(patch.ignored !== undefined ? ignoredChange(patch.ignored) : {}),
             ...(patch.taxDeductible !== undefined ? { taxDeductible: patch.taxDeductible } : {}),
             ...(patch.spentById !== undefined ? { spentById: patch.spentById } : {}),
           },
@@ -745,4 +745,12 @@ function assertFits(kind: CategoryKind, amountCents: number): void {
 
 function normalizeTags(tags: readonly string[]): string[] {
   return [...new Set(tags.map((tag) => tag.trim().toLowerCase()).filter(Boolean))].slice(0, 20);
+}
+
+/**
+ * A person hiding or showing a row. Hiding drops the sync's replacement mark (their choice, not
+ * the sync's, now hides it); showing keeps the mark, so no later sync hides the row again.
+ */
+function ignoredChange(ignored: boolean) {
+  return ignored ? { ignored, replacedById: null } : { ignored };
 }

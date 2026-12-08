@@ -487,8 +487,163 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
       tx({ externalId: 'posted', date: recent(1), amountCents: -5000 }),
     ];
     await sync.syncConnection(connectionId, 'MANUAL');
-    const ignored = (await transactions()).filter((row) => row.ignored);
-    expect(ignored).toHaveLength(1);
+    expect((await transactions()).filter((row) => row.ignored)).toHaveLength(1);
+    // The POSTED row stays taken on later syncs too.
+    await sync.syncConnection(connectionId, 'MANUAL');
+    await sync.syncConnection(connectionId, 'MANUAL');
+    expect((await transactions()).filter((row) => row.ignored)).toHaveLength(1);
+  });
+
+  it('pairs a card payment once while the bank returns its PENDING and POSTED copies', async () => {
+    const debit = tx({
+      externalId: 'debit',
+      date: recent(3),
+      amountCents: -30000,
+      descriptionRaw: 'Pagamento de fatura',
+      providerCategory: 'Transfers',
+    });
+    const pendingCredit = tx({
+      externalId: 'credit-pending',
+      date: recent(3),
+      amountCents: 30000,
+      status: 'PENDING',
+      descriptionRaw: 'Pagamento recebido',
+      providerCategory: 'Credit card payment',
+    });
+    provider.transactions = { 'acc-checking': [debit], 'acc-card': [pendingCredit] };
+    await sync.syncConnection(connectionId, 'INITIAL');
+
+    // Both copies come back, next to a same-amount Pix to oneself.
+    const pixOut = tx({
+      externalId: 'pix-out',
+      date: recent(1),
+      amountCents: -30000,
+      descriptionRaw: 'Pix enviado',
+      providerCategory: 'Same person transfer',
+    });
+    provider.transactions = {
+      'acc-checking': [debit, pixOut],
+      'acc-card': [
+        pendingCredit,
+        tx({
+          externalId: 'credit-posted',
+          date: recent(1),
+          amountCents: 30000,
+          descriptionRaw: 'Pagamento recebido',
+          providerCategory: 'Credit card payment',
+        }),
+      ],
+    };
+    // The Pix lands on a second, manual account of the household.
+    await withTenant(db, { workspaceId, userId: null }, async (t) => {
+      const checking = await t.account.findFirstOrThrow({ where: { externalId: 'acc-checking' } });
+      const savings = await t.account.create({
+        data: {
+          workspaceId,
+          ownerId: checking.ownerId,
+          source: 'MANUAL',
+          type: 'SAVINGS',
+          name: 'Poupança',
+        },
+      });
+      await t.transaction.create({
+        data: {
+          workspaceId,
+          accountId: savings.id,
+          externalId: 'pix-in',
+          source: 'MANUAL',
+          date: new Date(`${recent(1)}T00:00:00.000Z`),
+          amountCents: 30000n,
+          descriptionRaw: 'Pix recebido',
+          description: 'Pix recebido',
+          providerCategory: 'Same person transfer',
+        },
+      });
+    });
+    await sync.syncConnection(connectionId, 'MANUAL');
+    const rows = await transactions();
+    const pair = (id: string) => rows.find((row) => row.externalId === id)?.transferPairId;
+    expect(pair('credit-posted')).toBeNull();
+    expect(pair('pix-out')).toBeTruthy();
+    expect(pair('pix-out')).toBe(pair('pix-in'));
+  });
+
+  it('never takes a split part for a replacement', async () => {
+    provider.transactions = {
+      'acc-checking': [
+        tx({ externalId: 'gone', date: recent(2), status: 'PENDING', amountCents: -5000 }),
+        tx({ externalId: 'whole', date: recent(1), amountCents: -10000 }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    await withTenant(db, { workspaceId, userId: null }, async (t) => {
+      const whole = await t.transaction.findFirstOrThrow({ where: { externalId: 'whole' } });
+      await t.transaction.update({ where: { id: whole.id }, data: { isSplit: true } });
+      for (const part of [1, 2]) {
+        await t.transaction.create({
+          data: {
+            workspaceId,
+            accountId: whole.accountId,
+            source: 'MANUAL',
+            date: whole.date,
+            amountCents: -5000n,
+            descriptionRaw: `parte ${String(part)}`,
+            description: `parte ${String(part)}`,
+            parentId: whole.id,
+          },
+        });
+      }
+    });
+    provider.transactions['acc-checking'] = [
+      tx({ externalId: 'whole', date: recent(1), amountCents: -10000 }),
+    ];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    expect((await transactions()).find((row) => row.externalId === 'gone')?.ignored).toBe(false);
+  });
+
+  it('moves a replaced card credit’s pair to its replacement, whatever the dates', async () => {
+    provider.transactions = {
+      'acc-checking': [
+        tx({
+          externalId: 'debit',
+          date: recent(7),
+          amountCents: -25000,
+          descriptionRaw: 'Pagamento de fatura',
+          providerCategory: 'Transfers',
+        }),
+      ],
+      'acc-card': [
+        tx({
+          externalId: 'pending-credit',
+          date: recent(6),
+          amountCents: 25000,
+          status: 'PENDING',
+          descriptionRaw: 'Pagamento recebido',
+          providerCategory: 'Credit card payment',
+        }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    const before = await transactions();
+    const pairId = before.find((row) => row.externalId === 'debit')?.transferPairId;
+    expect(pairId).toBeTruthy();
+
+    // Settled six days after the debit: too far for matching, the pair moves instead.
+    provider.transactions['acc-card'] = [
+      tx({
+        externalId: 'posted-credit',
+        date: recent(1),
+        amountCents: 25000,
+        descriptionRaw: 'Pagamento recebido',
+        providerCategory: 'Credit card payment',
+      }),
+    ];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    const rows = await transactions();
+    const byId = (id: string) => rows.find((row) => row.externalId === id);
+    expect(byId('pending-credit')).toMatchObject({ ignored: true, transferPairId: null });
+    expect(byId('posted-credit')?.transferPairId).toBe(pairId);
+    expect(byId('debit')?.transferPairId).toBe(pairId);
   });
 
   it('restores an ignored PENDING row the provider returns again', async () => {
@@ -499,12 +654,37 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     provider.transactions['acc-checking'] = [posted];
     await sync.syncConnection(connectionId, 'MANUAL');
     const byId = async (id: string) => (await transactions()).find((row) => row.externalId === id);
-    expect(await byId('p')).toMatchObject({ ignored: true });
-    expect((await byId('p'))?.autoIgnoredAt).toBeInstanceOf(Date);
+    const postedId = (await byId('posted'))?.id;
+    expect(await byId('p')).toMatchObject({ ignored: true, replacedById: postedId });
 
     provider.transactions['acc-checking'] = [pending, posted];
     await sync.syncConnection(connectionId, 'MANUAL');
-    expect(await byId('p')).toMatchObject({ ignored: false, autoIgnoredAt: null });
+    expect(await byId('p')).toMatchObject({ ignored: false, replacedById: null });
+  });
+
+  it('respects a person who shows or hides a replaced row', async () => {
+    const pending = tx({ externalId: 'p', date: recent(2), status: 'PENDING', amountCents: -5000 });
+    const posted = tx({ externalId: 'posted', date: recent(1), amountCents: -5000 });
+    provider.transactions = { 'acc-checking': [pending] };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    provider.transactions['acc-checking'] = [posted];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    const byId = async (id: string) => (await transactions()).find((row) => row.externalId === id);
+    const update = (data: { ignored: boolean; replacedById?: null }) =>
+      withTenant(db, { workspaceId, userId: null }, (t) =>
+        t.transaction.updateMany({ where: { externalId: 'p' }, data }),
+      );
+
+    // Shown again (the API keeps the mark): later syncs never hide it a second time.
+    await update({ ignored: false });
+    await sync.syncConnection(connectionId, 'MANUAL');
+    expect(await byId('p')).toMatchObject({ ignored: false });
+
+    // Hidden by the person (the API drops the mark): the provider returning it changes nothing.
+    await update({ ignored: true, replacedById: null });
+    provider.transactions['acc-checking'] = [pending, posted];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    expect(await byId('p')).toMatchObject({ ignored: true, replacedById: null });
   });
 
   it('keeps a PENDING row the provider still returns, or that nothing replaced', async () => {

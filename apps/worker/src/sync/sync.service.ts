@@ -389,7 +389,7 @@ export class SyncService {
         merchantName: true,
         providerCategory: true,
         operationType: true,
-        autoIgnoredAt: true,
+        replacedById: true,
         categoryId: true,
         categorySource: true,
         transferPairId: true,
@@ -452,7 +452,7 @@ export class SyncService {
         toDateOnly(current.date) === row.date &&
         current.status === row.status &&
         current.operationType === row.operationType &&
-        current.autoIgnoredAt === null
+        current.replacedById === null
       ) {
         continue;
       }
@@ -464,11 +464,21 @@ export class SyncService {
           status: row.status,
           operationType: row.operationType,
           providerBillId: row.providerBillId,
-          // A row a sync took for replaced came back: the bank still has it.
-          ...(current.autoIgnoredAt === null ? {} : { ignored: false, autoIgnoredAt: null }),
           ...(textChanged || flipped ? refreshedText(current, row, accountId, context) : {}),
         },
       });
+      if (current.replacedById !== null) {
+        // A row the sync took for replaced came back: the bank still has it. Only the mark this
+        // read saw is undone, so a person who hid the row meanwhile keeps it hidden.
+        await tx.transaction.updateMany({
+          where: { id: current.id, replacedById: current.replacedById, ignored: true },
+          data: { ignored: false, replacedById: null },
+        });
+        await tx.transaction.updateMany({
+          where: { id: current.id, replacedById: current.replacedById },
+          data: { replacedById: null },
+        });
+      }
       changed += 1;
     }
     return fresh.length + changed;
@@ -476,11 +486,13 @@ export class SyncService {
 
   /**
    * Some banks (Inter, C6) settle a PENDING transaction as a new POSTED one with another id, and
-   * the PENDING row would count twice. `autoIgnoredAt` marks it, so it is restored if the
-   * provider returns it again (Pluggy: a transaction can disappear in one read and come back). A PENDING row is ignored (kept, never deleted) only when
-   * the provider no longer returns it for a range it was just read for, and a POSTED row with
-   * the same amount within a few days took its place. If it was paired as a transfer, both legs
-   * are unpaired so the next matching pairs the POSTED row instead. Returns how many it ignored.
+   * the PENDING row would count twice. A PENDING row is hidden (`ignored`, never deleted) only
+   * when the provider no longer returns it for a range it was just read for, and a POSTED
+   * provider row of the same amount within a few days took its place. `replacedById` records
+   * that row: each POSTED row replaces one PENDING row at most, across syncs, and the PENDING
+   * row is restored if the provider returns it again. A row a person showed again is never
+   * hidden a second time. If the PENDING row was paired as a transfer, the pair moves to its
+   * replacement. Returns how many rows it hid.
    */
   async ignoreStalePending(
     tx: Tx,
@@ -497,20 +509,32 @@ export class SyncService {
         source: 'PROVIDER',
         status: 'PENDING',
         ignored: false,
+        replacedById: null,
         externalId: { not: null },
         date: { gte: fromDateOnly(range.from), lte: fromDateOnly(range.to) },
       },
-      select: { id: true, externalId: true, date: true, amountCents: true, transferPairId: true },
+      select: {
+        id: true,
+        externalId: true,
+        date: true,
+        amountCents: true,
+        transferPairId: true,
+        categoryId: true,
+        categorySource: true,
+      },
+      orderBy: [{ date: 'asc' }, { id: 'asc' }],
     });
-    const gone = pending.filter((row) => !returned.has(row.externalId ?? ''));
-    const replaced = new Set<string>();
-    let ignored = 0;
-    for (const row of gone) {
+    let hidden = 0;
+    for (const row of pending) {
+      if (returned.has(row.externalId ?? '')) continue;
       const date = toDateOnly(row.date);
-      const replacement = await tx.transaction.findFirst({
+      const candidates = await tx.transaction.findMany({
         where: {
           accountId,
-          id: { notIn: [row.id, ...replaced] },
+          id: { not: row.id },
+          source: 'PROVIDER',
+          externalId: { not: null },
+          parentId: null,
           status: 'POSTED',
           ignored: false,
           amountCents: row.amountCents,
@@ -519,23 +543,45 @@ export class SyncService {
             lte: fromDateOnly(addDays(date, STALE_PENDING_DAYS)),
           },
         },
-        select: { id: true },
+        select: { id: true, transferPairId: true, categorySource: true },
+        orderBy: [{ date: 'asc' }, { id: 'asc' }],
       });
+      if (candidates.length === 0) continue;
+      const taken = await tx.transaction.findMany({
+        where: { replacedById: { in: candidates.map((candidate) => candidate.id) } },
+        select: { replacedById: true },
+      });
+      const takenIds = new Set(taken.map((other) => other.replacedById));
+      const replacement = candidates.find((candidate) => !takenIds.has(candidate.id));
       if (!replacement) continue;
-      replaced.add(replacement.id);
-      await tx.transaction.update({
-        where: { id: row.id },
-        data: { ignored: true, autoIgnoredAt: new Date() },
+      // Conditional: a person who hid or showed the row since it was read keeps their choice.
+      const { count } = await tx.transaction.updateMany({
+        where: { id: row.id, ignored: false, replacedById: null, status: 'PENDING' },
+        data: { ignored: true, replacedById: replacement.id, transferPairId: null },
       });
-      if (row.transferPairId) {
+      if (count === 0) continue;
+      hidden += 1;
+      if (!row.transferPairId) continue;
+      if (replacement.transferPairId === null) {
+        // The payment keeps its identity: its other leg now pairs with the replacement.
+        await tx.transaction.update({
+          where: { id: replacement.id },
+          data: {
+            transferPairId: row.transferPairId,
+            ...(replacement.categorySource === 'USER'
+              ? {}
+              : { categoryId: row.categoryId, categorySource: row.categorySource }),
+          },
+        });
+      } else {
+        // The replacement already has its own pair: release the other leg to match again.
         await tx.transaction.updateMany({
           where: { transferPairId: row.transferPairId },
           data: { transferPairId: null },
         });
       }
-      ignored += 1;
     }
-    return ignored;
+    return hidden;
   }
 
   /** Removes transactions the provider deleted (webhook `transactions/deleted`). */
