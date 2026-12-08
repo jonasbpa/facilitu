@@ -467,18 +467,40 @@ describe('maskSensitive', () => {
   it('masks emails exactly where the email regex matches', () => {
     const reference = (text: string) =>
       text.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '***').replace(/\d(?:[\s./-]?\d){5,}/g, '***');
-    const alphabet = 'ab_.+-@ é:';
+    // Fragments, not single characters, so most strings hold one or more emails.
+    const pieces = [
+      'a',
+      'b_',
+      'x-y',
+      '.',
+      '+',
+      '-',
+      '@',
+      'u@d_x.com',
+      'n.m@x-y.z_w',
+      'mail.com',
+      ' ',
+      'é',
+      ':',
+    ];
+    // mulberry32: integer-safe, unlike a float LCG whose products exceed 2^53.
     let seed = 7;
     const next = () => {
-      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return seed;
+      seed = (seed + 0x6d2b79f5) | 0;
+      let value = Math.imul(seed ^ (seed >>> 15), seed | 1);
+      value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+      return (value ^ (value >>> 14)) >>> 0;
     };
+    let masked = 0;
     for (let round = 0; round < 5000; round += 1) {
       let text = '';
-      const length = next() % 16;
-      for (let index = 0; index < length; index += 1) text += alphabet[next() % alphabet.length];
-      expect(maskSensitive(text), JSON.stringify(text)).toBe(reference(text));
+      const length = 1 + (next() % 10);
+      for (let index = 0; index < length; index += 1) text += pieces[next() % pieces.length];
+      const expected = reference(text);
+      if (expected !== text) masked += 1;
+      expect(maskSensitive(text), JSON.stringify(text)).toBe(expected);
     }
+    expect(masked).toBeGreaterThan(1000);
     expect(maskSensitive('a@b.c@d.e x+y@mail.com.br.')).toBe('***@d.e ***.');
   });
 
