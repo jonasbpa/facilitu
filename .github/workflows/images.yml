@@ -5,8 +5,9 @@ name: Images
 # release). Each architecture builds on a native runner; a final job joins them into one
 # multi-arch tag and attests its build provenance.
 #
-# release.yml calls this after Release Please creates a release. A release published by hand runs
-# it through the release event, and a manual run rebuilds the images of an existing tag.
+# A release published by Release Please with its GitHub App token, or by hand, runs this through
+# the release event. Without the app, release.yml calls it directly, because a release created with
+# GITHUB_TOKEN starts no workflows. A manual run rebuilds the images of an existing tag.
 on:
   release:
     types: [published]
