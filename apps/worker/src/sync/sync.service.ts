@@ -320,6 +320,7 @@ export class SyncService {
         description: true,
         merchantName: true,
         providerCategory: true,
+        operationType: true,
         categoryId: true,
         categorySource: true,
         transferPairId: true,
@@ -353,6 +354,7 @@ export class SyncService {
             descriptionRaw: row.descriptionRaw,
             merchantName: row.merchantName,
             providerCategory: row.providerCategory,
+            operationType: row.operationType,
             installmentNumber: row.installmentNumber,
             totalInstallments: row.totalInstallments,
             providerBillId: row.providerBillId,
@@ -379,7 +381,8 @@ export class SyncService {
         !textChanged &&
         current.amountCents === amount &&
         toDateOnly(current.date) === row.date &&
-        current.status === row.status
+        current.status === row.status &&
+        current.operationType === row.operationType
       ) {
         continue;
       }
@@ -389,6 +392,7 @@ export class SyncService {
           amountCents: amount,
           date: fromDateOnly(row.date),
           status: row.status,
+          operationType: row.operationType,
           providerBillId: row.providerBillId,
           ...(textChanged || flipped ? refreshedText(current, row, accountId, context) : {}),
         },

@@ -141,8 +141,12 @@ export async function applyTransferMatching(
       accountId: true,
       date: true,
       amountCents: true,
+      descriptionRaw: true,
+      providerCategory: true,
+      operationType: true,
       categorySource: true,
-      account: { select: { type: true } },
+      category: { select: { key: true } },
+      account: { select: { type: true, connectionId: true } },
     },
   });
   const byId = new Map(candidates.map((row) => [row.id, row]));
@@ -151,8 +155,13 @@ export async function applyTransferMatching(
       id: row.id,
       accountId: row.accountId,
       accountType: row.account.type,
+      connectionId: row.account.connectionId,
       date: toDateOnly(row.date),
       amountCents: Number(row.amountCents),
+      descriptionRaw: row.descriptionRaw,
+      providerCategory: row.providerCategory,
+      operationType: row.operationType,
+      categoryKey: row.category?.key ?? null,
     })),
   );
   if (pairs.length === 0) return 0;

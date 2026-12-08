@@ -38,6 +38,8 @@ export interface ProviderTransaction {
   descriptionRaw: string;
   merchantName: string | null;
   providerCategory: string | null;
+  /** Provider operation type (Pluggy `operationType`), when reported. */
+  operationType: string | null;
   installmentNumber: number | null;
   totalInstallments: number | null;
   providerBillId: string | null;

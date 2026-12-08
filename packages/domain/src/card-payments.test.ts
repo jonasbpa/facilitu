@@ -1,0 +1,292 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  cardCreditKind,
+  isBillPaymentOutflow,
+  isStructuredCardPayment,
+  matchTransfers,
+  type PaymentSignals,
+  type TransferCandidate,
+} from './index.js';
+
+/**
+ * How each bank's bill payments and card credits look through Pluggy (MeuPluggy, Open Finance),
+ * taken from real rows with names and amounts replaced. "out" = the outflow from the bank
+ * account, "card" = the credit on the card, "noise" = credits on the card that are not payments.
+ */
+const banks = {
+  inter: {
+    out: [
+      {
+        descriptionRaw: 'Pagamento efetuado - Pagamento Fatura - TITULAR',
+        providerCategory: 'Transfers',
+      },
+      { descriptionRaw: 'Pagamento efetuado - Fatura cartão Inter', providerCategory: 'Transfers' },
+      {
+        descriptionRaw: 'Débito automático fatura - Débito Automático Fatura',
+        providerCategory: 'Transfers',
+      },
+    ],
+    card: [
+      { descriptionRaw: 'PAGTO DEBITO AUTOMATICO', providerCategory: 'Transfer - Internal' },
+      { descriptionRaw: 'DEB AUT PARCIAL', providerCategory: 'Transfer - Internal' },
+      // Inter tags the online payment as shopping: only the text says it is a payment.
+      { descriptionRaw: 'PAGAMENTO ON LINE', providerCategory: 'Shopping' },
+    ],
+    noise: [],
+  },
+  c6: {
+    out: [{ descriptionRaw: 'Pgto Fat Cartao C6', providerCategory: 'Credit card payment' }],
+    card: [
+      { descriptionRaw: 'Pagamento recebido', providerCategory: 'Credit card payment' },
+      { descriptionRaw: 'Inclusao de Pagamento Ciclo Corrente', providerCategory: 'Transfers' },
+    ],
+    noise: [
+      {
+        descriptionRaw: 'Estorno Tarifa Anuidade Diferenciada',
+        providerCategory: 'Credit card fees',
+      },
+      { descriptionRaw: 'Refund', providerCategory: 'Transfers' },
+    ],
+  },
+  nubank: {
+    out: [{ descriptionRaw: 'Pagamento de fatura', providerCategory: 'Transfers' }],
+    card: [{ descriptionRaw: 'Pagamento recebido', providerCategory: 'Credit card payment' }],
+    noise: [
+      { descriptionRaw: 'Encerramento de dívida', providerCategory: 'Transfers' },
+      { descriptionRaw: 'Crédito de atraso', providerCategory: 'Bank fees' },
+      { descriptionRaw: 'Estorno de Uber - NuPay', providerCategory: 'Transfers' },
+      {
+        descriptionRaw: 'Crédito de confiança de ACADEMIA',
+        providerCategory: 'Gyms and fitness centers',
+      },
+    ],
+  },
+  bb: {
+    // Paying another bank's card with the bill's boleto.
+    out: [{ descriptionRaw: 'Pagamento de Boleto', providerCategory: 'Credit card payment' }],
+    card: [],
+    noise: [],
+  },
+  pluggy: {
+    // Open Finance connectors that report the operation.
+    out: [],
+    card: [{ descriptionRaw: 'Pagamento', operationType: 'PAGAMENTO_FATURA' }],
+    noise: [
+      { descriptionRaw: 'Pagamento estornado', operationType: 'ESTORNO' },
+      { descriptionRaw: 'Cashback', operationType: 'CASHBACK' },
+      { descriptionRaw: 'PAGAMENTO TARIFA', operationType: 'TARIFA' },
+    ],
+  },
+} satisfies Record<string, Record<'out' | 'card' | 'noise', PaymentSignals[]>>;
+
+/** Outflows that are not bill payments, from the same banks. */
+const notBillPayments: PaymentSignals[] = [
+  { descriptionRaw: 'Pix enviado TITULAR', providerCategory: 'Same person transfer' },
+  { descriptionRaw: 'Dinheiro retirado', providerCategory: 'Same person transfer - CASH' },
+  { descriptionRaw: 'Pagamento de Boleto', providerCategory: 'Electricity' },
+  { descriptionRaw: 'Transferência Pix enviada LOJA', providerCategory: 'Housing' },
+  { descriptionRaw: 'C6 BANK', providerCategory: 'Loans' },
+];
+
+describe('card payment signals per bank', () => {
+  for (const [bank, shapes] of Object.entries(banks)) {
+    it(`${bank}: tells bill payments from other money`, () => {
+      for (const out of shapes.out)
+        expect(isBillPaymentOutflow(out), out.descriptionRaw ?? undefined).toBe(true);
+      for (const card of shapes.card) {
+        expect(cardCreditKind(card), card.descriptionRaw ?? undefined).toBe('PAYMENT');
+      }
+      for (const noise of shapes.noise) {
+        expect(cardCreditKind(noise), noise.descriptionRaw ?? undefined).toBe('NOT_PAYMENT');
+        expect(isStructuredCardPayment(noise), noise.descriptionRaw ?? undefined).toBe(false);
+      }
+    });
+  }
+
+  it('leaves transfers, boletos of bills and spending out of bill payments', () => {
+    for (const out of notBillPayments) {
+      expect(isBillPaymentOutflow(out), out.descriptionRaw ?? undefined).toBe(false);
+    }
+  });
+
+  it('counts an unpaired card credit only on structured fields', () => {
+    expect(isStructuredCardPayment(banks.inter.card[0] ?? {})).toBe(true);
+    expect(isStructuredCardPayment(banks.nubank.card[0] ?? {})).toBe(true);
+    expect(isStructuredCardPayment(banks.pluggy.card[0] ?? {})).toBe(true);
+    // Text alone ("PAGAMENTO ON LINE" under Shopping) pairs, but does not count unpaired.
+    expect(isStructuredCardPayment(banks.inter.card[2] ?? {})).toBe(false);
+    expect(isStructuredCardPayment({ descriptionRaw: 'Compra', providerCategory: null })).toBe(
+      false,
+    );
+  });
+
+  it('never takes a converted limit for a payment', () => {
+    const converted = {
+      descriptionRaw: 'Limite convertido em saldo na sua conta do Nu',
+      providerCategory: 'Non-recurring income',
+    };
+    expect(cardCreditKind(converted)).toBe('NOT_PAYMENT');
+    expect(isBillPaymentOutflow(converted)).toBe(false);
+  });
+});
+
+let seq = 0;
+function row(
+  accountId: string,
+  date: string,
+  amountCents: number,
+  signals: PaymentSignals,
+  extra: Partial<TransferCandidate> = {},
+): TransferCandidate {
+  seq += 1;
+  return {
+    id: `r${String(seq).padStart(3, '0')}`,
+    accountId,
+    accountType: accountId.startsWith('card') ? 'CREDIT_CARD' : 'CHECKING',
+    connectionId: accountId.split('-')[1] ?? null,
+    date,
+    amountCents,
+    ...signals,
+    ...extra,
+  };
+}
+
+const [interOut, , interAutoDebit] = banks.inter.out;
+const [interAuto, interPartial, interOnline] = banks.inter.card;
+const pixOut = { descriptionRaw: 'Pix enviado TITULAR', providerCategory: 'Same person transfer' };
+const pixIn = { descriptionRaw: 'Pix recebido - TITULAR', providerCategory: 'Transfers' };
+
+describe('matchTransfers with card bill payments', () => {
+  it('inter: pairs the bill payment with its card credit, not the savings box redemption', () => {
+    // The bug: money from a savings box (two legs on Mercado Pago) went by Pix to Inter, which
+    // paid the bill; the card side arrived a day later.
+    const fatura = row('checking-inter', '2026-12-07', -105_561, interOut ?? {});
+    const pixFromMp = row('checking-mp', '2026-12-07', -105_561, pixOut);
+    const pixAtInter = row('checking-inter', '2026-12-07', 105_561, pixIn);
+    const boxOut = row('checking-mp', '2026-12-07', -105_561, {
+      descriptionRaw: 'Dinheiro retirado',
+      providerCategory: 'Same person transfer - CASH',
+    });
+    const boxIn = row('checking-mp', '2026-12-07', 105_561, {
+      descriptionRaw: 'Dinheiro retirado Cofrinho da virada',
+      providerCategory: 'Same person transfer',
+    });
+    const beforeCard = matchTransfers([fatura, pixFromMp, pixAtInter, boxOut, boxIn]);
+    expect(beforeCard).toEqual([[pixFromMp.id, pixAtInter.id]]);
+
+    const card = row('card-inter', '2026-12-08', 105_561, interAuto ?? {});
+    expect(matchTransfers([fatura, boxOut, boxIn, card])).toEqual([[fatura.id, card.id]]);
+  });
+
+  it('inter: pays on the due date, partially and online', () => {
+    const due = row('checking-inter', '2026-11-09', -64_152, interAutoDebit ?? {});
+    const dueCard = row('card-inter', '2026-11-09', 64_152, interAuto ?? {});
+    const partial = row('checking-inter', '2026-08-07', -729, interOut ?? {});
+    const partialCard = row('card-inter', '2026-08-07', 729, interPartial ?? {});
+    const online = row('checking-inter', '2026-08-07', -177_651, interOut ?? {});
+    const onlineCard = row('card-inter', '2026-08-07', 177_651, interOnline ?? {});
+    expect(matchTransfers([due, dueCard, partial, partialCard, online, onlineCard])).toEqual(
+      expect.arrayContaining([
+        [due.id, dueCard.id],
+        [partial.id, partialCard.id],
+        [online.id, onlineCard.id],
+      ]),
+    );
+  });
+
+  it('c6: pairs the payment from its own bank login even when tagged as a loan', () => {
+    const out = row('checking-c6', '2026-11-05', -880_024, {
+      descriptionRaw: 'C6 BANK',
+      providerCategory: 'Loans',
+    });
+    const card = row('card-c6', '2026-11-05', 880_024, banks.c6.card[1] ?? {});
+    expect(matchTransfers([out, card])).toEqual([[out.id, card.id]]);
+  });
+
+  it('c6: never pairs a fee refund with an unrelated Pix of the same amount', () => {
+    const pixToStore = row('checking-mp', '2025-12-19', -9_800, {
+      descriptionRaw: 'Transferência Pix enviada LOJA',
+      providerCategory: 'Housing',
+    });
+    const refund = row('card-c6', '2025-12-23', 9_800, banks.c6.noise[0] ?? {});
+    const genericPix = row('checking-mp', '2025-12-22', -9_800, pixOut);
+    expect(matchTransfers([pixToStore, refund, genericPix])).toEqual([]);
+  });
+
+  it('nubank: pays the bill early, days before the due date', () => {
+    const out = row('checking-nu', '2026-11-14', -150_723, banks.nubank.out[0] ?? {});
+    const card = row('card-nu', '2026-11-14', 150_723, banks.nubank.card[0] ?? {});
+    expect(matchTransfers([out, card])).toEqual([[out.id, card.id]]);
+  });
+
+  it('nubank: a debt renegotiation credit never pairs', () => {
+    const out = row('checking-nu', '2026-05-09', -40_000, banks.nubank.out[0] ?? {});
+    const closing = row('card-nu', '2026-05-09', 40_000, banks.nubank.noise[0] ?? {});
+    expect(matchTransfers([out, closing])).toEqual([]);
+  });
+
+  it('bb: a boleto from another bank pays a Nubank card', () => {
+    const out = row('checking-bb', '2026-12-07', -27_799, banks.bb.out[0] ?? {});
+    const card = row('card-nu', '2026-12-07', 27_799, banks.nubank.card[0] ?? {});
+    expect(matchTransfers([out, card])).toEqual([[out.id, card.id]]);
+  });
+
+  it('gives two cards with the same due date and amount their own payment', () => {
+    const outJ = row('checking-interj', '2026-12-07', -22_318, interOut ?? {});
+    const outB = row('checking-interb', '2026-12-07', -22_318, interOut ?? {});
+    // Listed so that a greedy pass in id order would cross them.
+    const cardB = row('card-interb', '2026-12-08', 22_318, interAuto ?? {});
+    const cardJ = row('card-interj', '2026-12-08', 22_318, interAuto ?? {});
+    // Both are tagged bill payments: each card's own bank login decides.
+    expect(matchTransfers([outJ, outB, cardB, cardJ])).toEqual(
+      expect.arrayContaining([
+        [outJ.id, cardJ.id],
+        [outB.id, cardB.id],
+      ]),
+    );
+  });
+
+  it('prefers the card’s own bank login when the payment is untagged', () => {
+    const fromOther = row('checking-mp', '2026-11-05', -50_000, pixOut);
+    const fromOwn = row('checking-c6', '2026-11-05', -50_000, {
+      descriptionRaw: 'C6 BANK',
+      providerCategory: 'Loans',
+    });
+    const card = row('card-c6', '2026-11-05', 50_000, banks.c6.card[1] ?? {});
+    const pixIn6 = row('checking-inter', '2026-11-05', 50_000, pixIn);
+    expect(matchTransfers([fromOther, fromOwn, card, pixIn6])).toEqual([
+      [fromOwn.id, card.id],
+      [fromOther.id, pixIn6.id],
+    ]);
+  });
+
+  it('keeps a real transfer of the same amount a transfer', () => {
+    const transfer = row('checking-mp', '2026-12-07', -22_318, pixOut);
+    const arrives = row('checking-interb', '2026-12-07', 22_318, pixIn);
+    const bill = row('checking-interb', '2026-12-07', -22_318, interOut ?? {});
+    const card = row('card-interb', '2026-12-07', 22_318, interAuto ?? {});
+    expect(matchTransfers([transfer, arrives, bill, card])).toEqual([
+      [bill.id, card.id],
+      [transfer.id, arrives.id],
+    ]);
+  });
+
+  it('never pairs a converted limit or other card outflows', () => {
+    const converted = row('card-nu', '2026-09-08', -30_157, {
+      descriptionRaw: 'Limite convertido em saldo na sua conta do Nu',
+      providerCategory: 'Non-recurring income',
+    });
+    const credited = row('checking-nu', '2026-09-08', 30_157, {
+      descriptionRaw: 'Transferência recebida',
+      providerCategory: 'Transfers',
+    });
+    expect(matchTransfers([converted, credited])).toEqual([]);
+  });
+
+  it('pairs a card credit with no signals at all (manual and imported rows)', () => {
+    const out = row('checking-x', '2026-11-10', -150_000, {});
+    const card = row('card-x', '2026-11-13', 150_000, {});
+    expect(matchTransfers([out, card])).toEqual([[out.id, card.id]]);
+  });
+});

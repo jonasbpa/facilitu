@@ -1,4 +1,5 @@
 import { createDbClient, type PrismaClient, withTenant } from '@facilitu/db';
+import { addDays, todayIn } from '@facilitu/domain';
 import { prepareTestDatabase, testDatabaseUrl, truncateAll } from '@facilitu/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -12,6 +13,9 @@ import {
 } from '../provider/financial-data-provider.js';
 import type { RealtimePublisher } from '../realtime/realtime.publisher.js';
 import { SyncService } from './sync.service.js';
+
+/** A day within the incremental sync's overlap, so the second sync reads it again. */
+const recent = (daysAgo: number) => addDays(todayIn(), -daysAgo);
 
 const base = process.env.TEST_DATABASE_URL;
 const url = base ? testDatabaseUrl(base, 'worker') : undefined;
@@ -34,6 +38,7 @@ const tx = (
   descriptionRaw: 'SUPERMERCADO DIA',
   merchantName: null,
   providerCategory: 'Groceries',
+  operationType: null,
   installmentNumber: null,
   totalInstallments: null,
   providerBillId: null,
@@ -346,6 +351,49 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(rows[0]?.transferPairId).toBeTruthy();
     expect(rows[0]?.transferPairId).toBe(rows[1]?.transferPairId);
     expect(rows.map((r) => r.category?.key)).toEqual(['card_payment', 'card_payment']);
+  });
+
+  it('waits for the card credit instead of pairing the bill payment with a same-amount transfer', async () => {
+    // Money from a savings box went by Pix to checking, which paid the bill; the card side came
+    // a sync later (Inter).
+    provider.transactions = {
+      'acc-checking': [
+        tx({
+          externalId: 'fatura',
+          date: recent(1),
+          amountCents: -105561,
+          descriptionRaw: 'Pagamento efetuado - Pagamento Fatura - TITULAR',
+          providerCategory: 'Transfers',
+        }),
+        tx({
+          externalId: 'box',
+          date: recent(1),
+          amountCents: 105561,
+          descriptionRaw: 'Dinheiro retirado Cofrinho da virada',
+          providerCategory: 'Same person transfer',
+        }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    expect((await transactions()).every((row) => row.transferPairId === null)).toBe(true);
+
+    provider.transactions['acc-card'] = [
+      tx({
+        externalId: 'recv',
+        date: recent(0),
+        amountCents: 105561,
+        descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+        providerCategory: 'Transfer - Internal',
+        operationType: 'PAGAMENTO_FATURA',
+      }),
+    ];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    const rows = await transactions();
+    const pair = (id: string) => rows.find((row) => row.externalId === id)?.transferPairId;
+    expect(pair('fatura')).toBeTruthy();
+    expect(pair('fatura')).toBe(pair('recv'));
+    expect(pair('box')).toBeNull();
+    expect(rows.find((row) => row.externalId === 'recv')?.operationType).toBe('PAGAMENTO_FATURA');
   });
 
   it('deletes what the provider deleted', async () => {

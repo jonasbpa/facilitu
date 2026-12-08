@@ -476,6 +476,8 @@ model Transaction {
   /// Normalized merchant used by merchant memory.
   merchantKey       String?
   providerCategory  String?
+  /// Provider operation type (Pluggy `operationType`: PIX, BOLETO, PAGAMENTO_FATURA, ESTORNO…).
+  operationType     String?
   categoryId        String?           @db.Uuid
   categorySource    CategorySource?
   notes             String?
