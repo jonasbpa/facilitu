@@ -141,6 +141,7 @@ export async function applyTransferMatching(
       accountId: true,
       date: true,
       amountCents: true,
+      status: true,
       descriptionRaw: true,
       providerCategory: true,
       operationType: true,
@@ -148,6 +149,18 @@ export async function applyTransferMatching(
       category: { select: { key: true } },
       account: { select: { type: true, connectionId: true } },
     },
+  });
+  // Card credits already paired: their PENDING/POSTED copy is the same payment, not another.
+  const pairedCardCredits = await tx.transaction.findMany({
+    where: {
+      workspaceId,
+      transferPairId: { not: null },
+      ignored: false,
+      amountCents: { gt: 0 },
+      account: { type: 'CREDIT_CARD' },
+      date: { gte: fromDateOnly(addDays(from, -10)), lte: fromDateOnly(addDays(to, 10)) },
+    },
+    select: { accountId: true, date: true, amountCents: true, status: true },
   });
   const byId = new Map(candidates.map((row) => [row.id, row]));
   const pairs = matchTransfers(
@@ -162,7 +175,16 @@ export async function applyTransferMatching(
       providerCategory: row.providerCategory,
       operationType: row.operationType,
       categoryKey: row.category?.key ?? null,
+      status: row.status,
     })),
+    {
+      pairedCardCredits: pairedCardCredits.map((row) => ({
+        accountId: row.accountId,
+        date: toDateOnly(row.date),
+        amountCents: Number(row.amountCents),
+        status: row.status,
+      })),
+    },
   );
   if (pairs.length === 0) return 0;
 

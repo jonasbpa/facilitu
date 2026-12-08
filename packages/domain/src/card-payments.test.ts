@@ -122,6 +122,17 @@ describe('card payment signals per bank', () => {
     );
   });
 
+  it('trusts an explicit payment category over refund-like text', () => {
+    const credit = {
+      descriptionRaw: 'Crédito de pagamento de fatura',
+      providerCategory: 'Credit card payment',
+    };
+    expect(cardCreditKind(credit)).toBe('PAYMENT');
+    expect(isStructuredCardPayment(credit)).toBe(true);
+    // An explicit non-payment operation still wins.
+    expect(cardCreditKind({ ...credit, operationType: 'ESTORNO' })).toBe('NOT_PAYMENT');
+  });
+
   it('never takes a converted limit for a payment', () => {
     const converted = {
       descriptionRaw: 'Limite convertido em saldo na sua conta do Nu',
@@ -261,8 +272,8 @@ describe('matchTransfers with card bill payments', () => {
   it('prefers the card’s own bank login when the payment is untagged', () => {
     const fromOther = row('checking-mp', '2026-11-05', -50_000, pixOut);
     const fromOwn = row('checking-c6', '2026-11-05', -50_000, {
-      descriptionRaw: 'C6 BANK',
-      providerCategory: 'Loans',
+      descriptionRaw: 'Pix enviado',
+      providerCategory: 'Transfer - PIX',
     });
     const card = row('card-c6', '2026-11-05', 50_000, banks.c6.card[1] ?? {});
     const pixIn6 = row('checking-inter', '2026-11-05', 50_000, pixIn);
@@ -270,6 +281,56 @@ describe('matchTransfers with card bill payments', () => {
       [fromOwn.id, card.id],
       [fromOther.id, pixIn6.id],
     ]);
+  });
+
+  it('never takes a loan installment from the card’s own login over a real transfer', () => {
+    const installment = row('checking-c6', '2026-12-07', -10_000, {
+      descriptionRaw: 'PARCELA EMPRESTIMO 03/12',
+      providerCategory: 'Loans',
+    });
+    const bare = row('checking-c6', '2026-12-07', -10_000, {
+      descriptionRaw: 'C6 BANK',
+      providerCategory: 'Loans',
+    });
+    const pix = row('checking-mp', '2026-12-04', -10_000, pixOut);
+    const card = row('card-c6', '2026-12-07', 10_000, banks.c6.card[0] ?? {});
+    expect(matchTransfers([installment, bare, pix, card])).toEqual([[pix.id, card.id]]);
+    expect(matchTransfers([installment, card])).toEqual([]);
+  });
+
+  it('pairs every payment when the closest pair would block another', () => {
+    const early = row('checking-inter', '2026-12-01', -10_000, interOut ?? {});
+    const late = row('checking-inter', '2026-12-05', -10_000, interOut ?? {});
+    const first = row('card-inter', '2026-12-05', 10_000, interAuto ?? {});
+    const second = row('card-inter', '2026-12-10', 10_000, interAuto ?? {});
+    const pairs = matchTransfers([early, late, first, second]);
+    expect(pairs).toHaveLength(2);
+    expect(pairs).toEqual(
+      expect.arrayContaining([
+        [early.id, first.id],
+        [late.id, second.id],
+      ]),
+    );
+  });
+
+  it('pairs a PENDING/POSTED copy of one card payment once', () => {
+    const bill = row('checking-inter', '2026-12-07', -20_000, interOut ?? {});
+    const pix = row('checking-mp', '2026-12-08', -20_000, pixOut);
+    const pixArrives = row('checking-nu', '2026-12-08', 20_000, pixIn);
+    const pending = row('card-inter', '2026-12-07', 20_000, interAuto ?? {}, { status: 'PENDING' });
+    const posted = row('card-inter', '2026-12-08', 20_000, interAuto ?? {}, { status: 'POSTED' });
+    expect(matchTransfers([bill, pix, pixArrives, pending, posted])).toEqual([
+      [bill.id, posted.id],
+      [pix.id, pixArrives.id],
+    ]);
+    // The PENDING copy already paired in an earlier sync: the POSTED copy is that payment.
+    expect(
+      matchTransfers([pix, pixArrives, posted], {
+        pairedCardCredits: [
+          { accountId: 'card-inter', date: '2026-12-07', amountCents: 20_000, status: 'PENDING' },
+        ],
+      }),
+    ).toEqual([[pix.id, pixArrives.id]]);
   });
 
   it('keeps a real transfer of the same amount a transfer', () => {

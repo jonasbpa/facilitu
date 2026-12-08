@@ -36,8 +36,10 @@ const CARD_NOT_PAYMENT_OPERATIONS = new Set([
   'TARIFA',
   'OPERACOES_CREDITO_CONTRATADAS_CARTAO',
 ]);
+/** The provider's explicit bill payment category: it wins over any description. */
+const EXPLICIT_PAYMENT_CATEGORY = 'credit card payment';
 /** Provider categories that mark a credit on a card as a bill payment. */
-const CARD_PAYMENT_CATEGORIES = new Set(['credit card payment', 'transfer - internal']);
+const CARD_PAYMENT_CATEGORIES = new Set([EXPLICIT_PAYMENT_CATEGORY, 'transfer - internal']);
 /** Provider categories of fees and their refunds: never a payment. */
 const FEE_CATEGORIES = new Set(['credit card fees', 'bank fees', 'account fees']);
 
@@ -59,10 +61,12 @@ export function cardCreditKind(signals: PaymentSignals): CardCreditKind {
   if (CARD_PAYMENT_OPERATIONS.has(operation)) return 'PAYMENT';
   const category = fold(signals.providerCategory);
   const text = fold(signals.descriptionRaw);
-  if (NOT_PAYMENT_TEXT.test(text)) return 'NOT_PAYMENT';
-  if (CARD_PAYMENT_CATEGORIES.has(category) || signals.categoryKey === 'card_payment') {
+  // An explicit payment category beats the text ("Crédito de pagamento de fatura").
+  if (category === EXPLICIT_PAYMENT_CATEGORY || signals.categoryKey === 'card_payment') {
     return 'PAYMENT';
   }
+  if (NOT_PAYMENT_TEXT.test(text)) return 'NOT_PAYMENT';
+  if (CARD_PAYMENT_CATEGORIES.has(category)) return 'PAYMENT';
   if (FEE_CATEGORIES.has(category)) return 'NOT_PAYMENT';
   if (CARD_PAYMENT_TEXT.test(text)) return 'PAYMENT';
   return 'UNKNOWN';
@@ -77,8 +81,10 @@ export function isStructuredCardPayment(signals: PaymentSignals): boolean {
   const operation = signals.operationType?.toUpperCase() ?? '';
   if (CARD_NOT_PAYMENT_OPERATIONS.has(operation)) return false;
   if (CARD_PAYMENT_OPERATIONS.has(operation)) return true;
+  const category = fold(signals.providerCategory);
+  if (category === EXPLICIT_PAYMENT_CATEGORY) return true;
   if (NOT_PAYMENT_TEXT.test(fold(signals.descriptionRaw))) return false;
-  return CARD_PAYMENT_CATEGORIES.has(fold(signals.providerCategory));
+  return CARD_PAYMENT_CATEGORIES.has(category);
 }
 
 /** Whether money leaving a bank account pays a card bill. */
@@ -93,6 +99,19 @@ export function isBillPaymentOutflow(signals: PaymentSignals): boolean {
 /** An outflow the bank tags as a loan: C6 tags its own bill payments this way. */
 export function isLoanOutflow(signals: PaymentSignals): boolean {
   return fold(signals.providerCategory).startsWith('loans');
+}
+
+/** Words of a real loan or financing installment, never of a bill payment. */
+const LOAN_TEXT =
+  /parcela|prestacao|emprestimo|financiamento|contrato|consignado|juros|\d+\s*\/\s*\d+/;
+
+/**
+ * A bill payment the card's own bank tags as a loan (C6: "C6 BANK" under "Loans"). Only a bare
+ * debit without loan or installment wording qualifies, so a real loan installment of the same
+ * amount never pays the bill.
+ */
+export function isLoanTaggedBillPayment(signals: PaymentSignals): boolean {
+  return isLoanOutflow(signals) && !LOAN_TEXT.test(fold(signals.descriptionRaw));
 }
 
 /**
