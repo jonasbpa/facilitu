@@ -103,10 +103,22 @@ dump_database() {
   # pg_dump turns row security off and fails rather than dump a partial table, so it needs a role
   # that bypasses RLS (the database owner set up by Compose).
   low_priority pg_dump --format=custom --compress=0 --no-password \
-    --lock-wait-timeout="$LOCK_TIMEOUT" --file="$BUNDLE/database.dump" "$PGDATABASE"
+    --lock-wait-timeout="$LOCK_TIMEOUT" --file="$BUNDLE/database.dump" "$PGDATABASE" || return 1
+  # Independent inventory: every user table in the catalog must have its data in the dump, so a
+  # table cannot go missing silently. A table created meanwhile makes the attempt retry.
+  _tables=$(psql -XAtq --no-password -c "SELECT count(*) FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+      AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp%'
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e')") ||
+    return 1
+  _dumped=$(pg_restore --list "$BUNDLE/database.dump" | grep -c ' TABLE DATA ') || _dumped=0
+  if [ "$_tables" != "$_dumped" ]; then
+    log "the dump holds data for $_dumped tables, the database has $_tables"
+    return 1
+  fi
 }
-retry "$STAGE" dump_database || fail "pg_dump failed after ${BACKUP_RETRIES:-3} attempts"
-pg_restore --list "$BUNDLE/database.dump" >/dev/null || fail "the dump does not list"
+retry "$STAGE" dump_database || fail "pg_dump failed or missed tables after ${BACKUP_RETRIES:-3} attempts"
 
 dump_globals() {
   pg_dumpall --globals-only --no-role-passwords --no-password >"$BUNDLE/globals.sql"
@@ -114,8 +126,6 @@ dump_globals() {
 retry "$STAGE" dump_globals || fail "pg_dumpall --globals-only failed"
 # Never ship an archive that silently lacks a part.
 grep -q 'CREATE ROLE' "$BUNDLE/globals.sql" || fail "the globals dump has no roles"
-[ "$(pg_restore --list "$BUNDLE/database.dump" | grep -c ' TABLE DATA ')" -gt 0 ] ||
-  fail "the dump has no table data"
 
 SERVER_VERSION=$(psql -XAtq --no-password -c 'SHOW server_version' 2>/dev/null) || SERVER_VERSION=unknown
 MIGRATION=$(psql -XAtq --no-password -c "SELECT migration_name FROM _prisma_migrations
@@ -193,16 +203,51 @@ log "archive $FILE: $ARCHIVE_BYTES bytes, sha256 $ARCHIVE_SHA"
 
 # --- guardrails -----------------------------------------------------------------------------------
 STAGE=guardrail
+# A weekly or monthly copy is due when its tier has no verified archive from the current period
+# yet. The period starts on BACKUP_WEEKLY_DAY or BACKUP_MONTHLY_DAY, so a run that missed that day
+# (host down, failed copy) is caught up by the next successful run in the same period.
+weekly_start() {
+  _back=$((($(date -u -d "@$NOW" +%u) - WEEKLY_DAY + 7) % 7))
+  date -u -d "@$((NOW - _back * 86400))" +%Y%m%d
+}
+monthly_start() {
+  _y=$(date -u -d "@$NOW" +%Y)
+  _m=$(date -u -d "@$NOW" +%m | sed 's/^0//')
+  if [ "$(date -u -d "@$NOW" +%d | sed 's/^0//')" -lt "$MONTHLY_DAY" ]; then
+    _m=$((_m - 1))
+    if [ "$_m" -eq 0 ]; then
+      _m=12
+      _y=$((_y - 1))
+    fi
+  fi
+  printf '%04d%02d%02d\n' "$_y" "$_m" "$MONTHLY_DAY"
+}
+# tier_due TIER START: 0 when due, 1 when already covered, 2 when the tier cannot be listed.
+tier_due() {
+  if ! rclone lsf --files-only --max-depth 1 --include "$MARKER_FILTER" "$REMOTE/$1" \
+    >"$RUN_DIR/tier" 2>"$RUN_DIR/tier.err"; then
+    grep -qi 'directory not found' "$RUN_DIR/tier.err" || return 2
+    : >"$RUN_DIR/tier"
+  fi
+  _latest=$(sed -n "s/^${ARCHIVE_PREFIX}-\([0-9]\{8\}\)T.*/\1/p" "$RUN_DIR/tier" | sort | tail -n 1)
+  [ -z "$_latest" ] || [ "$_latest" -lt "$2" ]
+}
 DUE=1
 IS_WEEKLY=false
 IS_MONTHLY=false
-if [ "$WEEKLY_DAY" -ne 0 ] && [ "$(date -u -d "@$NOW" +%u)" -eq "$WEEKLY_DAY" ]; then
-  IS_WEEKLY=true
-  DUE=$((DUE + 1))
+if [ "$WEEKLY_DAY" -ne 0 ]; then
+  tier_due weekly "$(weekly_start)"
+  case $? in
+    0) IS_WEEKLY=true && DUE=$((DUE + 1)) ;;
+    2) fail "cannot list the weekly archives" ;;
+  esac
 fi
-if [ "$MONTHLY_DAY" -ne 0 ] && [ "$(date -u -d "@$NOW" +%d | sed 's/^0//')" -eq "$MONTHLY_DAY" ]; then
-  IS_MONTHLY=true
-  DUE=$((DUE + 1))
+if [ "$MONTHLY_DAY" -ne 0 ]; then
+  tier_due monthly "$(monthly_start)"
+  case $? in
+    0) IS_MONTHLY=true && DUE=$((DUE + 1)) ;;
+    2) fail "cannot list the monthly archives" ;;
+  esac
 fi
 if [ "$MAX_ARCHIVE_BYTES" -gt 0 ] && [ "$ARCHIVE_BYTES" -gt "$MAX_ARCHIVE_BYTES" ]; then
   fail "the archive is larger than BACKUP_MAX_ARCHIVE_BYTES; nothing was uploaded"
@@ -270,4 +315,6 @@ fi
 
 ELAPSED=$(($(date -u +%s) - STARTED))
 log "backup $NAME done in ${ELAPSED}s ($TIERS)"
-hc_ping "" "$FILE $ARCHIVE_BYTES bytes in ${ELAPSED}s ($TIERS)"
+# The checksum in the monitor's log is a record kept apart from the storage: before a restore,
+# compare it with the archive's (the restore prints it) to know this service wrote that archive.
+hc_ping "" "$FILE $ARCHIVE_BYTES bytes sha256 $ARCHIVE_SHA in ${ELAPSED}s ($TIERS)"

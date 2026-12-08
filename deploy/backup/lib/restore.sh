@@ -164,34 +164,6 @@ psql_maint() {
   psql -X -A -t -q --no-password -v ON_ERROR_STOP=1 -d "$MAINT_DB" "$@"
 }
 
-if $WITH_GLOBALS; then
-  # Roles that already exist keep their attributes (the server's bootstrap role among them), and
-  # memberships are granted by the restoring role instead of the original grantor, which may not
-  # exist or lack ADMIN on a server set up with a different bootstrap role. Passwords are not in
-  # the archive: set them from your password manager afterwards.
-  psql_maint -c 'SELECT rolname FROM pg_roles' >"$RUN_DIR/roles" || die "cannot list roles"
-  awk '
-    function unquote(s) { if (s ~ /^".*"$/) { s = substr(s, 2, length(s) - 2); gsub(/""/, "\"", s) } return s }
-    FNR == NR { existing[$0] = 1; next }
-    /^CREATE ROLE / {
-      name = $0; sub(/^CREATE ROLE /, "", name); sub(/;$/, "", name)
-      if (unquote(name) in existing) next
-      created[unquote(name)] = 1
-      print; next
-    }
-    /^ALTER ROLE / {
-      name = $0; sub(/^ALTER ROLE /, "", name)
-      if (name ~ /^"/) { match(name, /^"([^"]|"")*"/); name = substr(name, 1, RLENGTH) } else { sub(/ .*/, "", name) }
-      if (!(unquote(name) in created)) next
-      print; next
-    }
-    { sub(/ GRANTED BY [^;]*;$/, ";"); print }
-  ' "$RUN_DIR/roles" "$BUNDLE/globals.sql" >"$RUN_DIR/globals.sql" || die "cannot prepare the globals"
-  log "creating archived roles and memberships"
-  psql -X -q --no-password -v ON_ERROR_STOP=1 -1 -d "$MAINT_DB" -f "$RUN_DIR/globals.sql" >/dev/null ||
-    die "applying globals failed; nothing was changed"
-fi
-
 db_exists() {
   [ "$(echo "SELECT 1 FROM pg_database WHERE datname = :'db';" | psql_maint -v db="$1")" = 1 ]
 }
@@ -227,11 +199,42 @@ if db_exists "$TARGET_DB"; then
     INTO="${TARGET_DB}_restoring"
     SWAP=true
     db_exists "$INTO" && die "$INTO exists from an earlier attempt; drop it first"
-    create_db "$INTO" || die "cannot create $INTO"
   fi
-else
-  log "creating database $TARGET_DB"
-  create_db "$TARGET_DB" || die "cannot create $TARGET_DB"
+fi
+
+# Cluster-wide changes only after the target passed its checks, in one transaction that stops on
+# the first error.
+if $WITH_GLOBALS; then
+  # Roles that already exist keep their attributes (the server's bootstrap role among them), and
+  # memberships are granted by the restoring role instead of the original grantor, which may not
+  # exist or lack ADMIN on a server set up with a different bootstrap role. Passwords are not in
+  # the archive: set them from your password manager afterwards.
+  psql_maint -c 'SELECT rolname FROM pg_roles' >"$RUN_DIR/roles" || die "cannot list roles"
+  awk '
+    function unquote(s) { if (s ~ /^".*"$/) { s = substr(s, 2, length(s) - 2); gsub(/""/, "\"", s) } return s }
+    FNR == NR { existing[$0] = 1; next }
+    /^CREATE ROLE / {
+      name = $0; sub(/^CREATE ROLE /, "", name); sub(/;$/, "", name)
+      if (unquote(name) in existing) next
+      created[unquote(name)] = 1
+      print; next
+    }
+    /^ALTER ROLE / {
+      name = $0; sub(/^ALTER ROLE /, "", name)
+      if (name ~ /^"/) { match(name, /^"([^"]|"")*"/); name = substr(name, 1, RLENGTH) } else { sub(/ .*/, "", name) }
+      if (!(unquote(name) in created)) next
+      print; next
+    }
+    { sub(/ GRANTED BY [^;]*;$/, ";"); print }
+  ' "$RUN_DIR/roles" "$BUNDLE/globals.sql" >"$RUN_DIR/globals.sql" || die "cannot prepare the globals"
+  log "creating archived roles and memberships"
+  psql -X -q --no-password -v ON_ERROR_STOP=1 -1 -d "$MAINT_DB" -f "$RUN_DIR/globals.sql" >/dev/null ||
+    die "applying globals failed; nothing was changed"
+fi
+
+if [ "$INTO" != "$TARGET_DB" ] || ! db_exists "$TARGET_DB"; then
+  log "creating database $INTO"
+  create_db "$INTO" || die "cannot create $INTO"
 fi
 
 log "restoring into $INTO"

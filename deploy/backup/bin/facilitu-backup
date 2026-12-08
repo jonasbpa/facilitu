@@ -56,22 +56,31 @@ run_bounded() {
   _max=${BACKUP_MAX_RUNTIME:-3600}
   if ! is_uint "$_max" || [ "$_max" -eq 0 ]; then
     log "error: BACKUP_MAX_RUNTIME must be a positive number of seconds"
+    (load_secrets && alert_failure config "BACKUP_MAX_RUNTIME must be a positive number of seconds")
     return 1
   fi
   setsid sh "$LIB_DIR/backup.sh" &
   _pid=$!
   trap 'kill -s TERM -- "-$_pid" 2>/dev/null' INT TERM
   (
-    sleep "$_max"
+    # Stopped with TERM once the run ends: drop the pending sleep and exit quietly.
+    trap 'kill "$!" 2>/dev/null; exit 0' TERM
+    sleep "$_max" &
+    wait "$!"
     log "backup exceeded BACKUP_MAX_RUNTIME (${_max}s); stopping it"
     kill -s TERM -- "-$_pid" 2>/dev/null
-    sleep 60
+    sleep 60 &
+    wait "$!"
     kill -s KILL -- "-$_pid" 2>/dev/null
   ) &
   _dog=$!
   wait "$_pid"
   _rc=$?
-  pkill -P "$_dog" 2>/dev/null
+  # A forwarded TERM interrupts the wait; let the run finish its alert and cleanup first.
+  while kill -0 "$_pid" 2>/dev/null; do
+    wait "$_pid"
+    _rc=$?
+  done
   kill "$_dog" 2>/dev/null
   wait "$_dog" 2>/dev/null
   trap - INT TERM
@@ -109,8 +118,14 @@ list() {
   make_run_dir
   setup_remote
   for _tier in daily weekly monthly; do
-    rclone lsf --files-only --format 'tsp' --separator '  ' --include "$ARCHIVE_FILTER" \
-      --include "$MARKER_FILTER" "$REMOTE/$_tier" 2>/dev/null | sort |
+    if ! rclone lsf --files-only --format 'tsp' --separator '  ' --include "$ARCHIVE_FILTER" \
+      --include "$MARKER_FILTER" "$REMOTE/$_tier" >"$RUN_DIR/list" 2>"$RUN_DIR/list.err"; then
+      # A tier that was never written is empty, not an error (local targets report it).
+      grep -qi 'directory not found' "$RUN_DIR/list.err" && continue
+      cat "$RUN_DIR/list.err" >&2
+      die "cannot list $_tier/ on the target"
+    fi
+    sort "$RUN_DIR/list" |
       awk -F '  ' -v tier="$_tier" -v suffix="$MARKER_SUFFIX" '
         {
           n++

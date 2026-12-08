@@ -99,6 +99,10 @@ step "seed a schema like Facilitu's (app role, forced RLS, binary images)"
 psql_in "$ID-pg" facilitu <<'SQL'
 CREATE ROLE facilitu_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
 GRANT facilitu_app TO CURRENT_USER;
+CREATE ROLE facilitu_extra NOLOGIN;
+-- The dump-only role the docs suggest: reads everything across RLS, writes nothing.
+CREATE ROLE backup_reader LOGIN BYPASSRLS PASSWORD 'reader-secret-7a1c';
+GRANT pg_read_all_data TO backup_reader;
 CREATE TABLE "_prisma_migrations" (id text PRIMARY KEY, migration_name text NOT NULL,
   finished_at timestamptz, rolled_back_at timestamptz);
 INSERT INTO "_prisma_migrations" VALUES ('1', '20261208000000_backup_test', now(), NULL);
@@ -138,8 +142,8 @@ echo "$SOURCE"
 step "keys and bucket"
 # The default key is post-quantum (age1pq1...). age refuses to mix it with classic X25519 keys,
 # so the classic key gets its own backup in the local target step.
-docker run --rm "$IMAGE" age-keygen >"$TMP/identity" 2>/dev/null
-docker run --rm "$IMAGE" age-keygen >"$TMP/second-identity" 2>/dev/null
+docker run --rm "$IMAGE" age-keygen -pq >"$TMP/identity" 2>/dev/null
+docker run --rm "$IMAGE" age-keygen -pq >"$TMP/second-identity" 2>/dev/null
 docker run --rm "$IMAGE" age-keygen -pq=false >"$TMP/classic-identity" 2>/dev/null
 docker run --rm "$IMAGE" age-keygen >"$TMP/other-identity" 2>/dev/null
 PQ_RECIPIENT=$(docker run --rm -i "$IMAGE" age-keygen -y <"$TMP/identity")
@@ -177,6 +181,18 @@ done
 sink_log() { docker exec "$ID-sink" cat /tmp/requests.log; }
 sink_clear() { docker exec "$ID-sink" sh -c ': >/tmp/requests.log'; }
 
+restore_run() {
+  docker run --rm --network "$NET" "${TMPFS[@]}" \
+    -e PGUSER=facilitu -e PGPASSWORD="$PG_PASSWORD" -v "$TMP:/keys:ro" "$@"
+}
+
+step "an empty database backs up (the table inventory check matches zero tables)"
+backup_run "${S3_ENV[@]}" -e BACKUP_PREFIX=empty-instance -e PGHOST=postgres2 -e PGUSER=bootstrap \
+  -e BACKUP_WEEKLY_DAY=0 -e BACKUP_MONTHLY_DAY=0 "$IMAGE" run 2>&1 | grep -q 'done in' ||
+  fail "the empty database did not back up"
+s3 purge "m:$BUCKET/empty-instance"
+ok "empty database backed up"
+
 step "backup to S3 with every tier due today and a Redis snapshot"
 DOW=$(date -u +%u)
 DOM=$(date -u +%d | sed 's/^0//')
@@ -185,6 +201,7 @@ backup_run "${S3_ENV[@]}" -e BACKUP_WEEKLY_DAY="$DOW" -e BACKUP_MONTHLY_DAY="$DO
   -e BACKUP_REDIS_RDB=true -e BACKUP_REDIS_HOST=redis "$IMAGE" run 2>&1 |
   tee "$TMP/backup.log"
 grep -q 'done in' "$TMP/backup.log" || fail "backup did not finish"
+WITH_REDIS=$(s3 lsf --files-only --include "facilitu-*.tar.zst.age" "m:$BUCKET/instance-a/daily" | sort | tail -n 1)
 ok "backup finished"
 
 LIST=$(backup_run "${S3_ENV[@]}" "$IMAGE" list)
@@ -203,7 +220,27 @@ ok "daily, weekly and monthly objects listed, each with a verification marker"
 REQUESTS=$(sink_log)
 grep -q "POST /hc/$HC_TOKEN/start " <<<"$REQUESTS" || fail "no start ping"
 grep -q "POST /hc/$HC_TOKEN " <<<"$REQUESTS" || fail "no success ping"
-ok "start and success pings sent"
+grep -q 'bytes sha256 [0-9a-f]\{64\} in ' <<<"$REQUESTS" || fail "the success ping lacks the checksum"
+ok "start and success pings sent; the success ping records the archive checksum"
+
+count_tier() { s3 lsf --files-only --include '*.tar.zst.age' "m:$BUCKET/instance-a/$1" | wc -l; }
+
+step "a dump-only role backs up everything; a second run in the period adds no weekly copy"
+backup_run "${S3_ENV[@]}" -e PGUSER=backup_reader -e PGPASSWORD=reader-secret-7a1c \
+  -e BACKUP_WEEKLY_DAY="$DOW" -e BACKUP_MONTHLY_DAY=0 "$IMAGE" run 2>&1 | tail -n 1
+[ "$(count_tier weekly)" -eq 1 ] || fail "a second run in the same week added a weekly copy"
+restore_run -e PGHOST=postgres "${S3_ENV[@]}" "$IMAGE" restore latest \
+  --identity /keys/identity --target-db facilitu_reader
+[ "$(fingerprint "$ID-pg" facilitu_reader)" = "$SOURCE" ] || fail "the dump-only role's archive differs"
+ok "the dump-only role's archive restores identically; no duplicate weekly copy"
+
+step "a missed weekly copy is caught up by the next run in the period"
+s3 purge "m:$BUCKET/instance-a/weekly"
+OTHER_DAY=$((DOW % 7 + 1))
+backup_run "${S3_ENV[@]}" -e BACKUP_WEEKLY_DAY="$OTHER_DAY" -e BACKUP_MONTHLY_DAY=0 "$IMAGE" run 2>&1 |
+  tail -n 1
+[ "$(count_tier weekly)" -eq 1 ] || fail "the missed weekly copy was not caught up"
+ok "weekly copy promoted on a later day of the period"
 
 step "alert URLs never appear in process arguments"
 # A ping to an unroutable address keeps curl connecting for its whole time limit, long enough to
@@ -220,11 +257,6 @@ docker rm -f "$ID-slow" >/dev/null
 grep -q 'curl --config -' <<<"$SEEN" || fail "no curl process seen: $SEEN"
 grep -q "$HC_TOKEN" <<<"$SEEN" && fail "the Healthchecks URL appeared in the process list"
 ok "pings go through curl --config -, the URL is not in the process list"
-
-restore_run() {
-  docker run --rm --network "$NET" "${TMPFS[@]}" \
-    -e PGUSER=facilitu -e PGPASSWORD="$PG_PASSWORD" -v "$TMP:/keys:ro" "$@"
-}
 
 step "restore latest skips an unverified newer archive"
 NEWEST=$(s3 lsf --files-only --include 'facilitu-*.tar.zst.age' "m:$BUCKET/instance-a/daily" | sort | tail -n 1)
@@ -261,7 +293,7 @@ step "restore into a fresh server with another bootstrap role, globals and the R
 mkdir "$TMP/out"
 chmod 0777 "$TMP/out"
 restore_run -e PGHOST=postgres2 -e PGUSER=bootstrap "${S3_ENV[@]}" -v "$TMP/out:/out" "$IMAGE" \
-  restore latest --identity /keys/identity --target-db facilitu --with-globals \
+  restore "daily/$WITH_REDIS" --identity /keys/identity --target-db facilitu --with-globals \
   --redis-rdb-out /out/dump.rdb
 PSQL_USER=bootstrap
 [ "$(fingerprint "$ID-pg2" facilitu)" = "$SOURCE" ] || fail "fresh server restore differs"
@@ -269,16 +301,25 @@ psql_in "$ID-pg2" facilitu -A -t -c "SELECT pg_has_role('facilitu', 'facilitu_ap
   grep -qx t || fail "the facilitu_app membership is missing after --with-globals"
 [ "$(psql_in "$ID-pg2" facilitu -A -t -c "SELECT tableowner FROM pg_tables WHERE tablename = 'Image'")" = facilitu ] ||
   fail "table ownership was not restored"
+# Globals are applied only after the target passed its checks: a refused restore changes no role.
+psql_in "$ID-pg2" facilitu -c 'DROP ROLE facilitu_extra'
+expect_failure "$TMP/refuse-globals.log" 'refusing without --force' \
+  restore_run -e PGHOST=postgres2 -e PGUSER=bootstrap "${S3_ENV[@]}" "$IMAGE" restore latest \
+  --identity /keys/identity --target-db facilitu --with-globals
+[ -z "$(psql_in "$ID-pg2" facilitu -A -t -c "SELECT 1 FROM pg_roles WHERE rolname = 'facilitu_extra'")" ] ||
+  fail "a refused restore still applied the globals"
 PSQL_USER=facilitu
 docker run --rm -v "$TMP/out:/data" "$REDIS_IMAGE" sh -c \
   'redis-server --daemonize yes --dir /data >/dev/null && sleep 1 && redis-cli get bull:backup-test:marker' |
   grep -qx 42 || fail "the restored Redis snapshot lacks the marker key"
 ok "fresh server restored with roles, membership and owners; the Redis snapshot loads"
 
-step "the second post-quantum recipient also decrypts"
-restore_run -e PGHOST=postgres "${S3_ENV[@]}" "$IMAGE" restore latest \
-  --identity /keys/second-identity --verify-only
-ok "both recipients can decrypt"
+step "the second recipient decrypts, from a private key file as the docs run it (root, mode 0600)"
+cp "$TMP/second-identity" "$TMP/private.key"
+chmod 0600 "$TMP/private.key"
+restore_run -e PGHOST=postgres "${S3_ENV[@]}" --user 0:0 -v "$TMP/private.key:/run/age.key:ro" \
+  "$IMAGE" restore latest --identity /run/age.key --verify-only
+ok "both recipients can decrypt; a 0600 key works with --user 0:0"
 
 step "a crafted archive with a link is refused before extraction"
 docker run --rm "${TMPFS[@]}" -v "$TMP:/keys:ro" --entrypoint sh "$IMAGE" -c '
@@ -350,7 +391,8 @@ sink_clear
 printf 'wrong-secret\n' >"$TMP/s3-secret"
 BEFORE=$(s3 lsf -R --files-only "m:$BUCKET" | wc -l)
 expect_failure "$TMP/fail.log" 'upload or verification of the daily copy failed' \
-  backup_run "${S3_ENV[@]}" -e BACKUP_RETRIES=1 -e BACKUP_MAX_TARGET_BYTES=0 "$IMAGE" run
+  backup_run "${S3_ENV[@]}" -e BACKUP_RETRIES=1 -e BACKUP_MAX_TARGET_BYTES=0 -e BACKUP_WEEKLY_DAY=0 \
+  -e BACKUP_MONTHLY_DAY=0 "$IMAGE" run
 printf '%s\n' "$S3_SECRET" >"$TMP/s3-secret"
 sleep 1
 REQUESTS=$(sink_log)
@@ -364,12 +406,16 @@ for secret in "$PG_PASSWORD" "$S3_SECRET" wrong-secret AGE-SECRET-KEY; do
   fi
 done
 [ "$(s3 lsf -R --files-only "m:$BUCKET" | wc -l)" = "$BEFORE" ] || fail "the failed run left objects"
-ok "fail ping and webhook sent, no secret in alerts or logs"
+printf 'wrong-secret\n' >"$TMP/s3-secret"
+expect_failure "$TMP/list-fail.log" 'cannot list daily/' backup_run "${S3_ENV[@]}" "$IMAGE" list
+printf '%s\n' "$S3_SECRET" >"$TMP/s3-secret"
+ok "fail ping and webhook sent, no secret in alerts or logs; list reports storage errors"
 
 step "local target and prune in a prefix shared with another service"
 LOCAL_ENV=(-e BACKUP_TARGET=local -e BACKUP_LOCAL_DIR=/backups -v "$ID-local:/backups")
 docker run --rm -v "$ID-local:/backups" "$SINK_IMAGE" sh -c '
-  mkdir -p /backups/daily && cd /backups/daily &&
+  mkdir -p /backups/daily/other && cd /backups/daily &&
+  touch -d "2020-01-01 00:00:00" other/facilitu-20200101T000000Z.tar.zst.age &&
   touch -d "2020-01-01 00:00:00" facilitu-20200101T000000Z.tar.zst.age \
     facilitu-20200101T000000Z.tar.zst.age.sha256 app-20200101T000000Z.tar.zst.age \
     facilitu-old.tar.zst.age notes.txt &&
@@ -377,6 +423,8 @@ docker run --rm -v "$ID-local:/backups" "$SINK_IMAGE" sh -c '
 backup_run "${LOCAL_ENV[@]}" -e AGE_RECIPIENTS="$CLASSIC_RECIPIENT" -e BACKUP_WEEKLY_DAY=0 \
   -e BACKUP_MONTHLY_DAY=0 -e BACKUP_PRUNE=true "$IMAGE" run
 FILES=$(docker run --rm -v "$ID-local:/backups:ro" "$SINK_IMAGE" ls /backups/daily)
+[ -n "$(docker run --rm -v "$ID-local:/backups:ro" "$SINK_IMAGE" ls /backups/daily/other)" ] ||
+  fail "prune reached into a nested prefix"
 echo "$FILES"
 grep -q 'facilitu-20200101T000000Z' <<<"$FILES" && fail "old archive or marker was not pruned"
 for keep in notes.txt app-20200101T000000Z.tar.zst.age facilitu-old.tar.zst.age; do
