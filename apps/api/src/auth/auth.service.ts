@@ -91,7 +91,13 @@ export class AuthService {
   async assertSignupAllowed(tx: Prisma.TransactionClient, bootstrapToken?: string): Promise<void> {
     // With ReadCommitted, the check sees the household created by the previous lock holder.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('facilitu:signup'))`;
-    const { bootstrapRequired, signupOpen } = await this.signupStatus(tx);
+    this.checkSignupPolicy(await this.signupStatus(tx), bootstrapToken);
+  }
+
+  private checkSignupPolicy(
+    { bootstrapRequired, signupOpen }: SignupStatus,
+    bootstrapToken?: string,
+  ) {
     if (bootstrapRequired) {
       const expected = this.config.BOOTSTRAP_TOKEN;
       if (!expected || !bootstrapToken || !safeEqual(bootstrapToken, expected)) {
@@ -108,6 +114,7 @@ export class AuthService {
     const invite = input.inviteToken ? await this.findPendingInvite(input.inviteToken) : null;
     if (input.inviteToken && !invite) throw new ApiException('INVALID_TOKEN');
     if (invite && invite.email !== input.email) throw new ApiException('INVITE_EMAIL_MISMATCH');
+    if (!invite) this.checkSignupPolicy(await this.signupStatus(), input.bootstrapToken);
     const passwordHash = await hashPassword(input.password);
     let created: { userId: string; workspaceId: string };
     try {

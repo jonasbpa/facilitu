@@ -57,6 +57,21 @@ describe('parseEnv', () => {
     expect(parseEnv({ ...valid, PORT: '8080' }).PORT).toBe(8080);
   });
 
+  it.each([32, 128])('trims the setup code before checking its %i-character length', (length) => {
+    const code = 'x'.repeat(length);
+    expect(parseEnv({ ...valid, BOOTSTRAP_TOKEN: `  ${code}\t` }).BOOTSTRAP_TOKEN).toBe(code);
+  });
+
+  it('treats a blank setup code as unset and rejects a padded short code', () => {
+    expect(parseEnv({ ...valid, BOOTSTRAP_TOKEN: ' \t ' }).BOOTSTRAP_TOKEN).toBeUndefined();
+    expect(() => parseEnv({ ...valid, BOOTSTRAP_TOKEN: ` ${'x'.repeat(31)} ` })).toThrow(
+      /BOOTSTRAP_TOKEN/,
+    );
+    expect(() => parseEnv({ ...valid, BOOTSTRAP_TOKEN: 'x'.repeat(129) })).toThrow(
+      /BOOTSTRAP_TOKEN/,
+    );
+  });
+
   it('lists every problem by name without printing values', () => {
     const run = () =>
       parseEnv({

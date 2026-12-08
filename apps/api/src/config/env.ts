@@ -1,3 +1,4 @@
+import { bootstrapTokenSchema } from '@facilitu/contracts';
 import { defaultMailFrom } from '@facilitu/mail';
 import { z } from 'zod';
 
@@ -67,10 +68,7 @@ export const envSchema = z
      */
     SIGNUP_MODE: z.enum(['invite', 'open']).default('invite'),
     /** Required to create the first household. Generate with `openssl rand -hex 32`. */
-    BOOTSTRAP_TOKEN: z.preprocess(
-      (value) => (value === '' ? undefined : value),
-      z.string().min(32).max(128).optional(),
-    ),
+    BOOTSTRAP_TOKEN: optionalSecret.pipe(bootstrapTokenSchema.optional()),
     /**
      * `resend` sends through Resend (needs RESEND_API_KEY), `mailpit` delivers to the local
      * Mailpit inbox, `log` only logs that an email was due.

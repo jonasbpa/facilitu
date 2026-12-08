@@ -3,7 +3,7 @@ import {
   createInviteResponseSchema,
   meResponseSchema,
 } from '@facilitu/contracts';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createTestApp,
@@ -14,6 +14,7 @@ import {
   tokenFromUrl,
 } from '../testing/test-app.js';
 import { ACCESS_COOKIE, REFRESH_COOKIE } from './cookies.js';
+import * as crypto from './crypto.js';
 
 const password = 'senha-forte-123';
 
@@ -372,8 +373,13 @@ describe.skipIf(!hasServices)('signup with the default invite-only policy', () =
   beforeEach(async () => {
     await t.reset();
   });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   it('requires the setup code and lets only one request create the first household', async () => {
+    const realHashPassword = crypto.hashPassword;
+    const hashPassword = vi.spyOn(crypto, 'hashPassword');
     const c = new TestClient(t.baseUrl);
     const body = { name: 'Ana', email: 'ana@example.com', password, workspaceName: 'Casa' };
     const status = await c.get('/api/auth/signup/status');
@@ -383,7 +389,18 @@ describe.skipIf(!hasServices)('signup with the default invite-only policy', () =
       const blocked = await c.post('/api/auth/signup', { ...body, bootstrapToken });
       expect(blocked.body).toMatchObject({ statusCode: 403, code: 'BOOTSTRAP_TOKEN_REQUIRED' });
     }
+    expect(hashPassword).not.toHaveBeenCalled();
 
+    // Both requests get through the early policy check before either can start its transaction.
+    let releaseBoth: (() => void) | undefined;
+    const ready = new Promise<void>((resolve) => {
+      releaseBoth = resolve;
+    });
+    hashPassword.mockImplementation(async (input) => {
+      if (hashPassword.mock.calls.length === 2) releaseBoth?.();
+      await ready;
+      return realHashPassword(input);
+    });
     const results = await Promise.all([
       c.post('/api/auth/signup', { ...body, bootstrapToken: TEST_BOOTSTRAP_TOKEN }),
       new TestClient(t.baseUrl).signup({ ...body, email: 'bia@example.com' }),
@@ -393,6 +410,7 @@ describe.skipIf(!hasServices)('signup with the default invite-only policy', () =
       code: 'SIGNUP_CLOSED',
     });
     expect(await t.prisma.workspace.count()).toBe(1);
+    expect(await t.prisma.user.count()).toBe(1);
     expect((await c.get('/api/auth/signup/status')).body).toEqual({
       bootstrapRequired: false,
       signupOpen: false,
@@ -414,8 +432,15 @@ describe.skipIf(!hasServices)('signup with the default invite-only policy', () =
 
     const guest = new TestClient(t.baseUrl);
     const body = { name: 'Bia', email: 'bia@example.com', password };
+    const hashPassword = vi.spyOn(crypto, 'hashPassword');
     const denied = await guest.post('/api/auth/signup', { ...body, workspaceName: 'Outra casa' });
     expect(denied.body).toMatchObject({ statusCode: 403, code: 'SIGNUP_CLOSED' });
+    const invalid = await guest.post('/api/auth/signup', {
+      ...body,
+      inviteToken: 'invalid-invite-token-for-tests',
+    });
+    expect(invalid.body).toMatchObject({ statusCode: 400, code: 'INVALID_TOKEN' });
+    expect(hashPassword).not.toHaveBeenCalled();
     expect(await t.prisma.user.count()).toBe(1);
 
     const created = await owner.post('/api/workspace/invites', {
@@ -428,10 +453,27 @@ describe.skipIf(!hasServices)('signup with the default invite-only policy', () =
       inviteToken: tokenFromUrl(url),
     });
     expect(joined.status).toBe(201);
+    expect(hashPassword).toHaveBeenCalledOnce();
     expect(authResponseSchema.parse(joined.body).workspace).toMatchObject({
       name: 'Casa',
       role: 'MEMBER',
     });
+  });
+
+  it('accepts the trimmed request code when the configured code has surrounding whitespace', async () => {
+    const padded = await createTestApp({ BOOTSTRAP_TOKEN: `  ${TEST_BOOTSTRAP_TOKEN}\t` });
+    try {
+      const response = await new TestClient(padded.baseUrl).signup({
+        name: 'Ana',
+        email: 'ana@example.com',
+        password,
+        workspaceName: 'Casa',
+        bootstrapToken: ` ${TEST_BOOTSTRAP_TOKEN} `,
+      });
+      expect(response.status).toBe(201);
+    } finally {
+      await padded.close();
+    }
   });
 
   it('keeps signup closed when a user exists without a household', async () => {
