@@ -568,6 +568,56 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(pair('pix-out')).toBe(pair('pix-in'));
   });
 
+  it('keeps a POSTED row taken after a person hides the row it replaced', async () => {
+    provider.transactions = {
+      'acc-checking': [
+        tx({ externalId: 'p1', date: recent(2), status: 'PENDING', amountCents: -5000 }),
+        tx({ externalId: 'p2', date: recent(2), status: 'PENDING', amountCents: -5000 }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    provider.transactions['acc-checking'] = [
+      tx({ externalId: 'posted', date: recent(1), amountCents: -5000 }),
+    ];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    const hiddenId = (await transactions()).find((row) => row.ignored)?.externalId;
+    await withTenant(db, { workspaceId, userId: null }, (t) =>
+      t.transaction.updateMany({
+        where: { externalId: hiddenId },
+        data: { ignored: true, hiddenBySync: false },
+      }),
+    );
+    await sync.syncConnection(connectionId, 'MANUAL');
+    expect((await transactions()).filter((row) => row.ignored)).toHaveLength(1);
+  });
+
+  it('never takes spending for the replacement of a bill payment', async () => {
+    provider.transactions = {
+      'acc-checking': [
+        tx({
+          externalId: 'bill',
+          date: recent(3),
+          amountCents: -25000,
+          status: 'PENDING',
+          descriptionRaw: 'Débito automático fatura',
+          providerCategory: 'Transfers',
+        }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    provider.transactions['acc-checking'] = [
+      tx({
+        externalId: 'groceries',
+        date: recent(1),
+        amountCents: -25000,
+        descriptionRaw: 'SUPERMERCADO',
+        providerCategory: 'Groceries',
+      }),
+    ];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    expect((await transactions()).find((row) => row.externalId === 'bill')?.ignored).toBe(false);
+  });
+
   it('never takes a refund for the replacement of a card payment', async () => {
     provider.transactions = {
       'acc-checking': [
@@ -710,14 +760,18 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     provider.transactions['acc-checking'] = [posted];
     await sync.syncConnection(connectionId, 'MANUAL');
     const byId = async (id: string) => (await transactions()).find((row) => row.externalId === id);
-    const update = (data: { ignored: boolean; replacedById?: null }) =>
+    // What the API writes when a person hides or shows a row.
+    const update = (ignored: boolean) =>
       withTenant(db, { workspaceId, userId: null }, (t) =>
-        t.transaction.updateMany({ where: { externalId: 'p' }, data }),
+        t.transaction.updateMany({
+          where: { externalId: 'p' },
+          data: { ignored, hiddenBySync: false },
+        }),
       );
 
     // Shown again (the API keeps the mark): later syncs never hide it a second time, even
     // after the provider returns it once and omits it again.
-    await update({ ignored: false });
+    await update(false);
     await sync.syncConnection(connectionId, 'MANUAL');
     expect(await byId('p')).toMatchObject({ ignored: false });
     provider.transactions['acc-checking'] = [pending, posted];
@@ -727,10 +781,10 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(await byId('p')).toMatchObject({ ignored: false });
 
     // Hidden by the person (the API drops the mark): the provider returning it changes nothing.
-    await update({ ignored: true, replacedById: null });
+    await update(true);
     provider.transactions['acc-checking'] = [pending, posted];
     await sync.syncConnection(connectionId, 'MANUAL');
-    expect(await byId('p')).toMatchObject({ ignored: true, replacedById: null });
+    expect(await byId('p')).toMatchObject({ ignored: true, hiddenBySync: false });
   });
 
   it('keeps a PENDING row the provider still returns, or that nothing replaced', async () => {

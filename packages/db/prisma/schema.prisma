@@ -483,10 +483,12 @@ model Transaction {
   notes             String?
   tags              String[]          @default([])
   ignored           Boolean           @default(false)
-  /// The POSTED row a sync took as this PENDING row's replacement (it then hid this row). Each
-  /// POSTED row replaces one row at most. Cleared when the provider returns this row again or a
-  /// person hides it; kept when a person shows it again, so no sync hides it a second time.
+  /// The POSTED row a sync took as this PENDING row's replacement. Each POSTED row replaces one
+  /// row at most, across syncs, whatever a person later does with this row.
   replacedById      String?           @db.Uuid
+  /// The sync hid this row as replaced (not a person). Only such a row is shown again when the
+  /// provider returns it; any change a person makes to `ignored` clears it.
+  hiddenBySync      Boolean           @default(false)
   /// null until someone decides; false = not deductible (leaves the IRPF candidates).
   taxDeductible     Boolean?
   spentById         String?           @db.Uuid

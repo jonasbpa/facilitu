@@ -12,6 +12,7 @@ import {
 import {
   addDays,
   cardCreditKind,
+  isSpendingOutflow,
   type CategorizationContext,
   categoryFitsAmount,
   cleanDescription,
@@ -472,10 +473,10 @@ export class SyncService {
       if (current.replacedById !== null) {
         // A row the sync took for replaced came back: the bank still has it. Only the mark this
         // read saw is undone, so a person who hid the row meanwhile keeps it hidden.
-        // A row a person showed again keeps its mark, so no later sync hides it a second time.
+        // Only a row the sync hid itself is shown again; a person's choice stays.
         await tx.transaction.updateMany({
-          where: { id: current.id, replacedById: current.replacedById, ignored: true },
-          data: { ignored: false, replacedById: null },
+          where: { id: current.id, replacedById: current.replacedById, hiddenBySync: true },
+          data: { ignored: false, hiddenBySync: false, replacedById: null },
         });
       }
       changed += 1;
@@ -548,19 +549,20 @@ export class SyncService {
         select: {
           id: true,
           transferPairId: true,
-          categorySource: true,
           descriptionRaw: true,
           providerCategory: true,
           operationType: true,
         },
         orderBy: [{ date: 'asc' }, { id: 'asc' }],
       });
-      // Money in must keep its nature: a refund (ESTORNO, "Estorno …") never replaces a payment,
-      // nor a payment a refund.
-      const refund = (signals: PaymentSignals) => cardCreditKind(signals) === 'NOT_PAYMENT';
-      const compatible = candidates.filter(
-        (candidate) => row.amountCents < 0n || refund(candidate) === refund(row),
-      );
+      // A replacement keeps the row's nature: money in, a refund (ESTORNO, "Estorno …") never
+      // replaces a payment nor a payment a refund; money out, spending never replaces a bill
+      // payment or transfer, nor the other way round.
+      const nature = (signals: PaymentSignals) =>
+        row.amountCents > 0n
+          ? cardCreditKind(signals) === 'NOT_PAYMENT'
+          : isSpendingOutflow(signals);
+      const compatible = candidates.filter((candidate) => nature(candidate) === nature(row));
       if (compatible.length === 0) continue;
       const taken = await tx.transaction.findMany({
         where: { replacedById: { in: compatible.map((candidate) => candidate.id) } },
@@ -572,7 +574,12 @@ export class SyncService {
       // Conditional: a person who hid or showed the row since it was read keeps their choice.
       const { count } = await tx.transaction.updateMany({
         where: { id: row.id, ignored: false, replacedById: null, status: 'PENDING' },
-        data: { ignored: true, replacedById: replacement.id, transferPairId: null },
+        data: {
+          ignored: true,
+          hiddenBySync: true,
+          replacedById: replacement.id,
+          transferPairId: null,
+        },
       });
       if (count === 0) continue;
       hidden += 1;
@@ -581,12 +588,15 @@ export class SyncService {
         // The payment keeps its identity: its other leg now pairs with the replacement.
         await tx.transaction.update({
           where: { id: replacement.id },
-          data: {
-            transferPairId: row.transferPairId,
-            ...(replacement.categorySource === 'USER'
-              ? {}
-              : { categoryId: row.categoryId, categorySource: row.categorySource }),
+          data: { transferPairId: row.transferPairId },
+        });
+        // Conditional in the same statement: a category a person picks meanwhile stays.
+        await tx.transaction.updateMany({
+          where: {
+            id: replacement.id,
+            OR: [{ categorySource: null }, { categorySource: { not: 'USER' } }],
           },
+          data: { categoryId: row.categoryId, categorySource: row.categorySource },
         });
       } else {
         // The replacement already has its own pair: release the other leg to match again.

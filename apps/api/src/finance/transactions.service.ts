@@ -748,9 +748,10 @@ function normalizeTags(tags: readonly string[]): string[] {
 }
 
 /**
- * A person hiding or showing a row. Hiding drops the sync's replacement mark (their choice, not
- * the sync's, now hides it); showing keeps the mark, so no later sync hides the row again.
+ * A person hiding or showing a row: their choice from now on, so the sync never shows it again
+ * on its own. The replacement mark stays, so the POSTED row it points to replaces no other row
+ * and a row shown again is never hidden a second time.
  */
 function ignoredChange(ignored: boolean) {
-  return ignored ? { ignored, replacedById: null } : { ignored };
+  return { ignored, hiddenBySync: false };
 }
