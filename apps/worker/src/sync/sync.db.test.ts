@@ -491,6 +491,22 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(ignored).toHaveLength(1);
   });
 
+  it('restores an ignored PENDING row the provider returns again', async () => {
+    const pending = tx({ externalId: 'p', date: recent(2), status: 'PENDING', amountCents: -5000 });
+    const posted = tx({ externalId: 'posted', date: recent(1), amountCents: -5000 });
+    provider.transactions = { 'acc-checking': [pending] };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    provider.transactions['acc-checking'] = [posted];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    const byId = async (id: string) => (await transactions()).find((row) => row.externalId === id);
+    expect(await byId('p')).toMatchObject({ ignored: true });
+    expect((await byId('p'))?.autoIgnoredAt).toBeInstanceOf(Date);
+
+    provider.transactions['acc-checking'] = [pending, posted];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    expect(await byId('p')).toMatchObject({ ignored: false, autoIgnoredAt: null });
+  });
+
   it('keeps a PENDING row the provider still returns, or that nothing replaced', async () => {
     provider.transactions = {
       'acc-checking': [

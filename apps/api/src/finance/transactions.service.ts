@@ -287,7 +287,7 @@ export class TransactionsService {
           ...(input.description !== undefined ? { description: input.description } : {}),
           ...(input.notes !== undefined ? { notes: input.notes || null } : {}),
           ...(input.tags !== undefined ? { tags: normalizeTags(input.tags) } : {}),
-          ...(input.ignored !== undefined ? { ignored: input.ignored } : {}),
+          ...(input.ignored !== undefined ? { ignored: input.ignored, autoIgnoredAt: null } : {}),
           ...(input.taxDeductible !== undefined ? { taxDeductible: input.taxDeductible } : {}),
           ...(input.spentById !== undefined ? { spentById: input.spentById } : {}),
         },
@@ -336,7 +336,7 @@ export class TransactionsService {
                   categorySource: patch.categoryId ? 'USER' : null,
                 }
               : {}),
-            ...(patch.ignored !== undefined ? { ignored: patch.ignored } : {}),
+            ...(patch.ignored !== undefined ? { ignored: patch.ignored, autoIgnoredAt: null } : {}),
             ...(patch.taxDeductible !== undefined ? { taxDeductible: patch.taxDeductible } : {}),
             ...(patch.spentById !== undefined ? { spentById: patch.spentById } : {}),
           },

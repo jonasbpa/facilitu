@@ -389,6 +389,7 @@ export class SyncService {
         merchantName: true,
         providerCategory: true,
         operationType: true,
+        autoIgnoredAt: true,
         categoryId: true,
         categorySource: true,
         transferPairId: true,
@@ -450,7 +451,8 @@ export class SyncService {
         current.amountCents === amount &&
         toDateOnly(current.date) === row.date &&
         current.status === row.status &&
-        current.operationType === row.operationType
+        current.operationType === row.operationType &&
+        current.autoIgnoredAt === null
       ) {
         continue;
       }
@@ -462,6 +464,8 @@ export class SyncService {
           status: row.status,
           operationType: row.operationType,
           providerBillId: row.providerBillId,
+          // A row a sync took for replaced came back: the bank still has it.
+          ...(current.autoIgnoredAt === null ? {} : { ignored: false, autoIgnoredAt: null }),
           ...(textChanged || flipped ? refreshedText(current, row, accountId, context) : {}),
         },
       });
@@ -472,7 +476,8 @@ export class SyncService {
 
   /**
    * Some banks (Inter, C6) settle a PENDING transaction as a new POSTED one with another id, and
-   * the PENDING row would count twice. A PENDING row is ignored (kept, never deleted) only when
+   * the PENDING row would count twice. `autoIgnoredAt` marks it, so it is restored if the
+   * provider returns it again (Pluggy: a transaction can disappear in one read and come back). A PENDING row is ignored (kept, never deleted) only when
    * the provider no longer returns it for a range it was just read for, and a POSTED row with
    * the same amount within a few days took its place. If it was paired as a transfer, both legs
    * are unpaired so the next matching pairs the POSTED row instead. Returns how many it ignored.
@@ -518,7 +523,10 @@ export class SyncService {
       });
       if (!replacement) continue;
       replaced.add(replacement.id);
-      await tx.transaction.update({ where: { id: row.id }, data: { ignored: true } });
+      await tx.transaction.update({
+        where: { id: row.id },
+        data: { ignored: true, autoIgnoredAt: new Date() },
+      });
       if (row.transferPairId) {
         await tx.transaction.updateMany({
           where: { transferPairId: row.transferPairId },

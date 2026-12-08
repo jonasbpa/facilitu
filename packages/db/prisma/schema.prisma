@@ -483,6 +483,9 @@ model Transaction {
   notes             String?
   tags              String[]          @default([])
   ignored           Boolean           @default(false)
+  /// Set when a sync ignored a PENDING row the bank replaced; cleared when the provider returns
+  /// it again (it is restored) or a person changes `ignored`.
+  autoIgnoredAt     DateTime?
   /// null until someone decides; false = not deductible (leaves the IRPF candidates).
   taxDeductible     Boolean?
   spentById         String?           @db.Uuid
