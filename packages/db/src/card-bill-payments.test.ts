@@ -457,4 +457,50 @@ describe('allocation edge cases', () => {
     expect(billOf(bills, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 64_152 });
     expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 105_561 });
   });
+
+  it('keeps two payments of the same amount that each paired with their own debit', async () => {
+    const world: World = {
+      cards: [card('nu', 'login-nu', 30, 6)],
+      rows: [
+        cardRow({ accountId: 'nu', date: '2026-11-10', amountCents: -100_000 }),
+        cardRow({
+          accountId: 'nu',
+          date: '2026-12-03',
+          amountCents: 50_000,
+          descriptionRaw: 'Pagamento recebido',
+          providerCategory: 'Credit card payment',
+          transferPairId: 'pair-a',
+        }),
+        cardRow({
+          accountId: 'nu',
+          date: '2026-12-07',
+          amountCents: 50_000,
+          descriptionRaw: 'Pagamento recebido',
+          providerCategory: 'Credit card payment',
+          status: 'PENDING',
+          transferPairId: 'pair-b',
+        }),
+      ],
+      bills: [bill('nu', '2026-12-07', 100_000)],
+      bank: [],
+    };
+    const bills = await billsOn(world, '2026-12-09', 'nu');
+    expect(billOf(bills, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 100_000 });
+  });
+
+  it('pays the bill that closed before a bank debit first, then carries the rest', async () => {
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-10-15', amountCents: -10_000 }),
+        cardRow({ accountId: 'inter', date: '2026-11-15', amountCents: -20_000 }),
+      ],
+      bills: [bill('inter', '2026-11-07', 10_000), bill('inter', '2026-12-07', 20_000)],
+      bank: [bankPayment('login-inter', '2026-11-28', 20_000)],
+    };
+    const bills = await billsOn(world, '2026-12-03', 'inter');
+    // The same split the card credit gives once it arrives dated in November.
+    expect(billOf(bills, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 10_000 });
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'CLOSED', paidCents: 10_000 });
+  });
 });

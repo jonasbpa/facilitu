@@ -87,6 +87,7 @@ const notBillPayments: PaymentSignals[] = [
   { descriptionRaw: 'Pagamento de Boleto', providerCategory: 'Electricity' },
   { descriptionRaw: 'Transferência Pix enviada LOJA', providerCategory: 'Housing' },
   { descriptionRaw: 'C6 BANK', providerCategory: 'Loans' },
+  { descriptionRaw: 'Pagamento de fatura de energia', providerCategory: 'Electricity' },
 ];
 
 describe('card payment signals per bank', () => {

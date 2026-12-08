@@ -442,13 +442,14 @@ export class SyncService {
       select: { id: true, externalId: true, date: true, amountCents: true, transferPairId: true },
     });
     const gone = pending.filter((row) => !returned.has(row.externalId ?? ''));
+    const replaced = new Set<string>();
     let ignored = 0;
     for (const row of gone) {
       const date = toDateOnly(row.date);
       const replacement = await tx.transaction.findFirst({
         where: {
           accountId,
-          id: { not: row.id },
+          id: { notIn: [row.id, ...replaced] },
           status: 'POSTED',
           ignored: false,
           amountCents: row.amountCents,
@@ -460,6 +461,7 @@ export class SyncService {
         select: { id: true },
       });
       if (!replacement) continue;
+      replaced.add(replacement.id);
       await tx.transaction.update({ where: { id: row.id }, data: { ignored: true } });
       if (row.transferPairId) {
         await tx.transaction.updateMany({

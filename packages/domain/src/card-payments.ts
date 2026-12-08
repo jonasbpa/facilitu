@@ -85,6 +85,8 @@ export function isStructuredCardPayment(signals: PaymentSignals): boolean {
 export function isBillPaymentOutflow(signals: PaymentSignals): boolean {
   if (fold(signals.providerCategory) === 'credit card payment') return true;
   if (signals.categoryKey === 'card_payment') return true;
+  // "Pagamento de fatura de energia" under Electricity is a utility bill, not a card's.
+  if (!isTransferLikeOutflow(signals) && !isLoanOutflow(signals)) return false;
   return BILL_PAYMENT_TEXT.test(fold(signals.descriptionRaw));
 }
 

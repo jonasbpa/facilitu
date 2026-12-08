@@ -458,6 +458,8 @@ function pendingPaymentDuplicates(
         other.id !== row.id &&
         other.status === 'POSTED' &&
         !replacements.has(other.id) &&
+        // Two credits each paired with its own debit are two payments, not one replaced.
+        (row.transferPairId === null || other.transferPairId === null) &&
         other.accountId === row.accountId &&
         other.amountCents === row.amountCents &&
         Math.abs(daysBetween(toDateOnly(other.date), toDateOnly(row.date))) <= MAX_PAYMENT_LAG_DAYS,
@@ -553,8 +555,10 @@ function assignBankPayments(
           sameLogin,
           rank: [
             sameLogin ? 0 : 1,
-            exact ? 0 : 1,
+            // The bill that closed before the payment comes first, as for card credits; any
+            // excess carries forward. Paying ahead only applies once that bill is paid.
             payment.date >= bill.closingDate ? 0 : 1,
+            exact ? 0 : 1,
             Math.abs(daysBetween(bill.dueDate, payment.date)),
           ],
         });

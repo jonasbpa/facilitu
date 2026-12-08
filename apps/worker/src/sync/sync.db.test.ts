@@ -442,6 +442,22 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(byId('posted')?.transferPairId).toBe(byId('recv')?.transferPairId);
   });
 
+  it('lets one POSTED row replace only one PENDING row', async () => {
+    provider.transactions = {
+      'acc-checking': [
+        tx({ externalId: 'p1', date: recent(2), status: 'PENDING', amountCents: -5000 }),
+        tx({ externalId: 'p2', date: recent(2), status: 'PENDING', amountCents: -5000 }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    provider.transactions['acc-checking'] = [
+      tx({ externalId: 'posted', date: recent(1), amountCents: -5000 }),
+    ];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    const ignored = (await transactions()).filter((row) => row.ignored);
+    expect(ignored).toHaveLength(1);
+  });
+
   it('keeps a PENDING row the provider still returns, or that nothing replaced', async () => {
     provider.transactions = {
       'acc-checking': [
