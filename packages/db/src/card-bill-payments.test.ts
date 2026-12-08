@@ -75,13 +75,15 @@ function bankPayment(
 ) {
   return {
     id: nextId(),
+    accountId: `checking-${connectionId}`,
     status,
+    transferPairId: null as string | null,
     date: new Date(`${date}T00:00:00.000Z`),
     amountCents: BigInt(-amountCents),
     descriptionRaw,
     providerCategory,
     operationType: null,
-    category: null,
+    category: null as { key: string } | null,
     account: { connectionId },
   };
 }
@@ -117,7 +119,27 @@ interface FakeWhere {
   account?: unknown;
   status?: string;
   date?: { lte?: Date };
-  transferPairId?: { in: string[] };
+  transferPairId?: { in: string[] } | { not: null };
+  OR?: FakeSignal[];
+}
+
+/** The signal alternatives of the bank-side payment query, as PostgreSQL applies them. */
+interface FakeSignal {
+  providerCategory?: { equals: string };
+  category?: { key: string };
+  descriptionRaw?: { contains: string };
+}
+
+function matchesSignal(row: ReturnType<typeof bankPayment>, signal: FakeSignal): boolean {
+  const lower = (value: string | null | undefined) => (value ?? '').toLowerCase();
+  if (signal.providerCategory) {
+    return lower(row.providerCategory) === lower(signal.providerCategory.equals);
+  }
+  if (signal.category) return row.category?.key === signal.category.key;
+  if (signal.descriptionRaw) {
+    return lower(row.descriptionRaw).includes(lower(signal.descriptionRaw.contains));
+  }
+  return false;
 }
 
 /** Applies the filters the loader relies on, so a query that drops one fails the tests. */
@@ -131,8 +153,14 @@ function fakeTx(world: World): Tx {
     },
     transaction: {
       findMany: ({ where }: { where: FakeWhere }) => {
+        if (where.transferPairId && 'not' in where.transferPairId) {
+          // Paired PENDING bank debits (copies of a settled debit).
+          return Promise.resolve(
+            world.bank.filter((row) => row.status === 'PENDING' && row.transferPairId !== null),
+          );
+        }
         if (where.transferPairId) {
-          const ids = where.transferPairId.in;
+          const ids = 'in' in where.transferPairId ? where.transferPairId.in : [];
           return Promise.resolve(
             (world.partners ?? []).filter((leg) => ids.includes(leg.transferPairId)),
           );
@@ -141,7 +169,11 @@ function fakeTx(world: World): Tx {
         const lte = where.date?.lte;
         return Promise.resolve(
           world.bank.filter(
-            (row) => (!where.status || row.status === where.status) && (!lte || row.date <= lte),
+            (row) =>
+              (!where.status || row.status === where.status) &&
+              row.transferPairId === null &&
+              (!lte || row.date <= lte) &&
+              (!where.OR || where.OR.some((signal) => matchesSignal(row, signal))),
           ),
         );
       },
@@ -698,5 +730,94 @@ describe('allocation edge cases', () => {
     expect(billOf(bills, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 10_000 });
     expect(billOf(bills, '2026-12').paidCents).toBe(10_000);
     expect(billOf(bills, '2026-12').status).not.toBe('PAID');
+  });
+
+  it('never counts a refund as a payment, whatever its category', async () => {
+    const world = interWorld();
+    world.rows.push({
+      ...cardRow({
+        accountId: 'inter',
+        date: '2026-12-03',
+        amountCents: 105_561,
+        descriptionRaw: 'ESTORNO',
+        providerCategory: 'Credit card payment',
+        categoryKey: 'card_payment',
+      }),
+      operationType: 'ESTORNO',
+    } as unknown as ReturnType<typeof cardRow>);
+    const bills = await billsOn(world, '2026-12-08', 'inter');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'OVERDUE', paidCents: 0 });
+  });
+
+  it('pairs PENDING and POSTED copies of two payments whatever the row order', async () => {
+    const copy = (date: string, status: 'PENDING' | 'POSTED') =>
+      cardRow({
+        accountId: 'inter',
+        date,
+        amountCents: 50_000,
+        descriptionRaw: 'Pagamento recebido',
+        providerCategory: 'Credit card payment',
+        status,
+      });
+    const world = interWorld();
+    world.bills = [bill('inter', '2026-11-07', 64_152), bill('inter', '2026-12-07', 150_000)];
+    // Listed so that a greedy pass would take the Dec 5 POSTED copy for the Dec 5 PENDING one.
+    world.rows.push(
+      copy('2026-12-05', 'PENDING'),
+      copy('2026-12-05', 'POSTED'),
+      copy('2026-12-01', 'PENDING'),
+      copy('2026-12-10', 'POSTED'),
+    );
+    const bills = await billsOn(world, '2026-12-11', 'inter');
+    // Two payments of 50,000, not three.
+    expect(billOf(bills, '2026-12').paidCents).toBe(100_000);
+  });
+
+  it('keeps the payment when its POSTED copy only says so in the text', async () => {
+    const world = interWorld();
+    world.rows.push(
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-07',
+        amountCents: 105_561,
+        descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+        providerCategory: 'Transfer - Internal',
+        status: 'PENDING',
+      }),
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-08',
+        amountCents: 105_561,
+        descriptionRaw: 'PAGAMENTO ON LINE',
+        providerCategory: 'Shopping',
+      }),
+    );
+    const bills = await billsOn(world, '2026-12-09', 'inter');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 105_561 });
+    expect(billOf(bills, '2027-01').totalCents).toBe(0);
+  });
+
+  it('never counts a settled debit whose PENDING copy already paid the card', async () => {
+    const world = interWorld();
+    const pendingCopy = {
+      ...bankPayment('login-inter', '2026-12-07', 105_561, undefined, undefined, 'PENDING'),
+      transferPairId: 'pair-dec',
+    };
+    world.bank = [pendingCopy, bankPayment('login-inter', '2026-12-08', 105_561)];
+    world.rows.push(
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-07',
+        amountCents: 105_561,
+        descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+        providerCategory: 'Transfer - Internal',
+        status: 'PENDING',
+        transferPairId: 'pair-dec',
+      }),
+    );
+    world.bills = [bill('inter', '2026-11-07', 64_152), bill('inter', '2026-12-07', 211_122)];
+    const bills = await billsOn(world, '2026-12-09', 'inter');
+    // One payment of 105,561 against a 211,122 bill: not paid twice over.
+    expect(billOf(bills, '2026-12').paidCents).toBe(105_561);
   });
 });

@@ -9,6 +9,7 @@ import {
   carryOverpayments,
   daysBetween,
   isBillPaymentOutflow,
+  isNotPaymentOperation,
   isStructuredCardPayment,
   type CardMovement,
   cleanDescription,
@@ -140,7 +141,7 @@ export async function loadCardStates(
   // The pair each card credit carries, inherited from the PENDING copy it replaced.
   const pairOf = new Map<string, string>();
   for (const row of rows) {
-    const pairId = row.transferPairId ?? replacements.get(row.id) ?? null;
+    const pairId = row.transferPairId ?? replacements.get(row.id)?.pairId ?? null;
     if (pairId && row.amountCents > 0n && !duplicates.has(row.id)) pairOf.set(row.id, pairId);
   }
   const debitDateOfPair = await loadPairedDebitDates(tx, workspaceId, [
@@ -163,7 +164,10 @@ export async function loadCardStates(
       // the bank tags as a bill payment counts even before an outflow pairs with it.
       isPayment:
         amountCents > 0 &&
+        // A refund or cashback (ESTORNO, CASHBACK…) is never a payment, whatever its category.
+        !isNotPaymentOperation(row) &&
         (pairOf.has(row.id) ||
+          replacements.get(row.id)?.payment === true ||
           row.category?.key === 'card_payment' ||
           isStructuredCardPayment(row)),
       categoryId: row.categoryId,
@@ -385,6 +389,7 @@ const AMOUNT_TOLERANCE_CENTS = 100;
 
 interface BankBillPayment {
   id: string;
+  accountId: string;
   date: DateOnly;
   /** Negative: money leaving the bank account. */
   amountCents: number;
@@ -421,6 +426,7 @@ async function loadBankBillPayments(
     },
     select: {
       id: true,
+      accountId: true,
       date: true,
       amountCents: true,
       descriptionRaw: true,
@@ -430,10 +436,38 @@ async function loadBankBillPayments(
       account: { select: { connectionId: true } },
     },
   });
+  // A settled debit whose PENDING copy already paired with a card credit is that same payment.
+  const pairedPending = await tx.transaction.findMany({
+    where: {
+      workspaceId,
+      account: { type: { not: 'CREDIT_CARD' } },
+      amountCents: { lt: 0 },
+      status: 'PENDING',
+      transferPairId: { not: null },
+      ignored: false,
+      date: { gte: since },
+    },
+    select: { accountId: true, date: true, amountCents: true },
+  });
+  const usedCopies = new Set<number>();
   return rows
     .filter((row) => isBillPaymentOutflow({ ...row, categoryKey: row.category?.key ?? null }))
+    .filter((row) => {
+      const copy = pairedPending.findIndex(
+        (other, index) =>
+          !usedCopies.has(index) &&
+          other.accountId === row.accountId &&
+          other.amountCents === row.amountCents &&
+          Math.abs(daysBetween(toDateOnly(other.date), toDateOnly(row.date))) <=
+            MAX_PAYMENT_LAG_DAYS,
+      );
+      if (copy === -1) return true;
+      usedCopies.add(copy);
+      return false;
+    })
     .map((row) => ({
       id: row.id,
+      accountId: row.accountId,
       date: toDateOnly(row.date),
       amountCents: centsFromDb(row.amountCents),
       connectionId: row.account.connectionId,
@@ -462,8 +496,10 @@ async function loadPairedDebitDates(
  * PENDING credits on a card that the bank settled as another POSTED credit of the same amount
  * (C6: "Inclusao de Pagamento" PENDING, then "Pagamento recebido"). Only payment-like credits:
  * two purchases of the same amount are common, two payments of the same amount days apart are
- * the same payment, unless each paired with its own debit. The PENDING one is dropped; its
- * POSTED replacement counts as the payment and inherits the PENDING row's pair id, if any.
+ * the same payment, unless each paired with its own debit. PENDING and POSTED copies are matched
+ * one to one as a maximum matching per card and amount, whatever order the rows come in. The
+ * PENDING copy is dropped; its POSTED replacement inherits its pair id and, when the PENDING copy
+ * counted as a payment, that it is one.
  */
 function pendingPaymentDuplicates(
   rows: readonly {
@@ -478,31 +514,66 @@ function pendingPaymentDuplicates(
     transferPairId: string | null;
     category: { key: string | null } | null;
   }[],
-): { duplicates: Set<string>; replacements: Map<string, string | null> } {
-  const paymentLike = rows.filter(
-    (row) =>
-      row.amountCents > 0n &&
-      (row.transferPairId !== null ||
-        cardCreditKind({ ...row, categoryKey: row.category?.key ?? null }) === 'PAYMENT'),
-  );
+): {
+  duplicates: Set<string>;
+  replacements: Map<string, { pairId: string | null; payment: boolean }>;
+} {
+  type Row = (typeof rows)[number];
+  const signals = (row: Row) => ({ ...row, categoryKey: row.category?.key ?? null });
+  const paymentLike = rows
+    .filter(
+      (row) =>
+        row.amountCents > 0n &&
+        !isNotPaymentOperation(row) &&
+        (row.transferPairId !== null || cardCreditKind(signals(row)) === 'PAYMENT'),
+    )
+    .sort((a, b) => a.date.getTime() - b.date.getTime() || a.id.localeCompare(b.id));
+  const pending = paymentLike.filter((row) => row.status === 'PENDING');
+  const posted = paymentLike.filter((row) => row.status === 'POSTED');
+  const optionsOf = (row: Row) =>
+    posted
+      .filter(
+        (other) =>
+          // Two credits each paired with its own debit are two payments, not one replaced.
+          (row.transferPairId === null || other.transferPairId === null) &&
+          other.accountId === row.accountId &&
+          other.amountCents === row.amountCents &&
+          Math.abs(daysBetween(toDateOnly(other.date), toDateOnly(row.date))) <=
+            MAX_PAYMENT_LAG_DAYS,
+      )
+      .sort(
+        (a, b) =>
+          Math.abs(a.date.getTime() - row.date.getTime()) -
+            Math.abs(b.date.getTime() - row.date.getTime()) || a.id.localeCompare(b.id),
+      );
+  const pendingOf = new Map<string, Row>();
+  const augment = (row: Row, seen: Set<string>): boolean => {
+    for (const other of optionsOf(row)) {
+      if (seen.has(other.id)) continue;
+      seen.add(other.id);
+      const current = pendingOf.get(other.id);
+      if (current === undefined || augment(current, seen)) {
+        pendingOf.set(other.id, row);
+        return true;
+      }
+    }
+    return false;
+  };
+  for (const row of pending) augment(row, new Set());
+
   const duplicates = new Set<string>();
-  const replacements = new Map<string, string | null>();
-  for (const row of paymentLike) {
-    if (row.status !== 'PENDING') continue;
-    const posted = paymentLike.find(
-      (other) =>
-        other.id !== row.id &&
-        other.status === 'POSTED' &&
-        !replacements.has(other.id) &&
-        // Two credits each paired with its own debit are two payments, not one replaced.
-        (row.transferPairId === null || other.transferPairId === null) &&
-        other.accountId === row.accountId &&
-        other.amountCents === row.amountCents &&
-        Math.abs(daysBetween(toDateOnly(other.date), toDateOnly(row.date))) <= MAX_PAYMENT_LAG_DAYS,
-    );
-    if (!posted) continue;
+  const replacements = new Map<string, { pairId: string | null; payment: boolean }>();
+  for (const [postedId, row] of pendingOf) {
+    const replacement = posted.find((other) => other.id === postedId);
+    if (!replacement) continue;
     duplicates.add(row.id);
-    replacements.set(posted.id, posted.transferPairId ?? row.transferPairId);
+    replacements.set(postedId, {
+      pairId: replacement.transferPairId ?? row.transferPairId,
+      payment:
+        row.transferPairId !== null ||
+        row.category?.key === 'card_payment' ||
+        isStructuredCardPayment(row),
+    });
   }
   return { duplicates, replacements };
 }
