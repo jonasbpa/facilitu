@@ -324,7 +324,16 @@ export async function loadCardStates(
       .filter((movement) => movement.isPayment && !paired.has(movement.id))
       .map((movement) => ({ ...movement, accountId })),
   );
+  // What each bill already has from the card side, with overpayments carried forward, so a
+  // bank debit is weighed against what is really left of the bill.
+  const cardPaid = new Map<CardBill, number>();
+  for (const state of states) {
+    const settled = state.bills.filter((bill) => bill.source !== 'PROJECTED');
+    const carried = carryOverpayments(settled);
+    settled.forEach((bill, index) => cardPaid.set(bill, carried[index] ?? bill.paidCents));
+  }
   const evidence = assignBankPayments(
+    cardPaid,
     states,
     accounts,
     withoutCountedCredits(bankPayments, unpairedCredits, accounts),
@@ -526,6 +535,7 @@ function withoutCountedCredits(
  * amount each bill receives.
  */
 function assignBankPayments(
+  cardPaid: ReadonlyMap<CardBill, number>,
   states: readonly CardState[],
   accounts: readonly CardAccountRow[],
   payments: readonly BankBillPayment[],
@@ -548,7 +558,7 @@ function assignBankPayments(
         const amount = -payment.amountCents;
         const sameLogin = connectionId !== null && payment.connectionId === connectionId;
         if (!sameLogin && amount > bill.totalCents + AMOUNT_TOLERANCE_CENTS) continue;
-        const exact = fitsBill(amount, bill, bill.paidCents);
+        const exact = fitsBill(amount, bill, cardPaid.get(bill) ?? bill.paidCents);
         edges.push({
           payment,
           bill,
@@ -579,7 +589,7 @@ function assignBankPayments(
     changed = false;
     for (const { payment, bill, sameLogin } of edges) {
       if (used.has(payment.id)) continue;
-      const paid = bill.paidCents + (received.get(bill) ?? 0);
+      const paid = (cardPaid.get(bill) ?? bill.paidCents) + (received.get(bill) ?? 0);
       if (paid >= bill.totalCents - AMOUNT_TOLERANCE_CENTS) continue;
       if (!sameLogin && !fitsBill(-payment.amountCents, bill, paid)) continue;
       used.add(payment.id);

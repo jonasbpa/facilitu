@@ -503,4 +503,28 @@ describe('allocation edge cases', () => {
     expect(billOf(bills, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 10_000 });
     expect(billOf(bills, '2026-12')).toMatchObject({ status: 'CLOSED', paidCents: 10_000 });
   });
+
+  it('weighs another bank’s debit against what is left after a carried overpayment', async () => {
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-10-15', amountCents: -10_000 }),
+        cardRow({ accountId: 'inter', date: '2026-11-15', amountCents: -10_000 }),
+        cardRow({
+          accountId: 'inter',
+          date: '2026-11-07',
+          amountCents: 15_000,
+          descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+          providerCategory: 'Transfer - Internal',
+          transferPairId: 'pair-nov',
+        }),
+      ],
+      bills: [bill('inter', '2026-11-07', 10_000), bill('inter', '2026-12-07', 10_000)],
+      bank: [
+        bankPayment('login-bb', '2026-12-07', 5_000, 'Pagamento de Boleto', 'Credit card payment'),
+      ],
+    };
+    const bills = await billsOn(world, '2026-12-09', 'inter');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 10_000 });
+  });
 });

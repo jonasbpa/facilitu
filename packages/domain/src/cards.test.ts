@@ -145,6 +145,13 @@ describe('derived bills', () => {
     expect(billStatus(weekend, '2027-06-07', 10_000, 0, true)).toBe('CLOSED');
     expect(billStatus(weekend, '2027-06-08', 10_000, 0, true)).toBe('OVERDUE');
   });
+
+  it('is not overdue after the minimum payment, but needs a payment for that', () => {
+    const period = billOfMonth('2026-11', { closingDay: 30, dueDay: 7 });
+    expect(billStatus(period, '2026-12-08', 10_000, 1_500, true, 1_500)).toBe('CLOSED');
+    // A minimum within the rounding tolerance is not met by paying nothing.
+    expect(billStatus(period, '2026-12-08', 500, 0, true, 75)).toBe('OVERDUE');
+  });
 });
 
 describe('business days', () => {
