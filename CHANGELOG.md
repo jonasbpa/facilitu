@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.1](https://github.com/jonasbpa/facilitu/compare/v0.1.0...v0.1.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **api-client:** strip base URL trailing slashes without a regex ([cffaa02](https://github.com/jonasbpa/facilitu/commit/cffaa02ef3fa71dbb6fbb486474c29fdd0cc55a1))
+* **deps:** patch vulnerable transitive dependencies ([bfd1e65](https://github.com/jonasbpa/facilitu/commit/bfd1e651e5126171f6c332632eba4d14868b3ebb))
+* **llm:** mask emails in linear time ([46a5218](https://github.com/jonasbpa/facilitu/commit/46a521833e05777358e9c5e0fe131379dfcba75c))
+* **security:** resolve CodeQL ReDoS and auth naming alerts ([c510f1e](https://github.com/jonasbpa/facilitu/commit/c510f1ea3b59f117012da945929cd032be66e14c))
+
 ## 0.1.0 (2026-12-08)
 
 
