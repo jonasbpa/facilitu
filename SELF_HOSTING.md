@@ -94,7 +94,7 @@ See [Pluggy's personal-use guide](https://docs.pluggy.ai/en/docs/guides/meu-plug
 
 The optional `backup` service writes one encrypted archive a day and uploads it to an S3-compatible bucket (Cloudflare R2, Backblaze B2, AWS S3, MinIO) or a local volume. It is off unless you enable it. Each archive holds a `pg_dump` custom-format dump of the Facilitu database, the cluster roles and grants (`pg_dumpall --globals-only --no-role-passwords`), and a manifest with versions and SHA-256 checksums. Profile photos and household images are stored in PostgreSQL, so the dump includes them.
 
-Redis is not in the archives. It holds BullMQ job queues, schedules and caches. After a restore, the app starts with an empty Redis, recreates its schedules, and the daily reconcile job brings bank data up to date. Replaying jobs from an old snapshot could repeat work that already ran.
+Redis is left out by default. It holds BullMQ job queues, schedules and caches. After a restore, the app starts with an empty Redis, the worker recreates its schedules, and the daily reconcile job brings bank data up to date. Set `BACKUP_REDIS_RDB=true` to also archive a fresh snapshot, taken over the network with `redis-cli --rdb` and checked with `redis-check-rdb`. Restore it only if you need jobs that were queued at backup time. Replaying an old snapshot can repeat work that already ran, such as syncs or notifications. `restore --redis-rdb-out FILE` writes the snapshot so you can place it as `dump.rdb` in an empty Redis volume. Start Redis with append-only off the first time it loads the file.
 
 The archive is compressed with zstd and encrypted with [age](https://age-encryption.org) to public keys you choose. The server holds only the public keys. Without a matching private key, nobody can read the archives, including you. The plaintext dump exists only in the container's private in-memory `/work` directory and is deleted before upload.
 
@@ -109,16 +109,16 @@ docker run --rm ghcr.io/jonasbpa/facilitu-backup:latest age-keygen > facilitu-ba
 grep 'public key' facilitu-backup.key
 ```
 
-With [age installed](https://github.com/FiloSottile/age#installation), `age-keygen -o facilitu-backup.key` does the same. Keep at least two copies of `facilitu-backup.key` offline, in separate places such as a password manager and an encrypted USB drive. If you lose the key, you lose every archive encrypted to it. Put the public key (`age1...`) in `AGE_RECIPIENTS`. To let someone else restore without sharing your key, add their public key, separated by a comma. SSH `ssh-ed25519` public keys also work.
+With [age installed](https://github.com/FiloSottile/age#installation), `age-keygen -o facilitu-backup.key` does the same. Keep at least two copies of `facilitu-backup.key` offline, in separate places such as a password manager and an encrypted USB drive. If you lose the key, you lose every archive encrypted to it. Put the public key in `AGE_RECIPIENTS`. To let someone else restore without sharing your key, add their public key, separated by a comma. age 1.3 and newer create post-quantum hybrid keys (`age1pq1...`) by default, and the image ships a version that supports them. age refuses to encrypt to post-quantum and classic keys (`age1...`, `ssh-ed25519`, `ssh-rsa`) together, so use one kind for all recipients. Use `age-keygen -pq=false` only if a restore machine has an older age.
 
 ### Set up Cloudflare R2
 
 1. In the Cloudflare dashboard, open **R2 Object Storage** and create a bucket, for example `facilitu-backups`. Keep public access and custom domains off. Choose the jurisdiction you need. The S3 endpoint is `https://<account id>.r2.cloudflarestorage.com`, or the jurisdiction endpoint the bucket page shows.
-2. In the bucket's **Settings → Object lifecycle rules**, add one rule per prefix so R2 deletes old archives: `daily/` after 7 days, `weekly/` after 28 days and `monthly/` after 184 days. Keep the default rule that aborts incomplete multipart uploads after 7 days. When `BACKUP_S3_PREFIX` is set, the prefixes start with it, for example `instance-a/daily/`.
+2. In the bucket's **Settings → Object lifecycle rules**, add one rule per prefix so R2 deletes old archives: `daily/` after 7 days, `weekly/` after 28 days and `monthly/` after 184 days. Keep the default rule that aborts incomplete multipart uploads after 7 days. When `BACKUP_PREFIX` is set, the prefixes start with it, for example `facilitu/daily/`.
 3. Optional: after your first successful restore drill, add **bucket lock** rules for the same prefixes, one day shorter than each expiry, such as 6, 27 and 183 days. A stolen server token then cannot delete or overwrite recent archives.
 4. Under **R2 → API tokens → Manage → Create Account API token**, choose **Object Read & Write** and **Apply to specific buckets only**, then select only this bucket. Copy the **Access Key ID** and **Secret Access Key** into `BACKUP_S3_ACCESS_KEY_ID` and `BACKUP_S3_SECRET_ACCESS_KEY`. For restore drills, create a separate **Object Read only** token for the same bucket.
 
-Set `BACKUP_S3_PROVIDER=Cloudflare`, `BACKUP_S3_ENDPOINT`, and `BACKUP_S3_BUCKET`. Leave `BACKUP_S3_REGION` empty. On another provider, use `AWS`, `Minio` or `Other`, its S3 endpoint and its region. The bucket must already exist, because a bucket-scoped token cannot create one.
+Set `BACKUP_S3_PROVIDER=Cloudflare`, `BACKUP_S3_ENDPOINT`, and `BACKUP_S3_BUCKET`. To share one bucket and token between several services or instances, give each one its own `BACKUP_PREFIX`, such as `facilitu`. Its archives go under `facilitu/daily/`, `facilitu/weekly/` and `facilitu/monthly/`. Add the three lifecycle rules for each prefix. Note that a shared token lets any of those servers delete the others' archives. Bucket lock rules limit that risk. Leave `BACKUP_S3_REGION` empty. On another provider, use `AWS`, `Minio` or `Other`, its S3 endpoint and its region. The bucket must already exist, because a bucket-scoped token cannot create one.
 
 To keep archives on the server instead, for example on a mounted NAS, set `BACKUP_TARGET=local`. Archives are written to the `backup-local` volume. To use a host directory, owned by uid `10001`, mount it at `/backups` in a Compose override. A copy on the same disk does not survive the loss of the host.
 
@@ -151,7 +151,7 @@ The service runs every day at `BACKUP_SCHEDULE` in UTC, 05:35 by default. You ca
 
 To run backups from a host timer instead, remove `backup` from `COMPOSE_PROFILES` and have a systemd timer or cron job run the same Compose command with `run --rm backup run` in place of `exec backup facilitu-backup run`. The run exits nonzero on failure.
 
-Secrets can also come from files. Set `<NAME>_FILE` to a path mounted in the container, for example with Compose secrets in an override. This works for `PGPASSWORD`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `AGE_RECIPIENTS`, `HC_PING_URL` and `ALERT_WEBHOOK_URL`.
+Secrets can also come from files. Set `<NAME>_FILE` to a path mounted in the container, for example with Compose secrets in an override. This works for `PGPASSWORD`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `AGE_RECIPIENTS`, `HC_PING_URL`, `ALERT_WEBHOOK_URL` and `REDISCLI_AUTH` (for a Redis with a password).
 
 ### Retention
 

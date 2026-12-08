@@ -35,7 +35,7 @@ load_secret() {
 
 load_secrets() {
   for _name in PGPASSWORD BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY AGE_RECIPIENTS \
-    HC_PING_URL ALERT_WEBHOOK_URL; do
+    HC_PING_URL ALERT_WEBHOOK_URL REDISCLI_AUTH; do
     load_secret "$_name"
   done
   unset _name
@@ -92,9 +92,7 @@ setup_remote() {
       if [ -n "${BACKUP_S3_REGION:-}" ]; then
         export RCLONE_CONFIG_TARGET_REGION="$BACKUP_S3_REGION"
       fi
-      _prefix=$(printf '%s' "${BACKUP_S3_PREFIX:-}" | sed 's#^/*##; s#/*$##')
-      REMOTE="target:${BACKUP_S3_BUCKET}${_prefix:+/$_prefix}"
-      unset _prefix
+      REMOTE="target:${BACKUP_S3_BUCKET}"
       ;;
     local)
       REMOTE=${BACKUP_LOCAL_DIR:-/backups}
@@ -105,6 +103,13 @@ setup_remote() {
       ;;
     *) die "BACKUP_TARGET must be s3 or local" ;;
   esac
+  # Optional key prefix, so several services can share one bucket: <prefix>/daily/...
+  _prefix=$(printf '%s' "${BACKUP_PREFIX:-}" | sed 's#^/*##; s#/*$##')
+  case "$_prefix" in
+    *..* | *[!A-Za-z0-9._/-]*) die "BACKUP_PREFIX may hold only letters, digits, . _ - and /" ;;
+  esac
+  REMOTE="${REMOTE}${_prefix:+/$_prefix}"
+  unset _prefix
 }
 
 # remote_size PATH: prints the size in bytes of one remote object, or nothing.

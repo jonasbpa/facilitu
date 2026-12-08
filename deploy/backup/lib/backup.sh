@@ -66,6 +66,10 @@ while IFS= read -r _line; do
     *) fail "AGE_RECIPIENTS has an entry that is not an age or SSH public key" ;;
   esac
 done <"$RECIPIENTS"
+# age refuses to mix them: a classic key would leave the archive open to quantum attacks.
+if grep -q '^age1pq1' "$RECIPIENTS" && grep -qv '^age1pq1' "$RECIPIENTS"; then
+  fail "AGE_RECIPIENTS mixes post-quantum and classic keys; use only one kind"
+fi
 
 NOW=$(date -u +%s)
 STAMP=$(date -u -d "@$NOW" +%Y%m%dT%H%M%SZ)
@@ -102,6 +106,22 @@ MIGRATION=$(psql -XAtq --no-password -c "SELECT migration_name FROM _prisma_migr
   WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY finished_at DESC LIMIT 1" \
   2>/dev/null) || MIGRATION=unknown
 
+# --- redis (optional) -----------------------------------------------------------------------------
+# A fresh RDB snapshot over the network (the replication handshake), validated before it is bundled.
+STAGE=redis
+REDIS_INCLUDED=false
+if is_true "${BACKUP_REDIS_RDB:-false}"; then
+  mkdir "$BUNDLE/redis" || fail "cannot create the Redis staging directory"
+  fetch_rdb() {
+    rm -f "$BUNDLE/redis/dump.rdb"
+    low_priority redis-cli -h "${BACKUP_REDIS_HOST:-redis}" -p "${BACKUP_REDIS_PORT:-6379}" \
+      --no-auth-warning --rdb "$BUNDLE/redis/dump.rdb" >/dev/null
+  }
+  retry "$STAGE" fetch_rdb || fail "could not fetch a Redis snapshot"
+  redis-check-rdb "$BUNDLE/redis/dump.rdb" >/dev/null 2>&1 || fail "the Redis snapshot does not validate"
+  REDIS_INCLUDED=true
+fi
+
 # --- manifest -------------------------------------------------------------------------------------
 STAGE=manifest
 cd "$BUNDLE" || fail "cannot enter the staging directory"
@@ -113,6 +133,7 @@ PG_DUMP_VERSION=$(pg_dump --version)
 ZSTD_VERSION=$(zstd -V)
 AGE_VERSION=$(age --version)
 RCLONE_VERSION=$(rclone version 2>/dev/null | head -n 1)
+REDIS_CLI_VERSION=$(redis-cli --version)
 {
   printf '{\n'
   printf '  "format": 1,\n'
@@ -121,12 +142,14 @@ RCLONE_VERSION=$(rclone version 2>/dev/null | head -n 1)
   printf '  "database": "%s",\n' "$(json_escape "$PGDATABASE")"
   printf '  "serverVersion": "%s",\n' "$(json_escape "$SERVER_VERSION")"
   printf '  "lastMigration": "%s",\n' "$(json_escape "${MIGRATION:-none}")"
+  printf '  "redisIncluded": %s,\n' "$REDIS_INCLUDED"
   printf '  "tools": {\n'
   printf '    "backupImage": "%s",\n' "$(json_escape "${FACILITU_BACKUP_VERSION:-dev}")"
   printf '    "pgDump": "%s",\n' "$(json_escape "$PG_DUMP_VERSION")"
   printf '    "zstd": "%s",\n' "$(json_escape "$ZSTD_VERSION")"
   printf '    "age": "%s",\n' "$(json_escape "$AGE_VERSION")"
-  printf '    "rclone": "%s"\n' "$(json_escape "$RCLONE_VERSION")"
+  printf '    "rclone": "%s",\n' "$(json_escape "$RCLONE_VERSION")"
+  printf '    "redisCli": "%s"\n' "$(json_escape "$REDIS_CLI_VERSION")"
   printf '  },\n'
   printf '  "files": [\n%s\n  ]\n' "$FILES_JSON"
   printf '}\n'

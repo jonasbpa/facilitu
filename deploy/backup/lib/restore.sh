@@ -22,6 +22,7 @@ Options:
   --with-globals      apply the archived roles and grants first (for a fresh server).
   --no-owner          do not restore object ownership (when the owner role differs).
   --verify-only       download, decrypt and check checksums, then stop.
+  --redis-rdb-out F   also write the archived Redis snapshot (plaintext) to F.
 EOF
   exit 2
 }
@@ -32,6 +33,7 @@ FORCE=false
 WITH_GLOBALS=false
 NO_OWNER=false
 VERIFY_ONLY=false
+REDIS_OUT=
 ARCHIVE_ARG=
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -41,6 +43,7 @@ while [ $# -gt 0 ]; do
     --with-globals) WITH_GLOBALS=true ;;
     --no-owner) NO_OWNER=true ;;
     --verify-only) VERIFY_ONLY=true ;;
+    --redis-rdb-out) REDIS_OUT=${2:-} && shift ;;
     -h | --help) usage ;;
     -*) log "unknown option $1" && usage ;;
     *)
@@ -110,6 +113,13 @@ _present=$(cd "$BUNDLE" && find . -type f ! -name SHA256SUMS | sed 's#^\./##' | 
 pg_restore --list "$BUNDLE/database.dump" >/dev/null || die "the dump does not list"
 log "checksums verified; manifest:"
 cat "$BUNDLE/manifest.json" >&2
+
+if [ -n "$REDIS_OUT" ]; then
+  [ -f "$BUNDLE/redis/dump.rdb" ] || die "the archive has no Redis snapshot"
+  redis-check-rdb "$BUNDLE/redis/dump.rdb" >/dev/null 2>&1 || die "the Redis snapshot does not validate"
+  (umask 077 && cp "$BUNDLE/redis/dump.rdb" "$REDIS_OUT") || die "cannot write $REDIS_OUT"
+  log "Redis snapshot written to $REDIS_OUT"
+fi
 
 if $VERIFY_ONLY; then
   log "verify-only: archive is intact, nothing restored"
