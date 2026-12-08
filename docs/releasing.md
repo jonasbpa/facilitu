@@ -38,3 +38,13 @@ Forks and repositories without the variable or the secret fall back to `GITHUB_T
 ## Rebuilding images
 
 Run the Images workflow by hand (Actions → Images → Run workflow) with an existing tag to rebuild its images.
+
+## Container images in the release notes
+
+GitHub does not attach container packages to a release, so after the four images are pushed the Images workflow appends a "Container images" section to the release notes: each image's package page, pull command, multi-arch digest, platforms and build provenance attestation. The section sits between `<!-- facilitu-container-images:start -->` and `<!-- facilitu-container-images:end -->` markers and is replaced on every run, so re-runs never duplicate it and the notes from Release Please stay as they are.
+
+To add or refresh the section for a release whose images already exist, without building or tagging anything, run the workflow with `notes_only`:
+
+```sh
+gh workflow run images.yml --repo jonasbpa/facilitu -f tag=v0.1.0 -f notes_only=true
+```

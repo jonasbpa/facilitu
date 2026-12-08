@@ -2,12 +2,14 @@ name: Images
 
 # Builds the api, worker, migrate and web images of a release for linux/amd64 and linux/arm64 and
 # pushes them to GHCR as ghcr.io/<owner>/facilitu-<service>:<version> (and :latest for the newest
-# release). Each architecture builds on a native runner; a final job joins them into one
-# multi-arch tag and attests its build provenance.
+# release). Each architecture builds on a native runner; a merge job joins them into one
+# multi-arch tag and attests its build provenance, and a last job lists the images in the release
+# notes.
 #
 # A release published by Release Please with its GitHub App token, or by hand, runs this through
 # the release event. Without the app, release.yml calls it directly, because a release created with
-# GITHUB_TOKEN starts no workflows. A manual run rebuilds the images of an existing tag.
+# GITHUB_TOKEN starts no workflows. A manual run rebuilds the images of an existing tag, or with
+# notes_only only rewrites the image list in its release notes, without building or tagging.
 on:
   release:
     types: [published]
@@ -23,6 +25,11 @@ on:
         description: Release tag to publish, for example v0.1.0
         required: true
         type: string
+      notes_only:
+        description: Only list the tag's existing images in its release notes; build and push nothing
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: images-${{ inputs.tag || github.event.release.tag_name }}
@@ -65,6 +72,7 @@ jobs:
 
   build:
     needs: prepare
+    if: ${{ !inputs.notes_only }}
     name: Build ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -250,3 +258,115 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.index.outputs.digest }}
           push-to-registry: true
+
+  # GitHub does not attach container packages to a release, so this appends a "Container images"
+  # section to its notes once all four images are published. The section sits between markers and
+  # is replaced on every run: re-runs never duplicate it, and Release Please's notes stay as they
+  # are. The registry lookup is anonymous, which works because the packages are public.
+  notes:
+    needs: [prepare, merge]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.merge.result == 'success' || (inputs.notes_only && needs.merge.result == 'skipped')) }}
+    name: Release notes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      attestations: read
+      contents: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      REGISTRY: ${{ needs.prepare.outputs.registry }}
+      SOURCE: ${{ github.server_url }}/${{ github.repository }}
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          set -euo pipefail
+          start='<!-- facilitu-container-images:start -->'
+          end='<!-- facilitu-container-images:end -->'
+          section="$RUNNER_TEMP/images.md"
+          {
+            echo "$start"
+            echo '## Container images'
+            echo
+            echo "Multi-arch images on GitHub Container Registry. Run them with [\`deploy/compose.release.yml\`]($SOURCE/blob/$TAG/deploy/compose.release.yml) as described in [SELF_HOSTING.md]($SOURCE/blob/$TAG/SELF_HOSTING.md#run-a-released-version)."
+          } > "$section"
+
+          for service in api worker migrate web; do
+            name="facilitu-$service"
+            repo="${REGISTRY#ghcr.io/}/$name"
+            token=$(curl -fsS "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token)
+            curl -fsS -o "$RUNNER_TEMP/index.json" \
+              -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+              "https://ghcr.io/v2/$repo/manifests/$VERSION"
+            # The digest of a manifest is the sha256 of its exact bytes.
+            digest="sha256:$(sha256sum "$RUNNER_TEMP/index.json" | cut -d' ' -f1)"
+            platforms=$(jq -r '[.manifests[].platform | select(. != null and .os != "unknown")
+              | "\(.os)/\(.architecture)\(if .variant then "/" + .variant else "" end)"] | join(", ")' \
+              "$RUNNER_TEMP/index.json")
+            if [ -z "$platforms" ]; then
+              echo "$REGISTRY/$name:$VERSION is not a multi-arch index" >&2
+              exit 1
+            fi
+
+            # 404 means no attestation; any other failure stops the job rather than publishing a
+            # wrong "none recorded". The API has no attestation id field; its bundle URL ends in
+            # /<repo id>/<date>/<id>.json.
+            status=$(curl -sS -o "$RUNNER_TEMP/attestations.json" -w '%{http_code}' \
+              -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $GH_TOKEN" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/attestations/$digest")
+            case "$status" in
+              200) bundle=$(jq -r '.attestations[0].bundle_url // empty' "$RUNNER_TEMP/attestations.json") ;;
+              404) bundle='' ;;
+              *)
+                echo "Attestation lookup for $name returned HTTP $status" >&2
+                exit 1
+                ;;
+            esac
+            provenance='none recorded'
+            if [[ "$bundle" =~ /attestations/[0-9]+/[0-9]{4}/[0-9]{2}/[0-9]{2}/([0-9]+)\.json ]]; then
+              provenance="[build attestation]($SOURCE/attestations/${BASH_REMATCH[1]})"
+            elif [ -n "$bundle" ]; then
+              provenance="[build attestations]($SOURCE/attestations)"
+            fi
+
+            {
+              echo
+              echo "### [$name]($SOURCE/pkgs/container/$name)"
+              echo
+              echo '```sh'
+              echo "docker pull $REGISTRY/$name:$VERSION"
+              echo '```'
+              echo
+              echo "- Digest: \`$digest\`"
+              echo "- Platforms: $platforms"
+              echo "- Provenance: $provenance"
+            } >> "$section"
+          done
+          echo "$end" >> "$section"
+
+          # Drop trailing blank lines and any earlier image section, then append the new one. A start
+          # marker without its end marker stops the job, so text after it is never dropped.
+          trim='{ lines[++n] = $0 }
+            END { while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--; for (i = 1; i <= n; i++) print lines[i] }'
+          gh release view "$TAG" --json body --jq .body | awk "$trim" > "$RUNNER_TEMP/body.md"
+          awk -v start="$start" -v end="$end" '
+            { line = $0; sub(/\r$/, "", line) }
+            line == start { skip = 1; next }
+            skip { if (line == end) skip = 0; next }
+            { print }
+            END {
+              if (skip) {
+                print "The notes of the release have an image section start marker without its end marker" > "/dev/stderr"
+                exit 1
+              }
+            }' "$RUNNER_TEMP/body.md" | awk "$trim" > "$RUNNER_TEMP/notes.md"
+          { echo; cat "$section"; } >> "$RUNNER_TEMP/notes.md"
+
+          if cmp -s "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/notes.md"; then
+            echo "Release notes of $TAG already list these images."
+          else
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          cat "$section" >> "$GITHUB_STEP_SUMMARY"
