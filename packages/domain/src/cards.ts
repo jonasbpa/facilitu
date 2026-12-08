@@ -111,12 +111,41 @@ export function billStatus(
   paidCents: Cents,
   /** False when the card's feed never shows payments: then a past bill cannot be overdue. */
   paymentsTracked: boolean,
+  /** The bank's minimum payment: paying at least that much on time is not overdue. */
+  minimumPaymentCents: Cents | null = null,
 ): BillStatus {
   if (today < bill.closingDate) return 'OPEN';
   if (totalCents <= 0 || paidCents >= totalCents - PAID_TOLERANCE_CENTS) return 'PAID';
+  const minimumPaid =
+    minimumPaymentCents !== null &&
+    minimumPaymentCents > 0 &&
+    paidCents >= minimumPaymentCents - PAID_TOLERANCE_CENTS;
   // A due date on a weekend or bank holiday can be paid on the next business day.
-  if (today > nextBusinessDay(bill.dueDate) && paymentsTracked) return 'OVERDUE';
+  if (today > nextBusinessDay(bill.dueDate) && paymentsTracked && !minimumPaid) return 'OVERDUE';
   return 'CLOSED';
+}
+
+/**
+ * Spreads what was paid over consecutive bills, oldest first. A payment counts toward the bill
+ * that closed before it; what it pays beyond that bill (paying the next bill before it closes,
+ * or paying more than asked) carries to the next one instead of vanishing. Returns the paid
+ * amount per bill, same order.
+ */
+export function carryOverpayments(
+  bills: readonly { totalCents: Cents; paidCents: Cents }[],
+): Cents[] {
+  let carry = 0;
+  return bills.map((bill, index) => {
+    const available = bill.paidCents + carry;
+    const isLast = index === bills.length - 1;
+    const owed = Math.max(bill.totalCents, 0);
+    if (isLast || available <= owed) {
+      carry = 0;
+      return available;
+    }
+    carry = available - owed;
+    return owed;
+  });
 }
 
 /**

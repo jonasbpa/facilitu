@@ -88,7 +88,11 @@ const providerBill = (dueDate: string, totalCents: number) => ({
 function fakeTx(bills: ReturnType<typeof providerBill>[], extra: typeof rows = []): Tx {
   return {
     account: { findMany: () => Promise.resolve([account]) },
-    transaction: { findMany: () => Promise.resolve([...rows, ...extra]) },
+    transaction: {
+      // The second query reads bill payments from bank accounts: none in these cases.
+      findMany: (args: { where: { account?: unknown } }) =>
+        Promise.resolve(args.where.account ? [] : [...rows, ...extra]),
+    },
     creditCardBill: { findMany: () => Promise.resolve(bills) },
   } as unknown as Tx;
 }

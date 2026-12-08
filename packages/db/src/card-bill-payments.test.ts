@@ -1,0 +1,365 @@
+import { describe, expect, it } from 'vitest';
+
+import { type CardBill, loadCardStates } from './cards.js';
+import type { Tx } from './tenant.js';
+
+/**
+ * Bill status from both sides of a payment. Shapes follow what each bank sends through Pluggy
+ * (anonymised): Inter posts the card side days after the checking debit, C6 sends a PENDING
+ * credit and later a POSTED one with another id, BB pays other banks' cards by boleto.
+ */
+function card(id: string, connectionId: string, closingDay: number, dueDay: number) {
+  return {
+    id,
+    workspaceId: 'ws',
+    connectionId,
+    type: 'CREDIT_CARD',
+    name: id,
+    closingDay,
+    dueDay,
+    balanceCents: 0n,
+    creditLimitCents: null,
+    availableCreditCents: null,
+    archivedAt: null,
+  };
+}
+
+let seq = 0;
+const nextId = () => {
+  seq += 1;
+  return `t${String(seq).padStart(4, '0')}`;
+};
+
+interface CardRowInput {
+  accountId: string;
+  date: string;
+  amountCents: number;
+  descriptionRaw?: string;
+  providerCategory?: string | null;
+  status?: 'PENDING' | 'POSTED';
+  transferPairId?: string | null;
+  categoryKey?: string | null;
+  installmentNumber?: number | null;
+  totalInstallments?: number | null;
+}
+
+function cardRow(input: CardRowInput) {
+  const descriptionRaw = input.descriptionRaw ?? 'COMPRA';
+  return {
+    id: nextId(),
+    accountId: input.accountId,
+    date: new Date(`${input.date}T00:00:00.000Z`),
+    amountCents: BigInt(input.amountCents),
+    description: descriptionRaw,
+    descriptionRaw,
+    merchantKey: null,
+    categoryId: null,
+    transferPairId: input.transferPairId ?? null,
+    installmentNumber: input.installmentNumber ?? null,
+    totalInstallments: input.totalInstallments ?? null,
+    status: input.status ?? 'POSTED',
+    providerCategory: input.providerCategory ?? null,
+    operationType: null,
+    category: input.categoryKey ? { key: input.categoryKey } : null,
+  };
+}
+
+/** An unpaired bill payment leaving a bank account. */
+function bankPayment(
+  connectionId: string,
+  date: string,
+  amountCents: number,
+  descriptionRaw = 'Pagamento efetuado - Pagamento Fatura - TITULAR',
+  providerCategory = 'Transfers',
+) {
+  return {
+    id: nextId(),
+    date: new Date(`${date}T00:00:00.000Z`),
+    amountCents: BigInt(-amountCents),
+    descriptionRaw,
+    providerCategory,
+    operationType: null,
+    category: null,
+    account: { connectionId },
+  };
+}
+
+function bill(
+  accountId: string,
+  dueDate: string,
+  totalCents: number,
+  minimum: number | null = null,
+) {
+  return {
+    id: `${accountId}-${dueDate}`,
+    accountId,
+    dueDate: new Date(`${dueDate}T00:00:00.000Z`),
+    totalCents: BigInt(totalCents),
+    minimumPaymentCents: minimum === null ? null : BigInt(minimum),
+    financeChargesCents: 0n,
+    financeCharges: [],
+  };
+}
+
+interface World {
+  cards: ReturnType<typeof card>[];
+  rows: ReturnType<typeof cardRow>[];
+  bills: ReturnType<typeof bill>[];
+  bank: ReturnType<typeof bankPayment>[];
+}
+
+function fakeTx(world: World): Tx {
+  return {
+    account: { findMany: () => Promise.resolve(world.cards) },
+    transaction: {
+      findMany: (args: { where: { account?: unknown } }) =>
+        Promise.resolve(args.where.account ? world.bank : world.rows),
+    },
+    creditCardBill: { findMany: () => Promise.resolve(world.bills) },
+  } as unknown as Tx;
+}
+
+async function billsOn(world: World, today: string, accountId: string): Promise<CardBill[]> {
+  const { states } = await loadCardStates(fakeTx(world), 'ws', today);
+  const state = states.find((candidate) => candidate.accountId === accountId);
+  if (!state) throw new Error(`no state for ${accountId}`);
+  return state.bills;
+}
+
+const billOf = (bills: CardBill[], month: string) => {
+  const found = bills.find((candidate) => candidate.month === month);
+  if (!found) throw new Error(`no bill ${month}`);
+  return found;
+};
+
+/** Inter: closes on the 1st, due on the 7th; November paid on the card side, as in the bug. */
+function interWorld(): World {
+  const inter = card('inter', 'login-inter', 1, 7);
+  return {
+    cards: [inter],
+    rows: [
+      cardRow({ accountId: 'inter', date: '2026-10-20', amountCents: -64_152 }),
+      cardRow({
+        accountId: 'inter',
+        date: '2026-11-09',
+        amountCents: 64_152,
+        descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+        providerCategory: 'Transfer - Internal',
+        transferPairId: 'pair-nov',
+        categoryKey: 'card_payment',
+      }),
+      cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -105_561 }),
+    ],
+    bills: [bill('inter', '2026-11-07', 64_152), bill('inter', '2026-12-07', 105_561, 15_834)],
+    bank: [],
+  };
+}
+
+describe('Inter: the card side of the payment arrives days later', () => {
+  it('is overdue the day after the due date without any payment', async () => {
+    const bills = await billsOn(interWorld(), '2026-12-08', 'inter');
+    expect(billOf(bills, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 64_152 });
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'OVERDUE', paidCents: 0 });
+  });
+
+  it('is paid by the checking debit while the card credit is missing', async () => {
+    const world = interWorld();
+    world.bank = [bankPayment('login-inter', '2026-12-07', 105_561)];
+    const bills = await billsOn(world, '2026-12-08', 'inter');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 105_561 });
+  });
+
+  it('counts the payment once when the card credit pairs with it', async () => {
+    const world = interWorld();
+    world.rows.push(
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-08',
+        amountCents: 105_561,
+        descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+        providerCategory: 'Transfer - Internal',
+        transferPairId: 'pair-dec',
+      }),
+    );
+    // Paired: the checking debit no longer reads as a pending bill payment.
+    const bills = await billsOn(world, '2026-12-09', 'inter');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 105_561 });
+    expect(billOf(bills, '2027-01').paidCents).toBe(0);
+  });
+
+  it('counts the payment once while the card credit is still unpaired', async () => {
+    const world = interWorld();
+    world.bank = [bankPayment('login-inter', '2026-12-07', 105_561)];
+    world.rows.push(
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-08',
+        amountCents: 105_561,
+        descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+        providerCategory: 'Transfer - Internal',
+      }),
+    );
+    const bills = await billsOn(world, '2026-12-09', 'inter');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 105_561 });
+    // Before the fix this credit was a "refund" that shrank the next bill.
+    expect(billOf(bills, '2027-01').totalCents).toBe(0);
+  });
+
+  it('is not overdue after the minimum payment, and not paid either', async () => {
+    const world = interWorld();
+    world.bank = [bankPayment('login-inter', '2026-12-07', 15_834)];
+    const bills = await billsOn(world, '2026-12-10', 'inter');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'CLOSED', paidCents: 15_834 });
+  });
+
+  it('adds up partial payments from its own bank login', async () => {
+    const world = interWorld();
+    world.bank = [
+      bankPayment('login-inter', '2026-12-03', 50_000),
+      bankPayment('login-inter', '2026-12-07', 55_561),
+    ];
+    const bills = await billsOn(world, '2026-12-10', 'inter');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 105_561 });
+  });
+
+  it('carries an early payment made before the bill closed', async () => {
+    const world = interWorld();
+    // December's bill paid on Nov 28, before it closed on Dec 1: November was already paid.
+    world.rows.push(
+      cardRow({
+        accountId: 'inter',
+        date: '2026-11-28',
+        amountCents: 105_561,
+        descriptionRaw: 'PAGAMENTO ON LINE',
+        providerCategory: 'Shopping',
+        transferPairId: 'pair-early',
+      }),
+    );
+    const bills = await billsOn(world, '2026-12-08', 'inter');
+    expect(billOf(bills, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 64_152 });
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 105_561 });
+  });
+});
+
+describe('payments from another bank', () => {
+  function twoCards(): World {
+    return {
+      cards: [card('nu-a', 'login-nu-a', 30, 6), card('nu-b', 'login-nu-b', 30, 6)],
+      rows: [
+        cardRow({ accountId: 'nu-a', date: '2026-11-10', amountCents: -27_799 }),
+        cardRow({ accountId: 'nu-b', date: '2026-11-12', amountCents: -27_799 }),
+        // October's bill, paid in full: the card's feed shows payments.
+        cardRow({ accountId: 'nu-a', date: '2026-10-05', amountCents: -1_000 }),
+        cardRow({
+          accountId: 'nu-a',
+          date: '2026-11-06',
+          amountCents: 1_000,
+          descriptionRaw: 'Pagamento recebido',
+          providerCategory: 'Credit card payment',
+        }),
+      ],
+      bills: [bill('nu-a', '2026-12-07', 27_799), bill('nu-b', '2026-12-07', 27_799)],
+      bank: [],
+    };
+  }
+  const boleto = (date: string, amount: number) =>
+    bankPayment('login-bb', date, amount, 'Pagamento de Boleto', 'Credit card payment');
+
+  it('pays the card whose bill matches the amount exactly', async () => {
+    const world = twoCards();
+    world.bank = [boleto('2026-12-07', 27_799)];
+    const [a, b] = await Promise.all([
+      billsOn(world, '2026-12-09', 'nu-a'),
+      billsOn(world, '2026-12-09', 'nu-b'),
+    ]);
+    // Same due date and amount: one boleto settles one card, never both.
+    const statuses = [billOf(a, '2026-11').status, billOf(b, '2026-11').status].sort();
+    expect(statuses).toEqual(['CLOSED', 'PAID']);
+  });
+
+  it('gives two cards with the same due date and amount one boleto each', async () => {
+    const world = twoCards();
+    world.bank = [boleto('2026-12-07', 27_799), boleto('2026-12-07', 27_799)];
+    const a = await billsOn(world, '2026-12-09', 'nu-a');
+    const b = await billsOn(world, '2026-12-09', 'nu-b');
+    expect(billOf(a, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 27_799 });
+    expect(billOf(b, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 27_799 });
+  });
+
+  it('ignores another bank’s payment that matches nothing on the bill', async () => {
+    const world = twoCards();
+    world.bank = [boleto('2026-12-07', 12_345)];
+    const a = await billsOn(world, '2026-12-09', 'nu-a');
+    expect(billOf(a, '2026-11')).toMatchObject({ status: 'OVERDUE', paidCents: 0 });
+  });
+});
+
+describe('C6: a PENDING payment settled as another POSTED credit', () => {
+  function c6World(): World {
+    return {
+      cards: [card('c6', 'login-c6', 28, 5)],
+      rows: [
+        cardRow({ accountId: 'c6', date: '2026-11-20', amountCents: -1_125_768 }),
+        cardRow({ accountId: 'c6', date: '2026-12-02', amountCents: -30_000 }),
+        cardRow({
+          accountId: 'c6',
+          date: '2026-12-07',
+          amountCents: 1_125_768,
+          descriptionRaw: 'Pagamento recebido',
+          providerCategory: 'Credit card payment',
+          transferPairId: 'pair-c6',
+        }),
+        cardRow({
+          accountId: 'c6',
+          date: '2026-12-07',
+          amountCents: 1_125_768,
+          descriptionRaw: 'Inclusao de Pagamento Ciclo Corrente',
+          providerCategory: 'Transfers',
+          status: 'PENDING',
+        }),
+      ],
+      bills: [bill('c6', '2026-12-05', 1_125_768)],
+      bank: [],
+    };
+  }
+
+  it('counts the payment once and leaves the open bill alone', async () => {
+    const bills = await billsOn(c6World(), '2026-12-08', 'c6');
+    expect(billOf(bills, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 1_125_768 });
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'OPEN', totalCents: 30_000 });
+  });
+});
+
+describe('converted limit (paid-for credit)', () => {
+  it('counts its installments as expenses and never as a payment', async () => {
+    const world: World = {
+      cards: [card('nu', 'login-nu', 13, 20)],
+      rows: [
+        cardRow({
+          accountId: 'nu',
+          date: '2026-11-01',
+          amountCents: -30_157,
+          descriptionRaw: 'Limite convertido em saldo na sua conta do Nu',
+          providerCategory: 'Non-recurring income',
+          installmentNumber: 3,
+          totalInstallments: 12,
+        }),
+        cardRow({
+          accountId: 'nu',
+          date: '2026-11-21',
+          amountCents: 30_157,
+          descriptionRaw: 'Pagamento recebido',
+          providerCategory: 'Credit card payment',
+        }),
+      ],
+      bills: [],
+      bank: [],
+    };
+    const bills = await billsOn(world, '2026-11-25', 'nu');
+    expect(billOf(bills, '2026-11')).toMatchObject({
+      totalCents: 30_157,
+      paidCents: 30_157,
+      status: 'PAID',
+    });
+  });
+});
