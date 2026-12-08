@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.0 (2026-12-08)
+
+
+### Features
+
+* add releases, GHCR images and community files ([2493cb8](https://github.com/jonasbpa/facilitu/commit/2493cb89b9a2c7152c3dfa972d5156d2bf1c70af))
+* **deploy:** let self-hosters run released GHCR images ([1ac5cd0](https://github.com/jonasbpa/facilitu/commit/1ac5cd0940f8d253bb00ae765238d67c6384b3d8))
+
+
+### Documentation
+
+* add Code of Conduct, funding and README community sections ([69322bf](https://github.com/jonasbpa/facilitu/commit/69322bfc0fa1cd6ca3bd9ee03c00b895099aa1b1))
+* document the release GitHub App setup ([7e219cb](https://github.com/jonasbpa/facilitu/commit/7e219cb8ba42e3a465397b93050b18a44ff6159f))
+* drop the plan and keep its lasting context in architecture notes ([acae5e5](https://github.com/jonasbpa/facilitu/commit/acae5e51fa5701caca4454eabd8cde8bf9789fe8))
+* move agent instructions to AGENTS.md ([eb04c34](https://github.com/jonasbpa/facilitu/commit/eb04c3411de31ae44343326b6d09fccfc7250c63))
+* **readme:** replace the phase status with a features list ([8acebfa](https://github.com/jonasbpa/facilitu/commit/8acebfa4fffca5f6dcd3e38fc9be14e97ab60e22))
+* replace the phase status with features and drop the plan ([71c6937](https://github.com/jonasbpa/facilitu/commit/71c6937b7a9caef7956939f291bba2de8972553e))
+* seed CHANGELOG.md with the history before 0.1.0 ([ca64c1d](https://github.com/jonasbpa/facilitu/commit/ca64c1d4ac0aea02e1928245436f70154ef21391))
+
 ## [Before 0.1.0](https://github.com/jonasbpa/facilitu/commits/5f6948ff21cad76c06840e47271e58819a2e0f5d) (2026-12-08)
 
 Everything built before versioned releases started. Release entries are added above this one from the conventional commits on `main`. The [commit history](https://github.com/jonasbpa/facilitu/commits/5f6948ff21cad76c06840e47271e58819a2e0f5d) has the details.
