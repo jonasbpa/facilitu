@@ -19,6 +19,6 @@ ADR 0003 put Pluggy behind a `FinancialDataProvider` interface, but the worker b
 
 ## Consequences
 
-- Pluggy behaves as before: same requests, paging, cached API key, 365-day first sync and 7-day overlap, bills cadence, webhooks and daily reconciliation. One change is that an account Pluggy reports without a balance keeps its stored balance, where it used to be set to zero.
+- Pluggy behaves as before: same requests, paging, cached API key, 365-day first sync and 7-day overlap, bills cadence, webhooks and daily reconciliation. One change is that an account Pluggy reports without a balance keeps its stored balance, where it used to be set to zero. Another is that transaction paging that does not end (a cursor that does not advance, or more than 1000 pages) fails the sync without writing that account's partial read and without BullMQ retries, where it used to write what it had read; the daily reconcile tries again.
 - A new connector touches its adapter, its fixtures and one line in `WorkerModule`. Credential custody, connection setup and provider-specific webhooks remain to be designed per connector ([docs/connectors.md](../connectors.md)).
 - The webhook ingress in the api stays Pluggy-only until another provider has official events.

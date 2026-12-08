@@ -520,10 +520,13 @@ async function readAllTransactions(
     const result = await reader.listTransactions(account, { ...window, pageToken });
     transactions.push(...result.items);
     if (!result.nextPageToken) return transactions;
+    // A cursor that does not advance would re-read the same page until the limit.
+    if (result.nextPageToken === pageToken) break;
     pageToken = result.nextPageToken;
   }
-  // A partial read is never written as if it were complete.
-  throw new ProviderError('PROVIDER_UNAVAILABLE', true, 'Too many transaction pages');
+  // A partial read is never written as if it were complete. Not retryable: a retry would re-read
+  // the same history against the provider's limits; the daily reconcile tries again.
+  throw new ProviderError('PROVIDER_UNAVAILABLE', false, 'Transaction paging did not end');
 }
 
 /** Balance columns from a reported balance; nothing when the provider reported none. */

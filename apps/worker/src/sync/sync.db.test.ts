@@ -59,6 +59,9 @@ class FakeConnector implements BankConnector {
     events: ['polling'],
   };
   failure: ProviderError | null = null;
+  /** Answers the same page token forever. */
+  stuckPaging = false;
+  pageCalls = 0;
   checkingBalance: ProviderAccount['balance'] = {
     cents: 500_000,
     currency: 'BRL',
@@ -109,6 +112,8 @@ class FakeConnector implements BankConnector {
   }
 
   private page(account: ProviderAccountRef, request: SyncRequest) {
+    this.pageCalls += 1;
+    if (this.stuckPaging) return { items: [], nextPageToken: 'same' };
     const index = Number(request.pageToken ?? 0);
     if (index === 0) this.ranges.push({ from: request.from, to: request.to });
     const all = this.transactions[account.externalId] ?? [];
@@ -399,6 +404,16 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     const outcome = await sync.syncConnection(connectionId, 'INITIAL');
     expect(outcome).toMatchObject({ status: 'FAILED', errorCode: 'PROVIDER_NOT_CONFIGURED' });
     expect(provider.ranges).toEqual([]);
+  });
+
+  it('stops on a page token that does not advance and writes nothing for it', async () => {
+    provider.stuckPaging = true;
+    const outcome = await sync.syncConnection(connectionId, 'INITIAL');
+    expect(outcome).toMatchObject({ status: 'FAILED', errorCode: 'PROVIDER_UNAVAILABLE' });
+    expect(provider.pageCalls).toBe(2);
+    expect(await transactions()).toEqual([]);
+    const connection = await db.connection.findUniqueOrThrow({ where: { id: connectionId } });
+    expect(connection.historySyncedAt).toBeNull();
   });
 
   it('keeps the stored balance when the provider reports none', async () => {
