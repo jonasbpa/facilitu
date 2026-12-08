@@ -19,7 +19,7 @@ The Android app is built for a specific Facilitu instance. Build your own APK to
 4. For push, create a Firebase project with an Android app matching `ANDROID_PACKAGE`. Set `GOOGLE_SERVICES_JSON` to the path of your `google-services.json` file locally or provide it as an EAS file variable for cloud builds. Upload the FCM V1 service account key with `pnpm dlx eas-cli credentials`. Keep these files private.
 5. From `apps/mobile`, run `pnpm dlx eas-cli build --platform android --profile preview` for an installable APK. Use `development` for an APK that connects to Metro.
 
-For local development, run `pnpm --filter @facilitu/mobile start` with the development APK installed. Set `EXPO_PUBLIC_API_URL` to an origin your emulator or phone can reach. The Expo config uses `http://localhost:5173` when both API URL and host are unset. The app's native modules require a development build.
+With the development APK installed, set `EXPO_PUBLIC_API_URL` to an origin your emulator or phone can reach and set `EAS_PROJECT_ID` to the Expo project ID used to build that APK. Set both in your shell or in `apps/mobile/.env.local` before starting Metro with `pnpm --filter @facilitu/mobile start`. Push registration needs the project ID in the Metro manifest. The Expo config uses `http://localhost:5173` when both API URL and host are unset. The app's native modules require a development build.
 
 ## Android App Links and passkeys
 
