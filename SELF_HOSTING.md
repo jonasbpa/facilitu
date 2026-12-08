@@ -41,7 +41,7 @@ Repeat the command after checking out an updated release or changing settings.
 
 ### What Compose runs
 
-Compose starts PostgreSQL and Redis, applies migrations, and waits for the app services. The API and web ports are bound to loopback, and the data services live on an internal network. Keep the named volumes across upgrades and back up PostgreSQL with `pg_dump` and a restore process you have tested.
+Compose starts PostgreSQL and Redis, applies migrations, and waits for the app services. The API and web ports are bound to loopback, and the data services live on an internal network. Keep the named volumes across upgrades. Set up [backups](#backups) and test a restore before you rely on the instance.
 
 ## Serve HTTPS
 
@@ -89,6 +89,108 @@ See [Pluggy's personal-use guide](https://docs.pluggy.ai/en/docs/guides/meu-plug
 
 - Real email delivery requires Resend. Verify your sender domain in Resend, set `MAIL_TRANSPORT=resend`, and set `RESEND_API_KEY` to a key with sending access. If you leave `MAIL_FROM` empty, Facilitu uses `nao-responda@` followed by the host from `APP_ORIGIN`. Set `MAIL_FROM` explicitly when your verified sender differs. The default log transport records that an email was due. Invite links can still be shared manually.
 - Generate `AI_KEY_SECRET` with `openssl rand -hex 32` and rerun Compose to enable the assistant. Each household adds its own provider API key under **Configurações**. The API and worker use `AI_KEY_SECRET` to seal the saved keys. Keep it with your backups. Rotating it requires entering household keys again.
+
+## Backups
+
+The optional `backup` service writes one encrypted archive a day and uploads it to an S3-compatible bucket (Cloudflare R2, Backblaze B2, AWS S3, MinIO) or a local volume. It is off unless you enable it. Each archive holds a `pg_dump` custom-format dump of the Facilitu database, the cluster roles and grants (`pg_dumpall --globals-only --no-role-passwords`), and a manifest with versions and SHA-256 checksums. Profile photos and household images are stored in PostgreSQL, so the dump includes them.
+
+The archive is compressed with zstd and encrypted with [age](https://age-encryption.org) to public keys you choose. The server holds only the public keys. Without a matching private key, nobody can read the archives, including you. The plaintext dump exists only in the container's private in-memory `/work` directory and is deleted before upload.
+
+The archives do not contain `.env`. Keep `POSTGRES_PASSWORD`, `AUTH_SECRET`, `AI_KEY_SECRET`, the VAPID pair and your provider keys in a password manager. A restore without the original `AUTH_SECRET` signs everyone out and turns off 2FA. Without the original `AI_KEY_SECRET`, households must enter their LLM keys again.
+
+### Create the age key
+
+Create the key on a computer you trust, not on the server:
+
+```sh
+docker run --rm ghcr.io/jonasbpa/facilitu-backup:latest age-keygen > facilitu-backup.key
+grep 'public key' facilitu-backup.key
+```
+
+With [age installed](https://github.com/FiloSottile/age#installation), `age-keygen -o facilitu-backup.key` does the same. Keep at least two copies of `facilitu-backup.key` offline, in separate places such as a password manager and an encrypted USB drive. If you lose the key, you lose every archive encrypted to it. Put the public key (`age1...`) in `AGE_RECIPIENTS`. To let someone else restore without sharing your key, add their public key, separated by a comma. SSH `ssh-ed25519` public keys also work.
+
+### Set up Cloudflare R2
+
+1. In the Cloudflare dashboard, open **R2 Object Storage** and create a bucket, for example `facilitu-backups`. Keep public access and custom domains off. Choose the jurisdiction you need. The S3 endpoint is `https://<account id>.r2.cloudflarestorage.com`, or the jurisdiction endpoint the bucket page shows.
+2. In the bucket's **Settings → Object lifecycle rules**, add one rule per prefix so R2 deletes old archives: `daily/` after 7 days, `weekly/` after 28 days and `monthly/` after 184 days. Keep the default rule that aborts incomplete multipart uploads after 7 days. When `BACKUP_S3_PREFIX` is set, the prefixes start with it, for example `instance-a/daily/`.
+3. Optional: after your first successful restore drill, add **bucket lock** rules for the same prefixes, one day shorter than each expiry, such as 6, 27 and 183 days. A stolen server token then cannot delete or overwrite recent archives.
+4. Under **R2 → API tokens → Manage → Create Account API token**, choose **Object Read & Write** and **Apply to specific buckets only**, then select only this bucket. Copy the **Access Key ID** and **Secret Access Key** into `BACKUP_S3_ACCESS_KEY_ID` and `BACKUP_S3_SECRET_ACCESS_KEY`. For restore drills, create a separate **Object Read only** token for the same bucket.
+
+Set `BACKUP_S3_PROVIDER=Cloudflare`, `BACKUP_S3_ENDPOINT`, and `BACKUP_S3_BUCKET`. Leave `BACKUP_S3_REGION` empty. On another provider, use `AWS`, `Minio` or `Other`, its S3 endpoint and its region. The bucket must already exist, because a bucket-scoped token cannot create one.
+
+To keep archives on the server instead, for example on a mounted NAS, set `BACKUP_TARGET=local`. Archives are written to the `backup-local` volume. To use a host directory, owned by uid `10001`, mount it at `/backups` in a Compose override. A copy on the same disk does not survive the loss of the host.
+
+### Start the service
+
+Released images include `facilitu-backup` from the first release that ships this service. Add `COMPOSE_PROFILES=backup` to `.env`, then start the service as part of the normal command:
+
+```sh
+docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml \
+  up -d --wait api worker web backup
+```
+
+When you build from your checkout, use `deploy/compose.self-host.yml` instead and add `--build`. Run the first backup now instead of waiting for the schedule, then list the archives:
+
+```sh
+docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml \
+  exec backup facilitu-backup run
+docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml \
+  exec backup facilitu-backup list
+```
+
+Each run does the following steps:
+
+1. Takes a consistent `pg_dump` snapshot at low CPU and I/O priority. A lock wait longer than `BACKUP_PG_LOCK_TIMEOUT`, for example during a migration, fails that attempt. It retries up to `BACKUP_RETRIES` times with a doubling delay.
+2. Writes the manifest and `SHA256SUMS`, then compresses and encrypts the bundle.
+3. Uploads it as `daily/facilitu-<UTC time>.tar.zst.age` and never overwrites an existing object. It verifies the object size and, with `BACKUP_VERIFY=download`, reads the object back and compares its SHA-256.
+4. On `BACKUP_WEEKLY_DAY` (Monday by default) and `BACKUP_MONTHLY_DAY` (the 1st), copies the same archive to `weekly/` and `monthly/` and verifies each copy.
+
+The service runs every day at `BACKUP_SCHEDULE` in UTC, 05:35 by default. You can list several times, such as `05:35,17:35`. The dump runs as the database owner, so PostgreSQL row-level security does not hide rows. `pg_dump` fails rather than write a partial table. `/work` is a tmpfs sized by `BACKUP_TMPFS_SIZE` (1 GB by default) and must fit the dump plus the archive.
+
+To run backups from a host timer instead, remove `backup` from `COMPOSE_PROFILES` and have a systemd timer or cron job run the same Compose command with `run --rm backup run` in place of `exec backup facilitu-backup run`. The run exits nonzero on failure.
+
+Secrets can also come from files. Set `<NAME>_FILE` to a path mounted in the container, for example with Compose secrets in an override. This works for `PGPASSWORD`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `AGE_RECIPIENTS`, `HC_PING_URL` and `ALERT_WEBHOOK_URL`.
+
+### Retention
+
+With the lifecycle rules above, the bucket keeps about 7 daily, 4 weekly and 6 monthly archives. Rules expire objects by age, and deletion can lag by up to a day. Plan for about 24 copies. For targets without lifecycle rules, such as a local directory or MinIO, set `BACKUP_PRUNE=true`. After each verified upload, the service deletes its own archives older than `BACKUP_KEEP_DAILY_DAYS`, `BACKUP_KEEP_WEEKLY_DAYS` and `BACKUP_KEEP_MONTHLY_DAYS` (7, 28 and 184 days). Other files under those prefixes are kept. `facilitu-backup prune` runs the same cleanup on demand.
+
+The R2 free tier includes 10 GB-month of storage and 1 million Class A and 10 million Class B operations per month. Egress is free. A small household database compresses to a few MB. At 24 copies of a 50 MB archive, the bucket holds about 1.2 GB. A month of runs uses well under 1,000 operations of each class. Check the size of your first archive with `list`, and set a Cloudflare billing alert. Revisit retention if archives grow past about 100 MB.
+
+### Alerts
+
+- **Dead-man check:** create a check on [Healthchecks.io](https://healthchecks.io) or a compatible service. Use a daily period and a grace time of about 2 hours. Set `HC_PING_URL` to its ping URL. Each run pings `/start`, then the URL itself after every copy is verified, or `/fail` with a short reason such as `upload: upload or verification of the daily copy failed`. A server that is down or a run that never starts misses the ping, and the service alerts you.
+- **Failure webhook:** `ALERT_WEBHOOK_URL` receives a `POST` with `{"service":"facilitu-backup","stage":"upload","error":"...","timestamp":"..."}` on every failed run. Route it to Telegram, chat or email through an automation tool or a small relay.
+
+Alerts carry only the stage and a fixed message written by the service. They never include data, keys, hostnames or personal details. Check delivery once by running a backup with a wrong bucket name.
+
+### Restore
+
+`facilitu-backup restore` downloads an archive, decrypts it with a private key you mount for that run only, and checks every SHA-256 in the manifest. It then restores into the database you name. It creates the database when it is missing. It refuses a database that already has tables unless you pass `--force`, which replaces the objects. The restore runs in one transaction, so a failure rolls back and leaves no partial data.
+
+```sh
+docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml \
+  run --rm -v "$PWD/facilitu-backup.key:/run/age.key:ro" backup \
+  restore latest --identity /run/age.key --target-db facilitu_restore
+```
+
+`latest` is the newest archive under `daily/`. To restore an older archive, pass a key from `list`, such as `weekly/facilitu-20261207T053500Z.tar.zst.age`. `--verify-only` stops after the checksum check. On a new server, add `--with-globals` to recreate the roles and grants, including `facilitu_app` for row-level security. Errors for roles that already exist are expected. Use `--no-owner` when the database owner role has a different name.
+
+To bring a broken instance back, follow these steps:
+
+1. Stop the app with `docker compose ... stop api worker`. Keep `postgres` running.
+2. Restore over the live database with `--target-db facilitu --force`, or restore into a new database and rename it.
+3. Start the app with the original `.env` values, especially `AUTH_SECRET` and `AI_KEY_SECRET`.
+
+### Restore drill
+
+Test a restore before you rely on backups, then repeat the drill every quarter and after a PostgreSQL major upgrade. Run the drill on a disposable host or Compose project, never against the live database:
+
+1. Copy the private key to the drill host for this drill only. Use the read-only bucket token in that host's `.env`.
+2. Start a fresh `postgres` with the same major version. Restore the newest daily archive with `--with-globals`. In later drills, also restore an older weekly or monthly archive.
+3. Compare row counts with production, for example `SELECT count(*) FROM "Transaction"` and `SELECT count(*) FROM "Image"`. Check that `_prisma_migrations` ends at the migration your release ships.
+4. Start the `api` and `web` services against the restored database with Pluggy, mail and push left unset. Sign in, and check that photos and recent transactions show.
+5. Delete the drill environment and the key copy. Record the date, archive name and result.
 
 ## Build the mobile app
 

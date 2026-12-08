@@ -2,7 +2,7 @@
 
 Household finance planner for Brazilian families. It aggregates bank accounts and credit cards through Open Finance (Pluggy), reads every card bill, categorizes transactions and adds the usual planning tools: budgets, goals, cash flow forecast, net worth and monthly reports, shared inside a household.
 
-Facilitu is open source and self-hosted. Run your own instance with your own Pluggy development application and MeuPluggy account for bank sync. MeuPluggy is for personal, non-commercial use. To enable the assistant, bring your own LLM API key.
+Facilitu is open source and self-hosted. Run your own instance with your own Pluggy development application and MeuPluggy account for bank sync. MeuPluggy is for personal, non-commercial use. To enable the assistant, bring your own LLM API key. An optional backup service writes daily age-encrypted database archives to R2, any S3-compatible bucket or a local volume ([Backups](SELF_HOSTING.md#backups)).
 
 ## Features
 
