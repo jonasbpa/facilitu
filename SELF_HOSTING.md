@@ -17,7 +17,7 @@ Start the app from a released version or build it from your checkout.
 
 ### Run a released version
 
-Each [release](https://github.com/jonasbpa/facilitu/releases) publishes the `api`, `worker`, `migrate` and `web` images for `linux/amd64` and `linux/arm64` as `ghcr.io/jonasbpa/facilitu-<service>`, tagged with the version (for example `0.1.0`) and `latest`. Set `FACILITU_VERSION` in `.env` to the release without the leading `v`, check out the matching tag so the compose files match the images, then pull and start:
+Each [release](https://github.com/jonasbpa/facilitu/releases) publishes the `api`, `worker`, `migrate` and `web` images for `linux/amd64` and `linux/arm64` as `ghcr.io/jonasbpa/facilitu-<service>`, tagged with the version (for example `0.1.0`) and `latest`. The release notes list each image with its pull command, digest and provenance. Set `FACILITU_VERSION` in `.env` to the release without the leading `v`, check out the matching tag so the compose files match the images, then pull and start:
 
 ```sh
 git checkout v0.1.0
