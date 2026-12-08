@@ -247,6 +247,16 @@ describe('matchTransfers with card bill payments', () => {
     );
   });
 
+  it('never takes spending from the card’s own login for a payment', () => {
+    const groceries = row('checking-c6', '2026-12-07', -10_000, {
+      descriptionRaw: 'SUPERMERCADO',
+      providerCategory: 'Groceries',
+    });
+    const pixToIssuer = row('checking-mp', '2026-12-06', -10_000, pixOut);
+    const card = row('card-c6', '2026-12-07', 10_000, banks.c6.card[0] ?? {});
+    expect(matchTransfers([groceries, pixToIssuer, card])).toEqual([[pixToIssuer.id, card.id]]);
+  });
+
   it('prefers the card’s own bank login when the payment is untagged', () => {
     const fromOther = row('checking-mp', '2026-11-05', -50_000, pixOut);
     const fromOwn = row('checking-c6', '2026-11-05', -50_000, {

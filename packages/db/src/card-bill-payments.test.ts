@@ -363,3 +363,98 @@ describe('converted limit (paid-for credit)', () => {
     });
   });
 });
+
+describe('allocation edge cases', () => {
+  const boleto = (date: string, amount: number) =>
+    bankPayment('login-bb', date, amount, 'Pagamento de Boleto', 'Credit card payment');
+
+  function sameAmountCards(): World {
+    return {
+      cards: [card('nu-a', 'login-nu-a', 30, 6), card('nu-b', 'login-nu-b', 30, 6)],
+      rows: [
+        cardRow({ accountId: 'nu-a', date: '2026-11-10', amountCents: -27_799 }),
+        cardRow({ accountId: 'nu-b', date: '2026-11-12', amountCents: -27_799 }),
+      ],
+      bills: [bill('nu-a', '2026-12-07', 27_799), bill('nu-b', '2026-12-07', 27_799)],
+      bank: [boleto('2026-12-07', 27_799)],
+    };
+  }
+
+  it('settles the same card whether one card or all are loaded', async () => {
+    const world = sameAmountCards();
+    const { states } = await loadCardStates(fakeTx(world), 'ws', '2026-12-09');
+    const overview = states.map((state) => billOf(state.bills, '2026-11').status);
+    const one = await loadCardStates(fakeTx(world), 'ws', '2026-12-09', ['nu-b']);
+    expect(one.states.map((state) => state.accountId)).toEqual(['nu-b']);
+    expect(one.accounts.map((account) => account.id)).toEqual(['nu-b']);
+    expect(billOf(one.states[0]?.bills ?? [], '2026-11').status).toBe(overview[1]);
+    expect(overview.filter((status) => status === 'PAID')).toHaveLength(1);
+  });
+
+  it('lets one unpaired card credit account for one bank debit only', async () => {
+    const world = sameAmountCards();
+    world.bank = [
+      bankPayment('login-nu-a', '2026-12-07', 27_799, 'Pagamento de fatura'),
+      bankPayment('login-nu-b', '2026-12-07', 27_799, 'Pagamento de fatura'),
+    ];
+    // Card A's credit arrived but has not paired yet; card B's has not arrived.
+    world.rows.push(
+      cardRow({
+        accountId: 'nu-a',
+        date: '2026-12-07',
+        amountCents: 27_799,
+        descriptionRaw: 'Pagamento recebido',
+        providerCategory: 'Credit card payment',
+      }),
+    );
+    const a = await billsOn(world, '2026-12-09', 'nu-a');
+    const b = await billsOn(world, '2026-12-09', 'nu-b');
+    expect(billOf(a, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 27_799 });
+    expect(billOf(b, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 27_799 });
+  });
+
+  it('counts a paired PENDING credit and its POSTED replacement once', async () => {
+    const world = interWorld();
+    world.rows.push(
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-07',
+        amountCents: 105_561,
+        descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+        providerCategory: 'Transfer - Internal',
+        status: 'PENDING',
+        transferPairId: 'pair-pending',
+      }),
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-08',
+        amountCents: 105_561,
+        descriptionRaw: 'PAGAMENTO ON LINE',
+        providerCategory: 'Shopping',
+      }),
+    );
+    const bills = await billsOn(world, '2026-12-09', 'inter');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 105_561 });
+    expect(billOf(bills, '2027-01')).toMatchObject({ paidCents: 0, totalCents: 0 });
+  });
+
+  it('takes the minimum and then the rest from another bank', async () => {
+    const world: World = {
+      cards: [card('nu', 'login-nu', 30, 6)],
+      rows: [cardRow({ accountId: 'nu', date: '2026-11-10', amountCents: -100_000 })],
+      bills: [bill('nu', '2026-12-07', 100_000, 20_000)],
+      bank: [boleto('2026-12-07', 80_000), boleto('2026-12-04', 20_000)],
+    };
+    const bills = await billsOn(world, '2026-12-09', 'nu');
+    expect(billOf(bills, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 100_000 });
+  });
+
+  it('pays the next bill from a bank debit made before it closed', async () => {
+    const world = interWorld();
+    // November is paid on the card; December's bill paid from checking on Nov 28.
+    world.bank = [bankPayment('login-inter', '2026-11-28', 105_561)];
+    const bills = await billsOn(world, '2026-12-08', 'inter');
+    expect(billOf(bills, '2026-11')).toMatchObject({ status: 'PAID', paidCents: 64_152 });
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 105_561 });
+  });
+});

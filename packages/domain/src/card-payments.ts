@@ -88,6 +88,11 @@ export function isBillPaymentOutflow(signals: PaymentSignals): boolean {
   return BILL_PAYMENT_TEXT.test(fold(signals.descriptionRaw));
 }
 
+/** An outflow the bank tags as a loan: C6 tags its own bill payments this way. */
+export function isLoanOutflow(signals: PaymentSignals): boolean {
+  return fold(signals.providerCategory).startsWith('loans');
+}
+
 /**
  * Whether an outflow could be an untagged bill payment (a Pix or TED to the issuer): a transfer
  * category or none at all. Spending categories (housing, groceries…) never pay a bill.

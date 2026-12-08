@@ -1,6 +1,7 @@
 import {
   cardCreditKind,
   isBillPaymentOutflow,
+  isLoanOutflow,
   isTransferLikeOutflow,
   type PaymentSignals,
 } from './card-payments.js';
@@ -33,12 +34,15 @@ const byDateThenId = (a: TransferCandidate, b: TransferCandidate) =>
  * How well an outflow fits as the payment of a card credit, lower is better; null = never.
  * A bill payment ("Pagamento de fatura", "Credit card payment") beats an outflow from the
  * card's own bank login, which beats an untagged transfer (a Pix to the issuer). Outflows with
- * a spending category never pay a bill.
+ * a spending category never pay a bill, not even from the card's own login.
  */
 function cardPaymentTier(outflow: TransferCandidate, card: TransferCandidate): number | null {
   if (isBillPaymentOutflow(outflow)) return 0;
-  if (outflow.connectionId && outflow.connectionId === card.connectionId) return 1;
-  if (isTransferLikeOutflow(outflow)) return 2;
+  const transferLike = isTransferLikeOutflow(outflow);
+  const sameLogin = Boolean(outflow.connectionId) && outflow.connectionId === card.connectionId;
+  // From the card's own login, C6 tags the bill payment as a loan ("C6 BANK", Loans).
+  if (sameLogin && (transferLike || isLoanOutflow(outflow))) return 1;
+  if (transferLike) return 2;
   return null;
 }
 
