@@ -1,47 +1,42 @@
 # Self-hosting Facilitu
 
-Run your own instance on a host with Docker Engine and Compose v2. Choose a public HTTPS origin such as `https://app.example.com`. You can start with manual accounts and imports, then connect your own MeuPluggy account and enable the assistant separately.
+Run your own instance on a Linux host (amd64 or arm64) with Docker Engine and Compose v2 (including `--wait`). Choose an HTTPS origin such as `https://app.example.com`. Manual accounts and OFX/CSV imports work immediately. You can configure bank sync, the assistant, mail and push separately.
 
-## Configure and start
+## Configure
 
-From a checkout of Facilitu:
+Download or clone a [release](https://github.com/jonasbpa/facilitu/releases/latest). Use that release's Compose files and environment template. From its directory, run:
 
 ```sh
 cp .env.example .env
 chmod 600 .env
 ```
 
-Set `APP_ORIGIN` to your HTTPS origin. Generate independent values with `openssl rand -hex 32` for `POSTGRES_PASSWORD`, `AUTH_SECRET`, and `BOOTSTRAP_TOKEN`. Keep these values private. The database password is interpolated into a URL, so use URL-safe characters.
-
-Start the app from a released version or build it from your checkout.
+Set `APP_ORIGIN` to your HTTPS origin. Generate separate `POSTGRES_PASSWORD`, `AUTH_SECRET` and `BOOTSTRAP_TOKEN` values with `openssl rand -hex 32`. The database password is interpolated into a URL, so use URL-safe characters.
 
 ### Run a released version
 
-Each [release](https://github.com/jonasbpa/facilitu/releases) publishes the `api`, `worker`, `migrate` and `web` images for `linux/amd64` and `linux/arm64` as `ghcr.io/jonasbpa/facilitu-<service>`, tagged with the version (for example `0.1.0`) and `latest`. Set `FACILITU_VERSION` in `.env` to the release without the leading `v`, check out the matching tag so the compose files match the images, then pull and start:
+Each [release](https://github.com/jonasbpa/facilitu/releases) publishes the `api`, `worker`, `migrate` and `web` images for `linux/amd64` and `linux/arm64`. The packages are public. Use their version tags (for example `0.1.1`), which match the Git tag without the leading `v`. [API](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-api) · [Worker](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-worker) · [Migrate](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-migrate) · [Web](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-web)
+
+For v0.1.1, set `FACILITU_VERSION=0.1.1` in `.env`. Use the v0.1.1 source archive or matching Git tag, then pull and start:
 
 ```sh
-git checkout v0.1.0
 docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml pull
-docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml \
-  up -d --wait api worker web
+docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml up -d --wait api worker web
 ```
 
-To upgrade, read the release notes, check out the new tag, change `FACILITU_VERSION` and repeat both commands. Pin a version rather than `latest` so each upgrade is a deliberate step. Images carry build provenance; verify one with `gh attestation verify oci://ghcr.io/jonasbpa/facilitu-api:0.1.0 --repo jonasbpa/facilitu`.
-
-The released `web` image has no Android App Links file. If you ship the Android app, build the images from your checkout instead, with `ANDROID_PACKAGE` and `ANDROID_CERT_SHA256` set.
+You can verify image provenance with `gh attestation verify oci://ghcr.io/jonasbpa/facilitu-api:0.1.1 --repo jonasbpa/facilitu`. If GHCR returns `denied` on public packages, try again with a clean Docker CLI config or fix stale credentials for `ghcr.io`.
 
 ### Build from your checkout
 
-```sh
-docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.self-host.yml \
-  up -d --build --wait api worker web
-```
+Use this path to build a modified version or add the Android App Links file, which requires your `ANDROID_PACKAGE` and `ANDROID_CERT_SHA256`. The build uses Docker for the toolchain.
 
-Repeat the command after checking out an updated release or changing settings.
+```sh
+docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.self-host.yml up -d --build --wait api worker web
+```
 
 ### What Compose runs
 
-Compose starts PostgreSQL and Redis, applies migrations, and waits for the app services. The API and web ports are bound to loopback, and the data services live on an internal network. Keep the named volumes across upgrades and back up PostgreSQL with `pg_dump` and a restore process you have tested.
+Compose starts PostgreSQL and Redis, runs migrations, and waits for the API, worker and web services. The API and web ports bind to loopback, and the data services live on an internal network.
 
 ## Serve HTTPS
 
@@ -69,27 +64,79 @@ A CDN in front of the proxy needs a trusted client-IP configuration. Disable CDN
 
 ## Create the first household
 
-Open your instance and choose **Criar conta**. Enter a password, household name, and the value of `BOOTSTRAP_TOKEN` in **Código de configuração**. Your account becomes the household owner.
+Open your instance and choose **Criar conta**. Enter your name, email, password, household name and the value of `BOOTSTRAP_TOKEN` in **Código de configuração**. Your account becomes the household owner.
 
-Once the household exists, clear `BOOTSTRAP_TOKEN` and rerun Compose to remove the token from the running API. New accounts require an invitation by default, including when signing up through Google or GitHub. Share invite links from household settings to add members. Set `SIGNUP_MODE=open` explicitly to allow public registration.
+Once the household exists, clear `BOOTSTRAP_TOKEN` in `.env` and recreate the API. For a released install, run:
+
+```sh
+docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml up -d --wait api
+```
+
+For a source install, use `deploy/compose.self-host.yml` in place of `deploy/compose.release.yml`. New accounts require an invitation by default, including when signing up through Google or GitHub. Share invite links from household settings. Set `SIGNUP_MODE=open` explicitly to allow public registration.
 
 ## Connect banks with Pluggy
 
-MeuPluggy is for personal, non-commercial use. Each operator uses their own Pluggy development application and MeuPluggy account.
+Meu Pluggy's free API path is for reading your own banking data, with up to five connections for personal, non-commercial use. Each operator uses their own Pluggy development application and Meu Pluggy account. Meu Pluggy refreshes the data every 24 hours. For unsupported banks or additional accounts, use manual accounts and imports.
 
 1. Connect and authorize each bank in Meu Pluggy.
-2. Sign in to the Pluggy Dashboard with the same account. Under **Applications**, create a development application and copy its client ID and client secret into `PLUGGY_CLIENT_ID` and `PLUGGY_CLIENT_SECRET`.
-3. In your application's **Demo** tab, choose **Connect Account**, select the **MeuPluggy** connector, and sign in. If you use a custom connector selection, enable MeuPluggy there first.
+2. Sign in to the Pluggy Dashboard with the same account. Under **Applications**, create a development application and put its client ID and client secret in `PLUGGY_CLIENT_ID` and `PLUGGY_CLIENT_SECRET`.
+3. In the application's **Demo** tab, choose **Connect Account**, select the **MeuPluggy** connector and sign in. If you use a custom connector selection, enable MeuPluggy there first.
 4. Copy each `itemId` from **Connected Items** on the Demo page. After rerunning Compose with the Pluggy credentials, open **Contas** in Facilitu and add each connection using its item ID.
 5. For webhook-driven sync, generate `PLUGGY_WEBHOOK_SECRET` and rerun Compose. In the application's **Webhooks** tab in Pluggy, register `https://app.example.com/api/webhooks/pluggy` for event `all`. Add the custom `x-facilitu-webhook-secret` header with that value. Daily reconciliation also runs independently of webhooks.
 
-See [Pluggy's personal-use guide](https://docs.pluggy.ai/en/docs/guides/meu-pluggy-personal-use) and [webhook reference](https://docs.pluggy.ai/en/docs/developer-tools/webhooks-ref).
+The app warns before authorization expires. To renew the application's authorization, repeat step 3. Check the resulting item ID in Pluggy before resuming sync. Bank-level consent may also need renewal in Meu Pluggy. If the item ID changes, retain the original records and check your options in [Discussions Q&A](https://github.com/jonasbpa/facilitu/discussions/categories/q-a) before replacing the connection. [Pluggy's personal-use guide](https://docs.pluggy.ai/en/docs/guides/meu-pluggy-personal-use) · [Webhook reference](https://docs.pluggy.ai/en/docs/developer-tools/webhooks-ref)
 
-## Enable mail and the assistant
+## Optional integrations
 
-- Real email delivery requires Resend. Verify your sender domain in Resend, set `MAIL_TRANSPORT=resend`, and set `RESEND_API_KEY` to a key with sending access. If you leave `MAIL_FROM` empty, Facilitu uses `nao-responda@` followed by the host from `APP_ORIGIN`. Set `MAIL_FROM` explicitly when your verified sender differs. The default log transport records that an email was due. Invite links can still be shared manually.
-- Generate `AI_KEY_SECRET` with `openssl rand -hex 32` and rerun Compose to enable the assistant. Each household adds its own provider API key under **Configurações**. The API and worker use `AI_KEY_SECRET` to seal the saved keys. Keep it with your backups. Rotating it requires entering household keys again.
+### Mail
 
-## Build the mobile app
+Real email delivery requires Resend. Verify your sender domain, set `MAIL_TRANSPORT=resend`, and set `RESEND_API_KEY` to a key with sending access. If `MAIL_FROM` is empty, Facilitu uses `nao-responda@` followed by the host from `APP_ORIGIN`. Set `MAIL_FROM` explicitly when your verified sender differs. The default log transport records that an email was due. You can still share invite links manually. Monthly report emails go to members who have verified their address and enabled the preference.
 
-Use [the mobile build guide](apps/mobile/README.md) to build Android for your instance with your own Expo and Firebase projects. Web passkeys use `APP_ORIGIN`. Android passkeys also need signing certificate setup and the matching App Links file.
+### Assistant
+
+Generate `AI_KEY_SECRET` with `openssl rand -hex 32` and rerun Compose to enable the assistant. Each household adds its own OpenAI, Anthropic or DeepSeek API key under **Configurações**. The API and worker use `AI_KEY_SECRET` to seal saved keys. Preserve it with your backups. Rotating it requires re-entering household keys.
+
+### Web Push
+
+Generate a VAPID key pair with `node scripts/generate-vapid-keys.mjs`. Run the helper wherever Node.js is available. Keep the private output local. Set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `.env`, rerun Compose, and enable alerts in the app on each browser. On iOS, open the installed web app from the Home Screen. Changing the pair requires enabling alerts again. [Web Push design notes](docs/adr/0016-installable-web-and-web-push.md)
+
+### Android
+
+Use the [mobile build guide](apps/mobile/README.md) to build and install an APK for your instance with your Expo project. For push alerts, configure Firebase. Verified Android App Links and passkeys need the signing certificate and the corresponding App Links file. The stock released web image omits that file. Build your own web image for those features and configure `PASSKEY_ANDROID_ORIGINS` for Android passkeys.
+
+## Data and privacy
+
+Financial data, imported transactions and assistant conversations live in your instance's PostgreSQL database. Household member permissions apply to shared and private accounts. The server operator controls the database and backups.
+
+- **Bank sync** contacts Pluggy. Pluggy handles bank authorization and credentials. Facilitu stores the connection's item ID and the data it retrieves.
+- **Assistant and optional categorization** contact the configured LLM provider. Assistant requests include prompts and selected financial context. Tool results omit some identifiers and notes and mask some transaction text. Automatic categorization can send masked descriptions and other categorization input. Review your provider's data terms before enabling these features.
+- **Email and push** use Resend, Expo or the browser's push service when configured. Optional Google and GitHub sign-in use those providers. Email content can include financial summaries. [Architecture privacy baseline](docs/architecture.md#security-and-privacy-baseline)
+
+## Backup, restore and upgrade
+
+### Back up
+
+Keep an encrypted off-host PostgreSQL backup, plus a protected copy of `.env`, reverse-proxy configuration and any custom Compose files. Preserve `AUTH_SECRET` for sessions and authenticator configuration, and `AI_KEY_SECRET` if households use saved LLM keys. Keep the same Compose project name and preserve the PostgreSQL and Redis volumes during normal upgrades. PostgreSQL holds durable application data. Redis holds queue and scheduling state. If you need to preserve pending jobs, plan a coordinated backup of Redis as well.
+
+From the release directory, make a custom-format database dump with a POSIX shell. Use the source override in place of the release override for a source install.
+
+```sh
+umask 077
+docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml exec -T postgres \
+  sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > facilitu.dump
+```
+
+Check that the command succeeded before copying the dump to encrypted storage. A transaction CSV or XLSX export is useful for portability. Use the database dump for a full restore.
+
+### Test a restore
+
+1. On an isolated host or project, use the same release and database owner as the backup. Restore the operator configuration securely, set a separate origin, and keep outbound integrations and the app services stopped while restoring. Provision a fresh PostgreSQL volume and start only `postgres`.
+2. In the target database, create the `facilitu_app` role and grant it to the database owner before restoring. Use `CREATE ROLE facilitu_app NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE; GRANT facilitu_app TO CURRENT_USER;` on a fresh server. Preserve any additional roles your installation uses. Restore the dump into the empty database with `pg_restore --exit-on-error`, preserving ownership and privileges.
+3. Start the matching stack on the isolated origin with external integrations disabled at the network boundary. Check `/api/health/ready`, sign-in, household membership and private-account visibility. If you use LLM keys, verify their sealing secret is available for recovery. Reopen integrations only on the intended instance.
+
+### Upgrade
+
+1. Read the [release notes](https://github.com/jonasbpa/facilitu/releases) and [changelog](CHANGELOG.md), take a backup, and compare the new `.env.example` with your configuration.
+2. Get the new release's files. With a Git checkout, use `git fetch origin tag vX.Y.Z` and `git checkout vX.Y.Z` with the actual tag. Change `FACILITU_VERSION` to match without the leading `v`. Keep the same Compose project name and volumes.
+3. Repeat the [pull and start commands](#run-a-released-version), or rebuild with the [source override](#build-from-your-checkout). Confirm that Compose finished migrations and services are healthy. Check `/api/health/ready` on your HTTPS origin, then sign in and check your data.
+4. For rollback, check schema compatibility before using older images. Image rollbacks leave migrated database schemas in place. If a migration prevents rollback, restore the pre-upgrade database and configuration with the matching older release. Writes made after that backup need separate recovery.

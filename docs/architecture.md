@@ -1,6 +1,24 @@
 # Architecture notes
 
-Background that shapes the code but does not fit a single [decision record](adr/): what Pluggy allows, how a sync flows through the system, and the security and privacy baseline. The repository layout is in the [README](../README.md#layout).
+Background that shapes the code beyond individual [decision records](adr/), including Pluggy constraints, how sync runs, and the security and privacy baseline.
+
+## Repository layout
+
+The monorepo uses pnpm workspaces and Turborepo. Shared client packages are platform-neutral. `db` and `llm` run on the server only.
+
+| Path | Role |
+| --- | --- |
+| `apps/api` | NestJS REST API under `/api` and Socket.IO gateway |
+| `apps/worker` | NestJS worker for BullMQ sync, reconciliation and insights jobs |
+| `apps/web` | React, Vite and TanStack Router/Query installable web app |
+| `apps/mobile` | Android app with Expo and Expo Router |
+| `packages/contracts`, `packages/api-client` | Zod API contracts and typed client with shared query factories |
+| `packages/db`, `packages/domain` | PostgreSQL/Prisma schema and tenant client, plus platform-neutral finance logic |
+| `packages/i18n`, `packages/tokens` | pt-BR catalogs, formatting and shared design tokens |
+| `packages/llm`, `packages/mail` | LLM adapters and key sealing, plus email rendering and delivery |
+| `packages/config`, `deploy` | Shared tool configuration and Docker deployment files |
+
+See [Contributing](../CONTRIBUTING.md) for local setup and checks, [Self-hosting](../SELF_HOSTING.md) for released Compose images, and the [example CI deployment](../deploy/README.md) for the SSH-based rollout.
 
 ## Pluggy constraints
 
