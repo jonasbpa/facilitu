@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cardCreditKind,
   isBillPaymentOutflow,
+  isLoanTaggedBillPayment,
   isStructuredCardPayment,
   matchTransfers,
   type PaymentSignals,
@@ -131,6 +132,18 @@ describe('card payment signals per bank', () => {
     expect(isStructuredCardPayment(credit)).toBe(true);
     // An explicit non-payment operation still wins.
     expect(cardCreditKind({ ...credit, operationType: 'ESTORNO' })).toBe('NOT_PAYMENT');
+  });
+
+  it('tells a bare C6 bill payment from a loan installment, quickly on any text', () => {
+    expect(isLoanTaggedBillPayment({ descriptionRaw: 'C6 BANK', providerCategory: 'Loans' })).toBe(
+      true,
+    );
+    expect(
+      isLoanTaggedBillPayment({ descriptionRaw: 'C6 BANK 03/12', providerCategory: 'Loans' }),
+    ).toBe(false);
+    const started = Date.now();
+    isLoanTaggedBillPayment({ descriptionRaw: '9'.repeat(50_000), providerCategory: 'Loans' });
+    expect(Date.now() - started).toBeLessThan(200);
   });
 
   it('never takes a converted limit for a payment', () => {

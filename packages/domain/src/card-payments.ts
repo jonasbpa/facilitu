@@ -103,7 +103,7 @@ export function isLoanOutflow(signals: PaymentSignals): boolean {
 
 /** Words of a real loan or financing installment, never of a bill payment. */
 const LOAN_TEXT =
-  /parcela|prestacao|emprestimo|financiamento|contrato|consignado|juros|\d+\s*\/\s*\d+/;
+  /parcela|prestacao|emprestimo|financiamento|contrato|consignado|juros|\b\d{1,3} ?\/ ?\d{1,3}\b/;
 
 /**
  * A bill payment the card's own bank tags as a loan (C6: "C6 BANK" under "Loans"). Only a bare
