@@ -56,6 +56,22 @@ describe('text', () => {
     expect(cleanDescription('Netflix.com 3/12')).toBe('Netflix.com');
     expect(cleanDescription('PADARIA PAO QUENTE *1234')).toBe('Padaria Pao Quente');
     expect(cleanDescription('Uber do Brasil')).toBe('Uber do Brasil');
+    expect(cleanDescription('LOJA 1234  -  PARCELA (02/10)  ')).toBe('Loja');
+    expect(cleanDescription('LOJA 123/10')).toBe('Loja 1');
+    expect(cleanDescription('02/10')).toBe('02/10');
+  });
+
+  it('cleans long runs of spaces in linear time', () => {
+    const inputs = [
+      `${' '.repeat(100_000)}x`,
+      `LOJA${' 	'.repeat(50_000)}PARC${' '.repeat(50_000)}02/10${' '.repeat(50_000)}x`,
+      `${'- '.repeat(50_000)}x`,
+    ];
+    for (const input of inputs) {
+      const started = Date.now();
+      cleanDescription(input);
+      expect(Date.now() - started).toBeLessThan(500);
+    }
   });
 
   it('builds merchant keys that survive payment noise', () => {

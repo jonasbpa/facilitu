@@ -11,14 +11,19 @@ export interface AccessToken {
   expiresAt: Date;
 }
 
-export interface RefreshSecret {
-  /** `<sessionId>.<secret>`, handed to the client once. */
+/**
+ * A refresh token is a bearer credential the client keeps (an httpOnly cookie on the web, secure
+ * storage on native) and presents as is; the server keeps only the SHA-256 of its random part.
+ */
+export interface IssuedRefreshToken {
+  /** `<sessionId>.<random>`, handed to the client once. */
   token: string;
   /** What the database keeps. */
   hash: string;
 }
 
-const MFA_TTL_SECONDS = 300;
+/** How long the second-step (MFA) proof stays valid. */
+const SECOND_STEP_TTL_SECONDS = 300;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -62,7 +67,13 @@ export class TokenService {
   issueMfa(userId: string, workspaceId: string | null, now = Date.now()): string {
     const issuedAt = Math.floor(now / 1000);
     return signJwt(
-      { typ: 'mfa', sub: userId, wid: workspaceId, iat: issuedAt, exp: issuedAt + MFA_TTL_SECONDS },
+      {
+        typ: 'mfa',
+        sub: userId,
+        wid: workspaceId,
+        iat: issuedAt,
+        exp: issuedAt + SECOND_STEP_TTL_SECONDS,
+      },
       this.config.AUTH_SECRET,
     );
   }
@@ -76,18 +87,18 @@ export class TokenService {
     };
   }
 
-  newRefreshSecret(sessionId: string): RefreshSecret {
-    const secret = randomToken();
-    return { token: `${sessionId}.${secret}`, hash: sha256(secret) };
+  newRefreshToken(sessionId: string): IssuedRefreshToken {
+    const randomPart = randomToken();
+    return { token: `${sessionId}.${randomPart}`, hash: sha256(randomPart) };
   }
 
-  /** Splits a refresh token into its session id and the hash of its secret. */
+  /** Splits a refresh token into its session id and the hash of its random part. */
   parseRefresh(token: string): { sessionId: string; hash: string } | null {
     const dot = token.indexOf('.');
     if (dot <= 0) return null;
     const sessionId = token.slice(0, dot);
-    const secret = token.slice(dot + 1);
-    if (!UUID.test(sessionId) || secret.length < 20) return null;
-    return { sessionId, hash: sha256(secret) };
+    const randomPart = token.slice(dot + 1);
+    if (!UUID.test(sessionId) || randomPart.length < 20) return null;
+    return { sessionId, hash: sha256(randomPart) };
   }
 }

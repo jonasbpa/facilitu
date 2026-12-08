@@ -79,6 +79,11 @@ export function safeEqual(a: string, b: string): boolean {
 
 const JWT_HEADER = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
 
+/**
+ * HS256 signature: an HMAC keyed by the server's AUTH_SECRET over the token's header and payload.
+ * The payload carries ids and timestamps, never a password, and a MAC is the right primitive here;
+ * passwords go through `hashPassword` (Argon2id).
+ */
 function sign(input: string, secret: string): string {
   return createHmac('sha256', secret).update(input).digest('base64url');
 }

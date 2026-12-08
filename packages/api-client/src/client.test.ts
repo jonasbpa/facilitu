@@ -149,6 +149,18 @@ describe('createApiClient', () => {
     expect(fetch.mock.calls[0]?.[0]).toBe('https://facilitu.example/api/health');
   });
 
+  it('strips trailing slashes of the base URL in linear time', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(jsonResponse(200, { status: 'ok', timestamp })),
+    );
+    const started = performance.now();
+    createApiClient({ baseUrl: `${'/'.repeat(100_000)}x`, fetch });
+    expect(performance.now() - started).toBeLessThan(500);
+    const client = createApiClient({ baseUrl: 'https://facilitu.example/api///', fetch });
+    await client.getHealth();
+    expect(fetch.mock.calls[0]?.[0]).toBe('https://facilitu.example/api/health');
+  });
+
   it('sends JSON bodies', async () => {
     const { client, fetch } = clientReturning(jsonResponse(200, { status: 'ok', timestamp }));
     const { healthResponseSchema } = await import('@facilitu/contracts');
