@@ -1,0 +1,61 @@
+name: Bug report / Relato de bug
+description: Report a reproducible problem / Relate um problema que pode ser reproduzido
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For support or ideas, use Discussions. Report vulnerabilities through GitHub Security Advisories.
+        Use fictional data in steps and screenshots. Remove bank records, personal information, credentials and tokens.
+
+        Para dúvidas ou ideias, use as Discussões. Para vulnerabilidades, use os avisos de segurança privados do GitHub.
+        Use dados fictícios nos passos e nas capturas de tela. Remova dados bancários, informações pessoais, credenciais e tokens.
+  - type: input
+    id: version
+    attributes:
+      label: Facilitu version / Versão do Facilitu
+      placeholder: v0.1.1
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform / Plataforma
+      placeholder: Firefox on Linux / Firefox no Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Installation method / Método de instalação
+      options:
+        - Released Compose images / Imagens publicadas para Compose
+        - Built from source / Compilação a partir do código-fonte
+        - Local development / Ambiente de desenvolvimento
+        - Other or unknown / Outro ou desconhecido
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce / Passos para reproduzir
+      description: Use a fictional example / Use um exemplo fictício
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened? / O que aconteceu?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect? / O que você esperava?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context / Informações adicionais
+      description: Share relevant logs or screenshots with sensitive data removed / Compartilhe logs ou capturas relevantes sem dados sensíveis
