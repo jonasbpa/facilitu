@@ -8,8 +8,6 @@ Facilitu is open source and self-hosted. Run your own instance with your own Plu
 
 Phases 1 to 8 are done: foundation, accounts and households with row-level security, the Pluggy (MeuPluggy) sync, transactions with categorization, transfer matching and OFX/CSV imports, credit cards (bills, installments, commitments), planning (budgets, goals, cash flow forecast, net worth), insights (dashboard, monthly report, alerts, IRPF helper) and the Android app with push alerts. See the [plan](docs/PLAN.md).
 
-The project was called Facilitoo until November 2026.
-
 ## Documentation
 
 - [Self-hosting guide](SELF_HOSTING.md)
@@ -18,22 +16,26 @@ The project was called Facilitoo until November 2026.
 - [Architecture decision records](docs/adr/)
 - [Design system](docs/design-system.md)
 - [Example CI deployment](deploy/README.md)
+- [Releases and changelog](https://github.com/jonasbpa/facilitu/releases)
 - [Contributing](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Private vulnerability reporting](SECURITY.md)
 
-## Stack
+## Built with
 
-| Layer | Choice |
+| Layer | Technology |
 | --- | --- |
-| Monorepo | pnpm workspaces + Turborepo |
-| API | NestJS 12, ESM (REST under `/api`, socket.io at `/socket.io`) |
-| Background jobs | NestJS standalone worker + BullMQ (Redis) |
-| Database | PostgreSQL 18 + Prisma 7 (driver adapter `@prisma/adapter-pg`) |
-| Web | React 19 + Vite + TanStack Router/Query + Tailwind CSS v4 |
-| Mobile | Expo SDK 58 (React Native) + Expo Router |
-| Localization | i18next, pt-BR catalogs in `packages/i18n` |
-| Tests | Vitest everywhere (SWC transform for NestJS) |
-| Hosting | Docker Compose behind a reverse proxy with HTTPS |
+| Monorepo | [pnpm](https://pnpm.io) workspaces + [Turborepo](https://turborepo.com) |
+| API | [NestJS](https://nestjs.com) 12, ESM (REST under `/api`, [Socket.IO](https://socket.io) at `/socket.io`) |
+| Background jobs | NestJS standalone worker + [BullMQ](https://bullmq.io) ([Redis](https://redis.io)) |
+| Database | [PostgreSQL](https://www.postgresql.org) 18 + [Prisma](https://www.prisma.io) 7 (driver adapter `@prisma/adapter-pg`) |
+| Web | [React](https://react.dev) 19 + [Vite](https://vite.dev) + [TanStack](https://tanstack.com) Router/Query + [Tailwind CSS](https://tailwindcss.com) v4 |
+| Mobile | [Expo](https://expo.dev) SDK 58 ([React Native](https://reactnative.dev)) + [Expo Router](https://docs.expo.dev/router/introduction/) |
+| Contracts | [Zod](https://zod.dev) schemas shared by the API, worker and clients |
+| Localization | [i18next](https://www.i18next.com), pt-BR catalogs in `packages/i18n` |
+| Tests | [Vitest](https://vitest.dev) everywhere ([SWC](https://swc.rs) transform for NestJS) |
+| Hosting | [Docker](https://www.docker.com) Compose behind a reverse proxy with HTTPS |
+| Bank sync | [Pluggy](https://www.pluggy.ai) Open Finance (MeuPluggy) |
 
 ## Layout
 
@@ -125,10 +127,24 @@ rm -f package-lock.json yarn.lock
 corepack pnpm install
 ```
 
+## Contributing
+
+Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) for the local setup, the checks to run and the commit style, and follow the [Code of Conduct](CODE_OF_CONDUCT.md) in every project space.
+
+Thank you to everyone who has contributed to Facilitu:
+
+[![Contributors](https://contrib.rocks/image?repo=jonasbpa/facilitu)](https://github.com/jonasbpa/facilitu/graphs/contributors)
+
+Not ready to contribute code? Star the repo and share it with people who might use it.
+
+## Security
+
+Please report vulnerabilities privately through [GitHub Security Advisories](https://github.com/jonasbpa/facilitu/security/advisories/new), not in a public issue. See [SECURITY.md](SECURITY.md) for what to include.
+
 ## License
 
 Facilitu is licensed under the [GNU Affero General Public License, version 3 or later](LICENSE).
 
 ## Support the project
 
-[Sponsor Facilitu on GitHub Sponsors](https://github.com/sponsors).
+[Sponsor Facilitu on GitHub Sponsors](https://github.com/sponsors/jonasbpa).
