@@ -290,10 +290,14 @@ describe('matchTransfers with card bill payments', () => {
     });
     const card = row('card-c6', '2026-11-05', 50_000, banks.c6.card[1] ?? {});
     const pixIn6 = row('checking-inter', '2026-11-05', 50_000, pixIn);
-    expect(matchTransfers([fromOther, fromOwn, card, pixIn6])).toEqual([
-      [fromOwn.id, card.id],
-      [fromOther.id, pixIn6.id],
-    ]);
+    const pairs = matchTransfers([fromOther, fromOwn, card, pixIn6]);
+    expect(pairs).toHaveLength(2);
+    expect(pairs).toEqual(
+      expect.arrayContaining([
+        [fromOwn.id, card.id],
+        [fromOther.id, pixIn6.id],
+      ]),
+    );
   });
 
   it('never takes a loan installment from the card’s own login over a real transfer', () => {
@@ -351,6 +355,39 @@ describe('matchTransfers with card bill payments', () => {
         ],
       }),
     ).toEqual([[bill.id, second.id]]);
+  });
+
+  it('pairs a card credit with the settled copy of a debit, not its PENDING one', () => {
+    const scheduled = row('checking-inter', '2026-12-06', -10_000, interOut ?? {}, {
+      status: 'PENDING',
+    });
+    const settled = row('checking-inter', '2026-12-08', -10_000, interOut ?? {}, {
+      status: 'POSTED',
+    });
+    const card = row('card-inter', '2026-12-06', 10_000, interAuto ?? {});
+    expect(matchTransfers([scheduled, settled, card])).toEqual([[settled.id, card.id]]);
+    // Inter: the bill debit is PENDING for a day and has no settled copy yet.
+    expect(matchTransfers([scheduled, card])).toEqual([[scheduled.id, card.id]]);
+  });
+
+  it('keeps a transfer whose money arrived on another account out of untagged payments', () => {
+    const pix = row('checking-mp', '2026-12-07', -10_000, pixOut);
+    const arrived = row('checking-nu', '2026-12-07', 10_000, pixIn);
+    const card = row('card-c6', '2026-12-09', 10_000, banks.c6.card[0] ?? {});
+    expect(matchTransfers([pix, arrived, card])).toEqual([[pix.id, arrived.id]]);
+  });
+
+  it('keeps a card’s own-login pair when another card can pair elsewhere', () => {
+    const ownA = row('checking-a', '2026-12-07', -10_000, interOut ?? {});
+    const external = row('checking-x', '2026-12-09', -10_000, interOut ?? {});
+    const cardA = row('card-a', '2026-12-07', 10_000, interAuto ?? {});
+    const cardB = row('card-b', '2026-12-08', 10_000, interAuto ?? {});
+    expect(matchTransfers([ownA, external, cardA, cardB])).toEqual(
+      expect.arrayContaining([
+        [ownA.id, cardA.id],
+        [external.id, cardB.id],
+      ]),
+    );
   });
 
   it('pairs a PENDING/POSTED copy of one card payment once', () => {

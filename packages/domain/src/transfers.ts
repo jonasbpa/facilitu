@@ -121,17 +121,20 @@ function replacedCardCredits(
  * of its accounts within a few days (docs/architecture.md). Without this, paying the card bill
  * counts twice: once as the purchases on the card, once as the payment from checking.
  *
- * Two passes, deterministic:
+ * Three steps, deterministic:
  *
- * 1. Card pass. Credits on a card that may be bill payments (`cardCreditKind`) pair with
- *    unpaired outflows of the exact amount, tier by tier (`cardPaymentTier`): bill payments
- *    first, then untagged transfers, then C6's loan-tagged debits. Each tier is a maximum
- *    matching, so as many payments as possible pair, two cards with the same amount each get
- *    their own payer, and a PENDING/POSTED copy of one payment pairs once.
+ * 1. Tagged card payments. Credits on a card that may be bill payments (`cardCreditKind`) pair
+ *    with bill-payment outflows of the exact amount. Each tier is a maximum matching, so as many
+ *    payments as possible pair, two cards with the same amount each get their own payer, a
+ *    card's own-login pair is kept when another pairing exists, and a PENDING/POSTED copy of one
+ *    payment pairs once. A PENDING debit whose POSTED copy is there
+ *    never pays a card: the copy does.
  * 2. Account pass. Outflows in date order take the closest unpaired inflow of the exact opposite
  *    amount on another non-card account. A bill payment never takes part: it waits for its card
  *    credit, which some banks (Inter) post days later, instead of pairing with an unrelated
  *    transfer of the same amount (a savings box redemption, a Pix to oneself).
+ * 3. Untagged card payments, from what is left (`cardPaymentTier` 1-3): a transfer whose money
+ *    arrived on another household account already paired in step 2 and never pays a card.
  *
  * Money only leaves a credit card as a purchase or a fee, never toward another account: a card
  * leg is always the inflow, so card outflows are never paired. Refunds, cashback and fee
@@ -158,6 +161,18 @@ export function matchTransfers(
   const replaced = replacedCardCredits(payable, pairedCardCredits);
   const cardCredits = payable.filter((credit) => !replaced.has(credit.id)).sort(byDateThenId);
   type Option = { outflow: TransferCandidate; rank: number[] };
+  const settledCopies = new Set(
+    outflows
+      .filter(
+        (outflow) =>
+          outflow.status === 'PENDING' &&
+          outflows.some(
+            (other) =>
+              other.status === 'POSTED' && sameReplacementSlot(other, outflow) && other !== outflow,
+          ),
+      )
+      .map((outflow) => outflow.id),
+  );
   const optionsByTier = new Map<number, Map<string, Option[]>>();
   for (const card of cardCredits) {
     const kind = cardCreditKind(card) === 'PAYMENT' ? 0 : 1;
@@ -165,6 +180,9 @@ export function matchTransfers(
       if (outflow.accountId === card.accountId || outflow.amountCents !== -card.amountCents) {
         continue;
       }
+      // A PENDING debit pays only while its settled copy is not there (Inter shows its bill debit
+      // as PENDING for a day); once the POSTED copy exists, that copy is the payment.
+      if (outflow.status === 'PENDING' && settledCopies.has(outflow.id)) continue;
       const distance = Math.abs(daysBetween(outflow.date, card.date));
       if (distance > maxCardPaymentDays) continue;
       const tier = cardPaymentTier(outflow, card);
@@ -177,9 +195,9 @@ export function matchTransfers(
       optionsByTier.set(tier, byCard);
     }
   }
-  for (const tier of TIERS) {
+  const runTier = (tier: number) => {
     const byCard = optionsByTier.get(tier);
-    if (!byCard) continue;
+    if (!byCard) return;
     for (const options of byCard.values()) {
       options.sort((a, b) => {
         for (let index = 0; index < a.rank.length; index += 1) {
@@ -191,9 +209,20 @@ export function matchTransfers(
     }
     // outflow id → card id, for this tier.
     const owner = new Map<string, string>();
+    // A free outflow is taken before another credit is moved, so a credit keeps its own-login
+    // pair unless moving it is the only way to pair one more payment.
     const augment = (cardId: string, seen: Set<string>): boolean => {
-      for (const { outflow } of byCard.get(cardId) ?? []) {
-        if (used.has(outflow.id) || seen.has(outflow.id)) continue;
+      const options = (byCard.get(cardId) ?? []).filter(
+        ({ outflow }) => !used.has(outflow.id) && !seen.has(outflow.id),
+      );
+      const free = options.find(({ outflow }) => !owner.has(outflow.id));
+      if (free) {
+        seen.add(free.outflow.id);
+        owner.set(free.outflow.id, cardId);
+        return true;
+      }
+      for (const { outflow } of options) {
+        if (seen.has(outflow.id)) continue;
         seen.add(outflow.id);
         const current = owner.get(outflow.id);
         if (current === undefined || augment(current, seen)) {
@@ -212,9 +241,12 @@ export function matchTransfers(
       used.add(cardId);
       pairs.push([outflowId, cardId]);
     }
-  }
+  };
 
-  // 2. Account pass.
+  runTier(0);
+
+  // 2. Account pass, before untagged card payments: a Pix whose money arrived on another
+  // household account is that transfer, not a card payment.
   const inflows = candidates.filter((candidate) => candidate.amountCents > 0 && !isCard(candidate));
   for (const outflow of outflows) {
     if (used.has(outflow.id) || isBillPaymentOutflow(outflow)) continue;
@@ -236,5 +268,8 @@ export function matchTransfers(
       pairs.push([outflow.id, best.id]);
     }
   }
+
+  // 3. Untagged card payments, from what is left.
+  for (const tier of TIERS.slice(1)) runTier(tier);
   return pairs;
 }
