@@ -71,34 +71,46 @@ const sameReplacementSlot = (
   Math.abs(daysBetween(a.date, b.date)) <= REPLACEMENT_DAYS;
 
 /**
- * Card credits that are the PENDING/POSTED copy of one payment the bank still returns twice. A
- * PENDING credit gives way to its POSTED twin; a POSTED credit whose PENDING twin is already
- * paired is that same payment. Credits that each paired with their own debit stay distinct.
+ * Card credits that are the PENDING/POSTED copy of one payment the bank still returns twice.
+ * A credit whose opposite copy (PENDING for POSTED, POSTED for PENDING) already paired is that
+ * same payment; a PENDING credit also gives way to an unpaired POSTED twin. Each copy stands
+ * for one payment only, so a second credit of the same amount stays eligible as another
+ * payment.
  */
 function replacedCardCredits(
   credits: readonly TransferCandidate[],
   paired: readonly PairedCardCredit[],
 ): Set<string> {
   const replaced = new Set<string>();
-  const posted = new Set<string>();
-  for (const credit of credits) {
-    if (credit.status !== 'POSTED') continue;
-    const pendingTwin = paired.find(
-      (other) => other.status === 'PENDING' && sameReplacementSlot(other, credit),
+  const usedPaired = new Set<number>();
+  const usedPosted = new Set<string>();
+  const opposite = (status: string | undefined) =>
+    status === 'PENDING' ? 'POSTED' : status === 'POSTED' ? 'PENDING' : null;
+  const ordered = [...credits].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id),
+  );
+  for (const credit of ordered) {
+    const want = opposite(credit.status);
+    if (!want) continue;
+    const index = paired.findIndex(
+      (other, position) =>
+        !usedPaired.has(position) && other.status === want && sameReplacementSlot(other, credit),
     );
-    if (pendingTwin) replaced.add(credit.id);
+    if (index === -1) continue;
+    usedPaired.add(index);
+    replaced.add(credit.id);
   }
-  for (const credit of credits) {
-    if (credit.status !== 'PENDING') continue;
-    const twin = credits.find(
+  for (const credit of ordered) {
+    if (credit.status !== 'PENDING' || replaced.has(credit.id)) continue;
+    const twin = ordered.find(
       (other) =>
         other.status === 'POSTED' &&
-        !posted.has(other.id) &&
+        !usedPosted.has(other.id) &&
         !replaced.has(other.id) &&
         sameReplacementSlot(other, credit),
     );
     if (!twin) continue;
-    posted.add(twin.id);
+    usedPosted.add(twin.id);
     replaced.add(credit.id);
   }
   return replaced;

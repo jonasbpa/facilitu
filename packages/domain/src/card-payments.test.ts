@@ -326,6 +326,33 @@ describe('matchTransfers with card bill payments', () => {
     );
   });
 
+  it('lets a paired copy stand for one payment only, whichever copy paired', () => {
+    const pix = row('checking-mp', '2026-12-02', -20_000, pixOut);
+    const pixArrives = row('checking-nu', '2026-12-02', 20_000, pixIn);
+    const bill = row('checking-inter', '2026-12-03', -20_000, interOut ?? {});
+    // The POSTED copy paired first; the PENDING copy is still returned.
+    const pendingCopy = row('card-inter', '2026-12-01', 20_000, interAuto ?? {}, {
+      status: 'PENDING',
+    });
+    expect(
+      matchTransfers([pix, pixArrives, pendingCopy], {
+        pairedCardCredits: [
+          { accountId: 'card-inter', date: '2026-12-02', amountCents: 20_000, status: 'POSTED' },
+        ],
+      }),
+    ).toEqual([[pix.id, pixArrives.id]]);
+    // One paired PENDING copy, two POSTED credits: the second is another payment.
+    const first = row('card-inter', '2026-12-02', 20_000, interAuto ?? {}, { status: 'POSTED' });
+    const second = row('card-inter', '2026-12-03', 20_000, interAuto ?? {}, { status: 'POSTED' });
+    expect(
+      matchTransfers([bill, first, second], {
+        pairedCardCredits: [
+          { accountId: 'card-inter', date: '2026-12-01', amountCents: 20_000, status: 'PENDING' },
+        ],
+      }),
+    ).toEqual([[bill.id, second.id]]);
+  });
+
   it('pairs a PENDING/POSTED copy of one card payment once', () => {
     const bill = row('checking-inter', '2026-12-07', -20_000, interOut ?? {});
     const pix = row('checking-mp', '2026-12-08', -20_000, pixOut);
