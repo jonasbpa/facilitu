@@ -463,4 +463,31 @@ describe('maskSensitive', () => {
   ])('%s', (input, expected) => {
     expect(maskSensitive(input)).toBe(expected);
   });
+
+  it('masks emails exactly where the email regex matches', () => {
+    const reference = (text: string) =>
+      text.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '***').replace(/\d(?:[\s./-]?\d){5,}/g, '***');
+    const alphabet = 'ab_.+-@ é:';
+    let seed = 7;
+    const next = () => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed;
+    };
+    for (let round = 0; round < 5000; round += 1) {
+      let text = '';
+      const length = next() % 16;
+      for (let index = 0; index < length; index += 1) text += alphabet[next() % alphabet.length];
+      expect(maskSensitive(text), JSON.stringify(text)).toBe(reference(text));
+    }
+    expect(maskSensitive('a@b.c@d.e x+y@mail.com.br.')).toBe('***@d.e ***.');
+  });
+
+  it('stays linear on adversarial input', () => {
+    const inputs = ['+'.repeat(100_000), `${'a'.repeat(100_000)}@`, `x@${'a'.repeat(100_000)}`];
+    for (const input of inputs) {
+      const started = performance.now();
+      expect(maskSensitive(input)).toBe(input);
+      expect(performance.now() - started).toBeLessThan(500);
+    }
+  });
 });
