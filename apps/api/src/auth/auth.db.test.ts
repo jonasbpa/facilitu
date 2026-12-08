@@ -1,4 +1,8 @@
-import { authResponseSchema, meResponseSchema } from '@facilitu/contracts';
+import {
+  authResponseSchema,
+  createInviteResponseSchema,
+  meResponseSchema,
+} from '@facilitu/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
@@ -356,11 +360,11 @@ describe.skipIf(!hasServices)('auth (PostgreSQL + Redis)', () => {
   });
 });
 
-describe.skipIf(!hasServices)('signup in invite mode', () => {
+describe.skipIf(!hasServices)('signup with the default invite-only policy', () => {
   let t: TestApp;
 
   beforeAll(async () => {
-    t = await createTestApp({ SIGNUP_MODE: 'invite' });
+    t = await createTestApp({ SIGNUP_MODE: undefined });
   });
   afterAll(async () => {
     await t.close();
@@ -372,7 +376,9 @@ describe.skipIf(!hasServices)('signup in invite mode', () => {
   it('requires the setup code and lets only one request create the first household', async () => {
     const c = new TestClient(t.baseUrl);
     const body = { name: 'Ana', email: 'ana@example.com', password, workspaceName: 'Casa' };
-    expect((await c.get('/api/auth/signup/status')).body).toEqual({ bootstrapRequired: true });
+    const status = await c.get('/api/auth/signup/status');
+    expect(status.headers.get('cache-control')).toBe('no-store');
+    expect(status.body).toEqual({ bootstrapRequired: true, signupOpen: true });
     for (const bootstrapToken of [undefined, 'invalid-bootstrap-token-for-tests']) {
       const blocked = await c.post('/api/auth/signup', { ...body, bootstrapToken });
       expect(blocked.body).toMatchObject({ statusCode: 403, code: 'BOOTSTRAP_TOKEN_REQUIRED' });
@@ -387,13 +393,72 @@ describe.skipIf(!hasServices)('signup in invite mode', () => {
       code: 'SIGNUP_CLOSED',
     });
     expect(await t.prisma.workspace.count()).toBe(1);
-    expect((await c.get('/api/auth/signup/status')).body).toEqual({ bootstrapRequired: false });
+    expect((await c.get('/api/auth/signup/status')).body).toEqual({
+      bootstrapRequired: false,
+      signupOpen: false,
+    });
+  });
+
+  it('rejects a second password signup without an invite and accepts it with an invite', async () => {
+    const owner = new TestClient(t.baseUrl);
+    expect(
+      (
+        await owner.signup({
+          name: 'Ana',
+          email: 'ana@example.com',
+          password,
+          workspaceName: 'Casa',
+        })
+      ).status,
+    ).toBe(201);
+
+    const guest = new TestClient(t.baseUrl);
+    const body = { name: 'Bia', email: 'bia@example.com', password };
+    const denied = await guest.post('/api/auth/signup', { ...body, workspaceName: 'Outra casa' });
+    expect(denied.body).toMatchObject({ statusCode: 403, code: 'SIGNUP_CLOSED' });
+    expect(await t.prisma.user.count()).toBe(1);
+
+    const created = await owner.post('/api/workspace/invites', {
+      email: body.email,
+      role: 'MEMBER',
+    });
+    const { url } = createInviteResponseSchema.parse(created.body);
+    const joined = await guest.post('/api/auth/signup', {
+      ...body,
+      inviteToken: tokenFromUrl(url),
+    });
+    expect(joined.status).toBe(201);
+    expect(authResponseSchema.parse(joined.body).workspace).toMatchObject({
+      name: 'Casa',
+      role: 'MEMBER',
+    });
+  });
+
+  it('keeps signup closed when a user exists without a household', async () => {
+    await t.prisma.user.create({ data: { name: 'Ana', email: 'ana@example.com' } });
+    const guest = new TestClient(t.baseUrl);
+    expect((await guest.get('/api/auth/signup/status')).body).toEqual({
+      bootstrapRequired: false,
+      signupOpen: false,
+    });
+    const response = await guest.signup({
+      name: 'Bia',
+      email: 'bia@example.com',
+      password,
+      workspaceName: 'Casa',
+    });
+    expect(response.body).toMatchObject({ statusCode: 403, code: 'SIGNUP_CLOSED' });
   });
 
   it('blocks setup without a configured token even in open mode', async () => {
     const unconfigured = await createTestApp({ BOOTSTRAP_TOKEN: '', SIGNUP_MODE: 'open' });
     try {
-      const response = await new TestClient(unconfigured.baseUrl).signup({
+      const c = new TestClient(unconfigured.baseUrl);
+      expect((await c.get('/api/auth/signup/status')).body).toEqual({
+        bootstrapRequired: true,
+        signupOpen: false,
+      });
+      const response = await c.signup({
         name: 'Ana',
         email: 'ana@example.com',
         password,

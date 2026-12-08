@@ -18,6 +18,7 @@ import {
   refreshRequestSchema,
   resetPasswordRequestSchema,
   type SessionInfo,
+  type SignupStatus,
   signupRequestSchema,
   switchWorkspaceRequestSchema,
   updatePreferencesRequestSchema,
@@ -72,8 +73,8 @@ export class AuthController {
   @Public()
   @Get('signup/status')
   @Header('Cache-Control', 'no-store')
-  async signupStatus(): Promise<{ bootstrapRequired: boolean }> {
-    return { bootstrapRequired: await this.auth.isBootstrapRequired() };
+  signupStatus(): Promise<SignupStatus> {
+    return this.auth.signupStatus();
   }
 
   @Public()

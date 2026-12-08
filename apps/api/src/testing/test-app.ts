@@ -49,7 +49,9 @@ export interface TestApp {
 }
 
 /** The real application on a random port, wired to the test PostgreSQL and Redis. */
-export async function createTestApp(overrides: Record<string, string> = {}): Promise<TestApp> {
+export async function createTestApp(
+  overrides: Record<string, string | undefined> = {},
+): Promise<TestApp> {
   const env = parseEnv({
     NODE_ENV: 'test',
     DATABASE_URL: TEST_DATABASE_URL,

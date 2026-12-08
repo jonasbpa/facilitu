@@ -451,7 +451,12 @@ export class OAuthService {
             },
           });
           if (invite) {
-            await tx.invite.update({ where: { id: invite.id }, data: { acceptedAt: new Date() } });
+            const now = new Date();
+            const accepted = await tx.invite.updateMany({
+              where: { id: invite.id, acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
+              data: { acceptedAt: now },
+            });
+            if (accepted.count === 0) throw new ApiException('INVALID_TOKEN');
             await tx.membership.create({
               data: { workspaceId: invite.workspaceId, userId: user.id, role: invite.role },
             });

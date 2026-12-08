@@ -1,6 +1,6 @@
-import { queryKeys } from '@facilitu/api-client';
+import { queryKeys, signupStatusQueryOptions } from '@facilitu/api-client';
 import { type AuthResponse, isMfaChallenge } from '@facilitu/contracts';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
@@ -21,6 +21,7 @@ export default function Login() {
   const t = useT();
   const { redirect, mfa } = useLocalSearchParams<{ redirect?: string; mfa?: string }>();
   const queryClient = useQueryClient();
+  const signupStatus = useQuery(signupStatusQueryOptions(apiClient));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   // A Google/GitHub sign-in started on the sign-up screen may land here for the 2FA code.
@@ -85,8 +86,12 @@ export default function Login() {
         <LinkText onPress={() => router.push('/forgot-password')}>
           {t('auth.login.forgot')}
         </LinkText>
-        <Text color="inkMuted">{t('auth.login.noAccount')}</Text>
-        <LinkText onPress={() => router.push('/signup')}>{t('auth.login.signup')}</LinkText>
+        {signupStatus.isSuccess && signupStatus.data.signupOpen ? (
+          <>
+            <Text color="inkMuted">{t('auth.login.noAccount')}</Text>
+            <LinkText onPress={() => router.push('/signup')}>{t('auth.login.signup')}</LinkText>
+          </>
+        ) : null}
       </Col>
     </AuthFrame>
   );

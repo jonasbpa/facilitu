@@ -7,6 +7,7 @@ import type {
   Role,
   SessionInfo,
   SignupRequest,
+  SignupStatus,
   WorkspaceSummary,
   PushDeviceRequest,
   WebPushSubscriptionRequest,
@@ -73,24 +74,30 @@ export class AuthService {
 
   // --- Sign-up and sign-in ---------------------------------------------------------------------
 
-  async isBootstrapRequired(db: Pick<Prisma.TransactionClient, 'workspace'> = this.prisma) {
-    return !(await db.workspace.findFirst({ select: { id: true } }));
+  async signupStatus(
+    db: Pick<Prisma.TransactionClient, 'workspace' | 'user'> = this.prisma,
+  ): Promise<SignupStatus> {
+    const bootstrapRequired =
+      !(await db.workspace.findFirst({ select: { id: true } })) &&
+      !(await db.user.findFirst({ select: { id: true } }));
+    return {
+      bootstrapRequired,
+      signupOpen: bootstrapRequired
+        ? Boolean(this.config.BOOTSTRAP_TOKEN)
+        : this.config.SIGNUP_MODE === 'open',
+    };
   }
 
   async assertSignupAllowed(tx: Prisma.TransactionClient, bootstrapToken?: string): Promise<void> {
     // With ReadCommitted, the check sees the household created by the previous lock holder.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('facilitu:signup'))`;
-    if (await this.isBootstrapRequired(tx)) {
+    const { bootstrapRequired, signupOpen } = await this.signupStatus(tx);
+    if (bootstrapRequired) {
       const expected = this.config.BOOTSTRAP_TOKEN;
       if (!expected || !bootstrapToken || !safeEqual(bootstrapToken, expected)) {
         throw new ApiException('BOOTSTRAP_TOKEN_REQUIRED');
       }
-      return;
-    }
-    if (
-      this.config.SIGNUP_MODE === 'invite' &&
-      (await tx.user.findFirst({ select: { id: true } }))
-    ) {
+    } else if (!signupOpen) {
       throw new ApiException('SIGNUP_CLOSED');
     }
   }
@@ -124,9 +131,10 @@ export class AuthService {
             },
           });
           if (invite) {
+            const now = new Date();
             const accepted = await tx.invite.updateMany({
-              where: { id: invite.id, acceptedAt: null, revokedAt: null },
-              data: { acceptedAt: new Date() },
+              where: { id: invite.id, acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
+              data: { acceptedAt: now },
             });
             if (accepted.count === 0) throw new ApiException('INVALID_TOKEN');
             await tx.membership.create({

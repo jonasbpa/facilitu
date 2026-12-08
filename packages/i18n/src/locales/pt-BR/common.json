@@ -121,6 +121,7 @@
       "login": "Entrar",
       "workspaceHint": "Por exemplo: Casa da Ana e do João.",
       "bootstrapToken": "Código de configuração",
+      "setupUnavailable": "Peça a quem administra esta instância para configurar o código da primeira conta.",
       "inviteTitle": "Entrar na casa {{workspace}}",
       "inviteBody": "{{inviter}} convidou você. Crie sua conta com o e-mail {{email}}."
     },

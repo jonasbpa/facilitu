@@ -34,7 +34,12 @@ export const signupRequestSchema = z.object({
 });
 export type SignupRequest = z.infer<typeof signupRequestSchema>;
 
-export const signupStatusSchema = z.object({ bootstrapRequired: z.boolean() });
+export const signupStatusSchema = z.object({
+  bootstrapRequired: z.boolean(),
+  /** Whether the instance can currently accept signups without an invite. */
+  signupOpen: z.boolean(),
+});
+export type SignupStatus = z.infer<typeof signupStatusSchema>;
 
 export const loginRequestSchema = z.object({
   email: emailSchema,

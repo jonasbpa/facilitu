@@ -10,7 +10,7 @@ import { useState } from 'react';
 
 import { AuthFrame } from '@/components/auth-frame';
 import { OAuthButtons } from '@/components/oauth';
-import { Button, LinkText, Notice, Text, TextField } from '@/components/ui';
+import { Button, LinkText, Loading, Notice, Text, TextField } from '@/components/ui';
 import { apiClient } from '@/lib/api';
 import { errorMessage, fieldErrors, useT } from '@/lib/i18n';
 
@@ -23,6 +23,7 @@ export default function Signup() {
     enabled: Boolean(invite),
   });
   const status = useQuery({ ...signupStatusQueryOptions(apiClient), enabled: !invite });
+  const availability = invite ? preview : status;
   const bootstrapRequired = !invite && status.data?.bootstrapRequired;
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -38,9 +39,42 @@ export default function Signup() {
         ...(invite ? { inviteToken: invite } : { workspaceName }),
         ...(bootstrapRequired && bootstrapToken.trim() ? { bootstrapToken } : {}),
       }),
-    onSuccess: (me) => queryClient.setQueryData(queryKeys.me(), me),
+    onSuccess: (me) => {
+      queryClient.setQueryData(queryKeys.me(), me);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.signupStatus() });
+    },
   });
   const fields = fieldErrors(t, signup.error);
+  const loginLink = (
+    <LinkText onPress={() => router.replace('/login')}>{t('auth.signup.login')}</LinkText>
+  );
+
+  if (availability.isPending) {
+    return (
+      <AuthFrame title={t('auth.signup.title')}>
+        <Loading />
+      </AuthFrame>
+    );
+  }
+
+  let signupNotice: string | undefined;
+  if (availability.isError) {
+    signupNotice = errorMessage(t, availability.error);
+  } else if (preview.data && preview.data.status !== 'PENDING') {
+    signupNotice = t(`auth.invite.status.${preview.data.status}`);
+  } else if (!invite && status.data?.signupOpen === false) {
+    signupNotice = bootstrapRequired
+      ? t('auth.signup.setupUnavailable')
+      : t('errors:SIGNUP_CLOSED');
+  }
+  if (signupNotice) {
+    return (
+      <AuthFrame title={t('auth.signup.title')}>
+        <Notice tone={availability.isError ? 'danger' : 'warning'}>{signupNotice}</Notice>
+        {loginLink}
+      </AuthFrame>
+    );
+  }
 
   return (
     <AuthFrame
@@ -115,7 +149,7 @@ export default function Signup() {
         />
       )}
       <Text color="inkMuted">{t('auth.signup.haveAccount')}</Text>
-      <LinkText onPress={() => router.replace('/login')}>{t('auth.signup.login')}</LinkText>
+      {loginLink}
     </AuthFrame>
   );
 }

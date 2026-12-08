@@ -1,6 +1,6 @@
-import { queryKeys } from '@facilitu/api-client';
+import { queryKeys, signupStatusQueryOptions } from '@facilitu/api-client';
 import { type AuthResponse, isMfaChallenge } from '@facilitu/contracts';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -29,6 +29,7 @@ function Login() {
   const { redirect } = Route.useSearch();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const signupStatus = useQuery(signupStatusQueryOptions(apiClient));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [mfaToken, setMfaToken] = useState<string | null>(null);
@@ -97,15 +98,17 @@ function Login() {
         >
           {t('auth.login.forgot')}
         </Link>
-        <p className="text-ink-muted">
-          {t('auth.login.noAccount')}{' '}
-          <Link
-            to="/signup"
-            className={`rounded-sm text-link underline underline-offset-4 ${focusRing}`}
-          >
-            {t('auth.login.signup')}
-          </Link>
-        </p>
+        {signupStatus.isSuccess && signupStatus.data.signupOpen ? (
+          <p className="text-ink-muted">
+            {t('auth.login.noAccount')}{' '}
+            <Link
+              to="/signup"
+              className={`rounded-sm text-link underline underline-offset-4 ${focusRing}`}
+            >
+              {t('auth.login.signup')}
+            </Link>
+          </p>
+        ) : null}
       </div>
     </>
   );

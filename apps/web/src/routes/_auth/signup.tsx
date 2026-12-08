@@ -12,7 +12,7 @@ import { z } from 'zod';
 
 import { apiClient } from '../../api';
 import { OAuthButtons } from '../../components/oauth-buttons';
-import { Button, Notice, TextField } from '../../components/ui';
+import { Button, Loading, Notice, TextField } from '../../components/ui';
 import { focusRing } from '../../lib/cx';
 import { errorMessage, fieldErrors } from '../../lib/errors';
 
@@ -31,6 +31,7 @@ function Signup() {
     enabled: Boolean(invite),
   });
   const status = useQuery({ ...signupStatusQueryOptions(apiClient), enabled: !invite });
+  const availability = invite ? preview : status;
   const bootstrapRequired = !invite && status.data?.bootstrapRequired;
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -49,6 +50,7 @@ function Signup() {
       }),
     onSuccess: async (me) => {
       queryClient.setQueryData(queryKeys.me(), me);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.signupStatus() });
       await navigate({ to: '/' });
     },
   });
@@ -57,6 +59,34 @@ function Signup() {
   function submit(event: FormEvent) {
     event.preventDefault();
     signup.mutate();
+  }
+
+  const loginLink = (
+    <Link to="/login" className={`rounded-sm text-link underline underline-offset-4 ${focusRing}`}>
+      {t('auth.signup.login')}
+    </Link>
+  );
+
+  if (availability.isPending) return <Loading />;
+
+  let signupNotice: string | undefined;
+  if (availability.isError) {
+    signupNotice = errorMessage(t, availability.error);
+  } else if (preview.data && preview.data.status !== 'PENDING') {
+    signupNotice = t(`auth.invite.status.${preview.data.status}`);
+  } else if (!invite && status.data?.signupOpen === false) {
+    signupNotice = bootstrapRequired
+      ? t('auth.signup.setupUnavailable')
+      : t('errors:SIGNUP_CLOSED');
+  }
+  if (signupNotice) {
+    return (
+      <>
+        <h1 className="text-heading">{t('auth.signup.title')}</h1>
+        <Notice tone={availability.isError ? 'danger' : 'warning'}>{signupNotice}</Notice>
+        {loginLink}
+      </>
+    );
   }
 
   return (
@@ -134,13 +164,7 @@ function Signup() {
       </form>
       {bootstrapRequired ? null : <OAuthButtons />}
       <p className="text-ink-muted">
-        {t('auth.signup.haveAccount')}{' '}
-        <Link
-          to="/login"
-          className={`rounded-sm text-link underline underline-offset-4 ${focusRing}`}
-        >
-          {t('auth.signup.login')}
-        </Link>
+        {t('auth.signup.haveAccount')} {loginLink}
       </p>
     </>
   );

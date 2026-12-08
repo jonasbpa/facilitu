@@ -92,6 +92,7 @@ export function signupStatusQueryOptions(client: ApiClient) {
   return queryOptions({
     queryKey: queryKeys.signupStatus(),
     queryFn: ({ signal }) => client.getSignupStatus(signal),
+    staleTime: 0,
   });
 }
 
