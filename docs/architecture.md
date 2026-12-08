@@ -48,7 +48,7 @@ Banks show a bill payment differently through Pluggy, so the signals go in this 
 
 Matching runs in two passes. The card pass pairs each card credit that may be a payment with an outflow of the exact amount within 5 days: bill payments first, then outflows from the card's own bank login, then untagged transfers; spending categories never. The account pass pairs the rest between bank accounts, and a bill payment never takes part in it: it waits for its card credit instead of pairing with an unrelated transfer of the same amount (a savings box redemption, a Pix to oneself).
 
-Until the card credit arrives, an unpaired bill payment from a bank account pays the bill that closed before it: any amount from the card's own bank login (partial and minimum payments), and only the bill's total, remainder or minimum from another bank. Paying at least the minimum is not overdue. A payment beyond a bill carries to the next one (paying before the closing). A PENDING row the provider stopped returning, with a POSTED row of the same amount in its place, is marked ignored (never deleted).
+Until the card credit arrives, an unpaired bill payment from a bank account pays the bill that closed before it: any amount from the card's own bank login (partial and minimum payments), and only the bill's total, remainder or minimum from another bank. Paying at least the minimum is not overdue. A payment beyond a bill carries to the next one (paying before the closing). A PENDING row the provider stopped returning, with a POSTED row of the same amount in its place, is marked ignored (never deleted), and restored if the provider returns it again.
 
 ## Security and privacy baseline
 
