@@ -1,4 +1,4 @@
-// Prisma schema shared by the api and the worker (docs/PLAN.md section 5).
+// Prisma schema shared by the api and the worker.
 // The connection URL lives in prisma.config.ts, and the client talks to PostgreSQL through the
 // node-postgres driver adapter (@prisma/adapter-pg).
 //
@@ -328,7 +328,7 @@ enum TransactionStatus {
   POSTED
 }
 
-/// How a transaction got its category, in the enrichment order of docs/PLAN.md section 6.
+/// How a transaction got its category, in the enrichment order of docs/architecture.md.
 enum CategorySource {
   USER
   RULE
@@ -375,7 +375,7 @@ model Connection {
   statusDetail        String?
   consentExpiresAt    DateTime?
   lastSyncAt          DateTime?
-  /// Set once the 12-month history was fetched; later syncs are incremental (PLAN section 3).
+  /// Set once the 12-month history was fetched; later syncs are incremental (docs/architecture.md).
   historySyncedAt     DateTime?
   createdAt           DateTime         @default(now())
   updatedAt           DateTime         @updatedAt

@@ -4,15 +4,24 @@ Household finance planner for Brazilian families. It aggregates bank accounts an
 
 Facilitu is open source and self-hosted. Run your own instance with your own Pluggy development application and MeuPluggy account for bank sync. MeuPluggy is for personal, non-commercial use. To enable the assistant, bring your own LLM API key.
 
-## Status
+## Features
 
-Phases 1 to 8 are done: foundation, accounts and households with row-level security, the Pluggy (MeuPluggy) sync, transactions with categorization, transfer matching and OFX/CSV imports, credit cards (bills, installments, commitments), planning (budgets, goals, cash flow forecast, net worth), insights (dashboard, monthly report, alerts, IRPF helper) and the Android app with push alerts. See the [plan](docs/PLAN.md).
+- **Bank sync:** accounts and credit cards through Open Finance with Pluggy (MeuPluggy), with a first sync of 12 months, incremental syncs, webhooks, a daily reconcile, live sync status and a warning before a bank consent expires.
+- **Transactions:** filters, bulk edits, splits, notes, manual accounts and entries, OFX and CSV import, and CSV and XLSX export.
+- **Categorization:** household rules, merchant memory and the Pluggy category map, with an optional LLM fallback; transfers between the household's own accounts are matched, so a card bill payment is not counted twice.
+- **Credit cards:** open, closed and projected bills, installments in progress, commitments for the coming months and the best purchase day per card.
+- **Planning:** budgets per category, goals and an emergency fund, recurring entries, a day-by-day cash flow forecast and net worth with monthly history.
+- **Insights:** a dashboard and a monthly report (also sent by email), alerts for budgets, duplicate charges, subscription price increases, fees, bills due soon and expiring consents, and an IRPF helper for deductible health and education expenses.
+- **AI assistant:** answers questions about the household's finances with the household's own OpenAI, Anthropic or DeepSeek key, and proposes changes that a member confirms.
+- **Households:** members with roles and invites, shared and private accounts (private ones stay out of other members' views and totals), who spent what, and "Ocultar valores" to hide amounts on every money screen.
+- **Apps:** an installable web app with Web Push, and an Android app with every screen of the web and push alerts.
+- **Sign-in:** email and password, passkeys, an authenticator app as a second step, and Google or GitHub.
 
 ## Documentation
 
 - [Self-hosting guide](SELF_HOSTING.md)
 - [Build the Android app for your instance](apps/mobile/README.md)
-- [Product and technical plan](docs/PLAN.md)
+- [Architecture notes](docs/architecture.md)
 - [Architecture decision records](docs/adr/)
 - [Design system](docs/design-system.md)
 - [Example CI deployment](deploy/README.md)
@@ -52,11 +61,13 @@ packages/
   api-client/   typed fetch client and TanStack Query factories
   tokens/       design tokens → CSS variables, Tailwind theme, React Native themes
   i18n/         i18next catalogs (pt-BR) and Intl formatting
+  llm/          OpenAI, Anthropic and DeepSeek behind one interface, sealing of API keys (server only)
+  mail/         email rendering and delivery (api and worker)
   config/       shared tsconfig, ESLint and Prettier presets
 deploy/         Dockerfile, production compose, deploy script, host nginx site, runbook
 ```
 
-Shared packages are platform-neutral (no DOM or Node APIs) so the Expo app can use them later; `db` is the server-only exception.
+Shared packages are platform-neutral (no DOM or Node APIs) so the Expo app can use them; `db` and `llm` are server-only.
 
 ## Prerequisites
 
@@ -133,7 +144,7 @@ Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.
 
 Thank you to everyone who has contributed to Facilitu:
 
-[![Contributors](https://contrib.rocks/image?repo=jonasbpa/facilitu)](https://github.com/jonasbpa/facilitu/graphs/contributors)
+[![Contributors](https://contrib.rocks/image?repo=jonasbpa/facilitu&max=100)](https://github.com/jonasbpa/facilitu/graphs/contributors)
 
 Not ready to contribute code? Star the repo and share it with people who might use it.
 

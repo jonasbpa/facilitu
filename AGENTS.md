@@ -2,7 +2,7 @@
 
 This file provides guidance to coding agents when working with code in this repository.
 
-Facilitu is a self-hosted household finance planner for Brazilian families (Open Finance via Pluggy). Formerly "Facilitoo" (renamed Nov 2026). Product/tech plan: `docs/PLAN.md`; decisions: `docs/adr/`; design system: `docs/design-system.md`; self-hosting: `SELF_HOSTING.md`.
+Facilitu is a self-hosted household finance planner for Brazilian families (Open Finance via Pluggy). Formerly "Facilitoo" (renamed Nov 2026). Features: `README.md`; Pluggy constraints, sync pipeline and security baseline: `docs/architecture.md`; decisions: `docs/adr/`; design system: `docs/design-system.md`; self-hosting: `SELF_HOSTING.md`.
 
 ## Commands
 
@@ -61,7 +61,7 @@ Shared packages must stay platform-neutral (no DOM or Node APIs) so mobile can u
 - **Category type rule (ADR 0017):** money out never takes an income category (`categoryFitsAmount` in `packages/domain`); money in may keep an expense category as a refund. Recurring entries apply it both ways.
 - **Money is integer cents (ADR 0005)** everywhere; format with `Intl` (pt-BR, BRL) at the edge.
 - **i18n:** no hardcoded user-facing strings in web, mobile, emails or push. API returns error codes + params, clients translate. Server renders emails/push from the same catalogs. `pnpm lint` fails if a locale folder's keys differ from pt-BR. UI copy is pt-BR.
-- **Sync pipeline:** Pluggy webhook → api verifies secret header/clientId → stores `WebhookEvent` (dedupe by `eventId`) → 200 → BullMQ job → worker fetches from Pluggy, upserts by external id, normalizes, enriches (user rules → merchant memory → Pluggy category map → optional LLM), transfer matching (prevents double-counting card bill payments), installment grouping/future bills, budget/anomaly checks → socket.io emit to room `workspace:{id}`. Daily reconcile job covers missed webhooks. Pluggy rate limits are tight — never re-fetch history casually (see PLAN §3).
+- **Sync pipeline:** Pluggy webhook → api verifies secret header/clientId → stores `WebhookEvent` (dedupe by `eventId`) → 200 → BullMQ job → worker fetches from Pluggy, upserts by external id, normalizes, enriches (user rules → merchant memory → Pluggy category map → optional LLM), transfer matching (prevents double-counting card bill payments), installment grouping/future bills, budget/anomaly checks → socket.io emit to room `workspace:{id}`. Daily reconcile job covers missed webhooks. Pluggy rate limits are tight — never re-fetch history casually (see `docs/architecture.md`).
 - **LLM keys (ADR 0013):** household brings its own key, sealed AES-256-GCM, never returned; never log provider error text (may quote the key). Assistant tools read; writes are only proposals the member confirms in the chat (ADR 0017).
 - No personal or financial data in logs. Every money screen supports "Ocultar valores" (hide amounts).
 

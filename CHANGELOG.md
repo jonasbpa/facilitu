@@ -2,7 +2,7 @@
 
 ## [Before 0.1.0](https://github.com/jonasbpa/facilitu/commits/5f6948ff21cad76c06840e47271e58819a2e0f5d) (2026-12-08)
 
-Everything built before versioned releases started. Release entries are added above this one from the conventional commits on `main`. The [plan](docs/PLAN.md) has the details of each phase.
+Everything built before versioned releases started. Release entries are added above this one from the conventional commits on `main`. The [commit history](https://github.com/jonasbpa/facilitu/commits/5f6948ff21cad76c06840e47271e58819a2e0f5d) has the details.
 
 ### Foundation
 

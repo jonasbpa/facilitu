@@ -3,8 +3,8 @@ import type { Cents } from './money.js';
 import { addMonths, dayInMonth, type Month, monthOf } from './months.js';
 
 /**
- * Planning (Phase 6, docs/PLAN.md): recurring entries, the cash flow forecast and the
- * emergency fund target. Pure functions; the api feeds them balances, bills and entries.
+ * Planning: recurring entries, the cash flow forecast and the emergency fund target. Pure
+ * functions; the api feeds them balances, bills and entries.
  */
 
 /** Income or expense the household marked as recurring (salary, rent, school). */

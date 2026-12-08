@@ -1,0 +1,71 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+
+  auto_review:
+    enabled: true
+    drafts: false
+    # Release PRs opened by release-please only bump the version and the changelog.
+    ignore_title_keywords:
+      - 'chore: release'
+
+  # A Dependabot PR that only touches pnpm-lock.yaml has nothing left to review after these filters.
+  path_filters:
+    - '!pnpm-lock.yaml'
+    - '!CHANGELOG.md'
+    - '!.release-please-manifest.json'
+    - '!**/src/generated/**'
+    - '!**/*.gen.ts'
+    - '!**/dist/**'
+    - '!**/build/**'
+    - '!**/coverage/**'
+    - '!**/*.{png,jpg,jpeg,gif,webp,ico,woff,woff2,ttf,otf}'
+
+  path_instructions:
+    - path: 'packages/domain/**'
+      instructions: >-
+        Money is integer cents (ADR 0005), never floats; format with Intl (pt-BR, BRL) only at the
+        edge. Keep the code pure and platform-neutral, and expect unit tests for finance logic.
+    - path: 'packages/db/**'
+      instructions: >-
+        Finance data is read and written only through withTenant (ADR 0004), which sets the
+        facilitu_app role and the workspace/user settings so row-level security applies. New
+        finance tables need a tenant_isolation policy and a workspaceId column.
+    - path: 'apps/api/**'
+      instructions: >-
+        Use PrismaService.tenant() for finance data and filter by workspaceId explicitly. The
+        workspace id comes from the session, never the request body. Private accounts stay
+        invisible to other members, totals included. Return error codes and params, not sentences.
+        Never log personal or financial data, or LLM provider error text.
+    - path: 'apps/worker/**'
+      instructions: >-
+        Use withTenant for finance data (userId null for system jobs). Respect Pluggy's monthly
+        rate limits: never re-fetch history casually. Never log personal or financial data.
+    - path: 'apps/{web,mobile}/**'
+      instructions: >-
+        No hardcoded user-facing strings: use the i18n catalogs. Every screen that shows money must
+        respect "Ocultar valores" (hide amounts).
+    - path: 'packages/i18n/**'
+      instructions: >-
+        pt-BR is the source catalog; every locale folder must have the same keys. UI copy is pt-BR.
+    - path: 'packages/contracts/**'
+      instructions: >-
+        Zod schemas here are the source of truth for REST payloads, error codes, socket events and
+        job payloads. Prisma types must not leak into them. Keep the package platform-neutral.
+    - path: 'packages/{api-client,tokens,i18n,contracts,domain,mail}/src/**'
+      instructions: >-
+        Shared package: no DOM or Node APIs, so the Expo app can use it.
+
+  tools:
+    # CI already runs ESLint, and the docs keep a compact hand-formatted Markdown style.
+    eslint:
+      enabled: false
+    markdownlint:
+      enabled: false

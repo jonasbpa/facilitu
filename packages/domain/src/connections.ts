@@ -8,7 +8,7 @@ export type ConnectionStatus =
   | 'ERROR'
   | 'DELETED';
 
-/** MeuPluggy consent lasts one year; warn this many days before it ends (PLAN section 3). */
+/** MeuPluggy consent lasts one year; warn this many days before it ends (docs/architecture.md). */
 export const CONSENT_WARNING_DAYS = 30;
 
 /**

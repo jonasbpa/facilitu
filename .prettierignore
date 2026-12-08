@@ -8,3 +8,7 @@ pnpm-lock.yaml
 
 # Hand-formatted prose: keep the docs' compact table style.
 *.md
+
+# Owned by release-please, which rewrites them on every release.
+.release-please-manifest.json
+CHANGELOG.md

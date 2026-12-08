@@ -54,7 +54,7 @@ export const connectionSchema = z.object({
 });
 export type Connection = z.infer<typeof connectionSchema>;
 
-/** MeuPluggy: the item id copied from the Pluggy dashboard (Phase 3, docs/PLAN.md). */
+/** MeuPluggy: the item id copied from the Pluggy dashboard. */
 export const createConnectionRequestSchema = z.object({ itemId: z.uuid() });
 
 export const accountSchema = z.object({

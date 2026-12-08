@@ -4,9 +4,9 @@ import { addMonths, dayInMonth, type Month, monthOf, monthsBetween } from './mon
 import { foldText, merchantKeyOf } from './text.js';
 
 /**
- * Credit card bills, installments and commitments (Phase 5, docs/PLAN.md). Bills are derived
- * from transactions plus each card's closing and due day, because MeuPluggy returns the Bills
- * product only for a few connectors; provider bills, when present, override the totals.
+ * Credit card bills, installments and commitments. Bills are derived from transactions plus
+ * each card's closing and due day, because MeuPluggy returns the Bills product only for a few
+ * connectors; provider bills, when present, override the totals.
  *
  * Convention: a bill is named by the month it closes in. A purchase made before the closing
  * date belongs to that bill; one made on the closing day or later goes to the next bill (what
@@ -212,7 +212,7 @@ export interface InstallmentPlan {
 
 /**
  * Groups installment rows into purchases. Pluggy gives `installmentNumber` and
- * `totalInstallments` but no purchase id (docs/PLAN.md section 3), so a purchase is the same
+ * `totalInstallments` but no purchase id (docs/architecture.md), so a purchase is the same
  * account, merchant, count and installment amount whose first bill is the same month.
  *
  * Banks date installments in two ways: each in its own cycle, or all on the purchase date. When

@@ -25,9 +25,9 @@ const pluggyWebhookSchema = z.looseObject({
 });
 
 /**
- * Pluggy webhooks are unsigned (PLAN section 3): they are authenticated by a secret header and
- * the clientId, stored once per eventId, and only queue a job; the data is read back from the
- * API by the worker. Answers within milliseconds, well under Pluggy's 10 s.
+ * Pluggy webhooks are unsigned (docs/architecture.md): they are authenticated by a secret
+ * header and the clientId, stored once per eventId, and only queue a job; the data is read back
+ * from the API by the worker. Answers within milliseconds, well under Pluggy's 10 s.
  */
 @Controller('webhooks')
 export class WebhooksController {

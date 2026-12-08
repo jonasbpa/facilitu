@@ -17,6 +17,7 @@ One file per decision: context, decision, consequences. A decision that changes 
 | [0011](0011-build-and-test-tooling.md) | Build and test tooling | Accepted |
 | [0012](0012-shared-host-nginx-and-ci-deploy.md) | Shared host nginx edge and CI-built image deploys | Accepted |
 | [0013](0013-household-llm-keys.md) | The household brings its LLM key | Accepted |
+| [0014](0014-mobile-app-and-push.md) | The mobile app and push alerts | Accepted |
 | [0015](0015-sign-in-methods-and-photos.md) | Sign-in methods, the second step and photos | Accepted |
 | [0016](0016-installable-web-and-web-push.md) | The installable site and web push | Accepted |
 | [0017](0017-assistant-proposes-member-confirms.md) | The assistant proposes, the member confirms | Accepted |
