@@ -25,7 +25,12 @@ Você precisa de um servidor Linux (amd64 ou arm64), Docker Engine com Compose v
 
 1. Abra o diretório da versão escolhida e copie `.env.example` para `.env`. Restrinja o acesso ao arquivo com `chmod 600 .env`.
 2. Defina `APP_ORIGIN` com o endereço HTTPS da sua instalação e `FACILITU_VERSION` com o número da versão sem o `v`, por exemplo `0.1.1`. Use `openssl rand -hex 32` para gerar um valor diferente para cada variável `POSTGRES_PASSWORD`, `AUTH_SECRET` e `BOOTSTRAP_TOKEN`.
-3. Configure o [proxy HTTPS](SELF_HOSTING.md#serve-https), baixe as imagens da versão e inicie os serviços seguindo o [passo a passo com os comandos](README.md#self-host-with-docker-compose).
+3. Configure o [proxy HTTPS](SELF_HOSTING.md#serve-https). No mesmo diretório, baixe as imagens da versão e inicie os serviços com os comandos abaixo.
+
+   ```sh
+   docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml pull
+   docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml up -d --wait api worker web
+   ```
 4. Abra o app, selecione **Criar conta** e cole o valor de `BOOTSTRAP_TOKEN` em **Código de configuração**. Depois de criar a família, remova o valor do arquivo e recrie a API. Por padrão, novos cadastros exigem convite.
 
 [Guia de instalação e hospedagem](SELF_HOSTING.md) · [Compilar as imagens localmente](SELF_HOSTING.md#build-from-your-checkout) · [Fazer backup e atualizar](SELF_HOSTING.md#backup-restore-and-upgrade)
