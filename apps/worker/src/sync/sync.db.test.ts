@@ -4,12 +4,18 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { parseEnv } from '../config/env.js';
 import {
-  type FinancialDataProvider,
+  type BankConnector,
+  type ConnectionReader,
+  type ConnectorCapabilities,
+  type ProviderAccount,
+  type ProviderAccountRef,
   type ProviderBill,
   ProviderError,
   type ProviderItem,
   type ProviderTransaction,
-} from '../provider/financial-data-provider.js';
+  type SyncRequest,
+} from '../provider/connector.js';
+import { ConnectorRegistry } from '../provider/connector-registry.js';
 import type { RealtimePublisher } from '../realtime/realtime.publisher.js';
 import { SyncService } from './sync.service.js';
 
@@ -40,27 +46,49 @@ const tx = (
   ...overrides,
 });
 
-/** A provider whose data the test changes between syncs. */
-class FakeProvider implements FinancialDataProvider {
-  readonly name = 'fake';
+/** A connector whose data the test changes between syncs. Pages one transaction at a time. */
+class FakeConnector implements BankConnector {
+  readonly provider = 'fake-bank';
+  readonly capabilities: ConnectorCapabilities = {
+    balances: true,
+    transactions: { bank: true, card: true },
+    bills: { refreshHours: 20 },
+    positions: false,
+    investmentMovements: false,
+    maxHistoryDays: null,
+    events: ['polling'],
+  };
   failure: ProviderError | null = null;
+  checkingBalance: ProviderAccount['balance'] = {
+    cents: 500_000,
+    currency: 'BRL',
+    observedAt: new Date('2026-11-05T12:00:00Z'),
+  };
   transactions: Record<string, ProviderTransaction[]> = {};
   ranges: { from: string; to: string }[] = [];
   billCalls = 0;
   bills: ProviderBill[] = [];
 
-  getItem(): Promise<ProviderItem> {
-    return this.failure ? Promise.reject(this.failure) : Promise.resolve(item);
+  reader(): ConnectionReader {
+    return {
+      getItem: () => (this.failure ? Promise.reject(this.failure) : Promise.resolve(item)),
+      listAccounts: () => Promise.resolve(this.accounts()),
+      listTransactions: (account, request) => Promise.resolve(this.page(account, request)),
+      listBills: () => {
+        this.billCalls += 1;
+        return Promise.resolve(this.bills);
+      },
+    };
   }
 
-  listAccounts() {
-    return Promise.resolve([
+  private accounts(): ProviderAccount[] {
+    return [
       {
         externalId: 'acc-checking',
-        type: 'CHECKING' as const,
+        type: 'CHECKING',
         name: 'Conta',
         number: '1234',
-        balanceCents: 500_000,
+        balance: this.checkingBalance,
         creditLimitCents: null,
         availableCreditCents: null,
         closingDay: null,
@@ -68,32 +96,32 @@ class FakeProvider implements FinancialDataProvider {
       },
       {
         externalId: 'acc-card',
-        type: 'CREDIT_CARD' as const,
+        type: 'CREDIT_CARD',
         name: 'Cartão',
         number: '9876',
-        balanceCents: -150_000,
+        balance: { cents: -150_000, currency: 'BRL', observedAt: new Date() },
         creditLimitCents: 1_000_000,
         availableCreditCents: 850_000,
         closingDay: 3,
         dueDay: 10,
       },
-    ]);
+    ];
   }
 
-  listTransactions(account: { externalId: string }, range: { from: string; to: string }) {
-    this.ranges.push(range);
-    return Promise.resolve(this.transactions[account.externalId] ?? []);
-  }
-
-  listBills() {
-    this.billCalls += 1;
-    return Promise.resolve(this.bills);
+  private page(account: ProviderAccountRef, request: SyncRequest) {
+    const index = Number(request.pageToken ?? 0);
+    if (index === 0) this.ranges.push({ from: request.from, to: request.to });
+    const all = this.transactions[account.externalId] ?? [];
+    return {
+      items: all.slice(index, index + 1),
+      ...(index + 1 < all.length ? { nextPageToken: String(index + 1) } : {}),
+    };
   }
 }
 
 describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
   let db: PrismaClient;
-  let provider: FakeProvider;
+  let provider: FakeConnector;
   let sync: SyncService;
   const events: { event: string; payload: unknown }[] = [];
   let workspaceId: string;
@@ -110,7 +138,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
   beforeEach(async () => {
     await truncateAll(db);
     events.length = 0;
-    provider = new FakeProvider();
+    provider = new FakeConnector();
     const realtime = {
       publish: (_: string, event: string, payload: unknown) => {
         events.push({ event, payload });
@@ -118,7 +146,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
       },
     } as unknown as RealtimePublisher;
     const env = parseEnv({ REDIS_URL: 'redis://x:1', DATABASE_URL: url });
-    sync = new SyncService(db, provider, env, realtime);
+    sync = new SyncService(db, new ConnectorRegistry([provider]), env, realtime);
 
     const user = await db.user.create({
       data: { email: 'a@x.com', name: 'Ana', passwordHash: 'x' },
@@ -126,7 +154,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     workspaceId = (await db.workspace.create({ data: { name: 'Casa' } })).id;
     connectionId = (
       await db.connection.create({
-        data: { workspaceId, ownerId: user.id, externalId: 'item-1' },
+        data: { workspaceId, ownerId: user.id, provider: 'fake-bank', externalId: 'item-1' },
       })
     ).id;
   });
@@ -364,6 +392,24 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     const connection = await db.connection.findUniqueOrThrow({ where: { id: connectionId } });
     expect(connection).toMatchObject({ status: 'ERROR', statusDetail: 'PROVIDER_NOT_CONFIGURED' });
     expect(events.at(-1)).toMatchObject({ event: 'sync:progress', payload: { status: 'failed' } });
+  });
+
+  it('fails a connection whose provider has no connector, without retrying', async () => {
+    await db.connection.update({ where: { id: connectionId }, data: { provider: 'unknown' } });
+    const outcome = await sync.syncConnection(connectionId, 'INITIAL');
+    expect(outcome).toMatchObject({ status: 'FAILED', errorCode: 'PROVIDER_NOT_CONFIGURED' });
+    expect(provider.ranges).toEqual([]);
+  });
+
+  it('keeps the stored balance when the provider reports none', async () => {
+    await sync.syncConnection(connectionId, 'INITIAL');
+    provider.checkingBalance = null;
+    await sync.syncConnection(connectionId, 'WEBHOOK');
+    const checking = await withTenant(db, { workspaceId, userId: null }, (t) =>
+      t.account.findFirstOrThrow({ where: { externalId: 'acc-checking' } }),
+    );
+    expect(checking.balanceCents).toBe(500000n);
+    expect(checking.balanceUpdatedAt).toEqual(new Date('2026-11-05T12:00:00Z'));
   });
 
   it('rethrows retryable failures for BullMQ to retry', async () => {
