@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # End-to-end test of the backup image against throwaway containers: PostgreSQL 18 with RLS and
-# binary rows, MinIO as the S3 target, Redis for the optional snapshot and a tiny HTTP sink that
-# records alert requests. It encrypts to two post-quantum age recipients (and a classic one), backs up,
-# restores into a new database and into a fresh server, compares row counts and checksums, and
-# checks the refusals, failure alerts and pruning.
+# binary rows, a second PostgreSQL with a different bootstrap role, MinIO as the S3 target, Redis
+# for the optional snapshot and a tiny HTTP sink that records alert requests. It backs up to
+# post-quantum age recipients, restores into a new database and into a fresh server, compares row
+# counts and checksums, and checks refusals, alerts, locking, guardrails, the runtime limit and
+# pruning in a shared prefix.
 #
 # Needs only Docker. From the repository root:
 #   deploy/backup/test/integration.sh
@@ -20,12 +21,14 @@ REDIS_IMAGE=${REDIS_IMAGE:-redis:7-alpine}
 SINK_IMAGE=${SINK_IMAGE:-alpine:3.25}
 PG_PASSWORD=pg-secret-6f1d2c
 S3_SECRET=s3-secret-9b7e4a
+HC_TOKEN=hc-token-5d8e1f
 BUCKET=facilitu-backups
+LOCK_KEY=7346510263
 TMP=$(mktemp -d)
 PASSED=0
 
 cleanup() {
-  docker rm -f "$ID-pg" "$ID-pg2" "$ID-minio" "$ID-redis" "$ID-sink" >/dev/null 2>&1 || true
+  docker rm -f "$ID-pg" "$ID-pg2" "$ID-minio" "$ID-redis" "$ID-sink" "$ID-slow" >/dev/null 2>&1 || true
   docker volume rm "$ID-local" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
   rm -rf "$TMP"
@@ -41,19 +44,28 @@ fail() {
   printf 'FAIL - %s\n' "$*" >&2
   exit 1
 }
+# expect_failure LOG PATTERN CMD...: CMD must fail and its stderr must match PATTERN.
+expect_failure() {
+  local log=$1 pattern=$2
+  shift 2
+  if "$@" 2>"$log"; then
+    fail "expected a failure matching '$pattern'"
+  fi
+  grep -q -- "$pattern" "$log" || fail "unexpected error: $(tail -n 5 "$log")"
+}
 
 step "build image"
 docker build -q -t "$IMAGE" . >/dev/null
 
 step "start services"
 docker network create "$NET" >/dev/null
-for name in pg pg2; do
-  alias=postgres
-  [ "$name" = pg2 ] && alias=postgres2
-  docker run -d --name "$ID-$name" --network "$NET" --network-alias "$alias" \
-    -e POSTGRES_USER=facilitu -e POSTGRES_PASSWORD="$PG_PASSWORD" -e POSTGRES_DB=facilitu \
-    "$PG_IMAGE" >/dev/null
-done
+docker run -d --name "$ID-pg" --network "$NET" --network-alias postgres \
+  -e POSTGRES_USER=facilitu -e POSTGRES_PASSWORD="$PG_PASSWORD" -e POSTGRES_DB=facilitu \
+  "$PG_IMAGE" >/dev/null
+# A fresh server set up with a different bootstrap role than the source.
+docker run -d --name "$ID-pg2" --network "$NET" --network-alias postgres2 \
+  -e POSTGRES_USER=bootstrap -e POSTGRES_PASSWORD="$PG_PASSWORD" -e POSTGRES_DB=facilitu \
+  "$PG_IMAGE" >/dev/null
 docker run -d --name "$ID-minio" --network "$NET" --network-alias minio \
   -e MINIO_ROOT_USER=backup-test -e MINIO_ROOT_PASSWORD="$S3_SECRET" "$MINIO_IMAGE" server /data >/dev/null
 docker run -d --name "$ID-redis" --network "$NET" --network-alias redis "$REDIS_IMAGE" \
@@ -65,20 +77,23 @@ docker run -d --name "$ID-sink" --network "$NET" --network-alias sink "$SINK_IMA
 
 wait_pg() {
   for _ in $(seq 60); do
-    docker exec "$1" pg_isready -q -h 127.0.0.1 -U facilitu -d facilitu && return 0
+    docker exec "$1" pg_isready -q -h 127.0.0.1 -U "$2" -d facilitu && return 0
     sleep 1
   done
   fail "$1 did not start"
 }
-wait_pg "$ID-pg"
-wait_pg "$ID-pg2"
+wait_pg "$ID-pg" facilitu
+wait_pg "$ID-pg2" bootstrap
 for _ in $(seq 30); do
   docker exec "$ID-redis" redis-cli ping >/dev/null 2>&1 && break
   sleep 1
 done
 docker exec "$ID-redis" redis-cli set bull:backup-test:marker 42 >/dev/null
 
-psql_in() { docker exec -i "$1" psql -X -q -v ON_ERROR_STOP=1 -U facilitu -d "$2" "${@:3}"; }
+# psql_in CONTAINER DB [ARGS]: as PSQL_USER (default facilitu) over the container's socket.
+psql_in() {
+  docker exec -i "$1" psql -X -q -v ON_ERROR_STOP=1 -U "${PSQL_USER:-facilitu}" -d "$2" "${@:3}"
+}
 
 step "seed a schema like Facilitu's (app role, forced RLS, binary images)"
 psql_in "$ID-pg" facilitu <<'SQL'
@@ -140,22 +155,27 @@ chmod 0644 "$TMP"/*
 S3_ENV=(-e BACKUP_TARGET=s3 -e BACKUP_S3_PROVIDER=Minio -e BACKUP_S3_ENDPOINT=http://minio:9000
   -e BACKUP_S3_BUCKET="$BUCKET" -e BACKUP_PREFIX=instance-a -e BACKUP_S3_ACCESS_KEY_ID=backup-test
   -e BACKUP_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/s3 -v "$TMP/s3-secret:/run/secrets/s3:ro")
+TMPFS=(--read-only --tmpfs "/work:size=256m,mode=0700,uid=10001,gid=10001")
 backup_run() {
-  docker run --rm --network "$NET" --read-only \
-    --tmpfs /work:size=256m,mode=0700,uid=10001,gid=10001 \
+  docker run --rm --network "$NET" "${TMPFS[@]}" \
     -e PGHOST=postgres -e PGUSER=facilitu -e PGPASSWORD="$PG_PASSWORD" -e PGDATABASE=facilitu \
     -e AGE_RECIPIENTS="$RECIPIENT" -e BACKUP_RETRY_DELAY=1 \
-    -e HC_PING_URL=http://sink:8080/hc/check-1 -e ALERT_WEBHOOK_URL=http://sink:8080/hook \
+    -e HC_PING_URL="http://sink:8080/hc/$HC_TOKEN" -e ALERT_WEBHOOK_URL=http://sink:8080/hook \
     "$@"
 }
-for _ in $(seq 30); do
+# rclone against the bucket with full rights, as the test's own observer.
+s3() {
   docker run --rm --network "$NET" --read-only --tmpfs /work:uid=10001,gid=10001 \
     -e RCLONE_CONFIG_M_TYPE=s3 -e RCLONE_CONFIG_M_PROVIDER=Minio \
     -e RCLONE_CONFIG_M_ENDPOINT=http://minio:9000 -e RCLONE_CONFIG_M_ACCESS_KEY_ID=backup-test \
-    -e RCLONE_CONFIG_M_SECRET_ACCESS_KEY="$S3_SECRET" "$IMAGE" rclone mkdir "m:$BUCKET" \
-    2>/dev/null && break
+    -e RCLONE_CONFIG_M_SECRET_ACCESS_KEY="$S3_SECRET" "$IMAGE" rclone "$@"
+}
+for _ in $(seq 30); do
+  s3 mkdir "m:$BUCKET" 2>/dev/null && break
   sleep 1
 done
+sink_log() { docker exec "$ID-sink" cat /tmp/requests.log; }
+sink_clear() { docker exec "$ID-sink" sh -c ': >/tmp/requests.log'; }
 
 step "backup to S3 with every tier due today and a Redis snapshot"
 DOW=$(date -u +%u)
@@ -169,95 +189,173 @@ ok "backup finished"
 
 LIST=$(backup_run "${S3_ENV[@]}" "$IMAGE" list)
 echo "$LIST"
-echo "$LIST" | grep -q ' daily/facilitu-.*\.tar\.zst\.age$' || fail "no daily archive"
-docker run --rm --network "$NET" --read-only --tmpfs /work:uid=10001,gid=10001 \
-  -e RCLONE_CONFIG_M_TYPE=s3 -e RCLONE_CONFIG_M_PROVIDER=Minio \
-  -e RCLONE_CONFIG_M_ENDPOINT=http://minio:9000 -e RCLONE_CONFIG_M_ACCESS_KEY_ID=backup-test \
-  -e RCLONE_CONFIG_M_SECRET_ACCESS_KEY="$S3_SECRET" "$IMAGE" rclone lsf -R --files-only "m:$BUCKET" |
-  grep -q '^instance-a/daily/facilitu-' || fail "objects are not under the BACKUP_PREFIX"
+echo "$LIST" | grep -q ' daily/facilitu-.*\.tar\.zst\.age$' || fail "no verified daily archive"
+echo "$LIST" | grep -q 'unverified' && fail "an archive is listed as unverified"
+OBJECTS=$(s3 lsf -R --files-only "m:$BUCKET")
+grep -q '^instance-a/daily/facilitu-.*\.tar\.zst\.age\.sha256$' <<<"$OBJECTS" || fail "no marker"
+grep -q '^instance-a/daily/facilitu-' <<<"$OBJECTS" || fail "objects are not under the BACKUP_PREFIX"
 echo "$LIST" | grep -q ' weekly/facilitu-' || fail "no weekly copy"
 if [ "$DOM" -ne 0 ]; then
   echo "$LIST" | grep -q ' monthly/facilitu-' || fail "no monthly copy"
 fi
-ok "daily, weekly and monthly objects listed"
+ok "daily, weekly and monthly objects listed, each with a verification marker"
 
-REQUESTS=$(docker exec "$ID-sink" cat /tmp/requests.log)
-grep -q 'POST /hc/check-1/start ' <<<"$REQUESTS" || fail "no start ping"
-grep -q 'POST /hc/check-1 ' <<<"$REQUESTS" || fail "no success ping"
+REQUESTS=$(sink_log)
+grep -q "POST /hc/$HC_TOKEN/start " <<<"$REQUESTS" || fail "no start ping"
+grep -q "POST /hc/$HC_TOKEN " <<<"$REQUESTS" || fail "no success ping"
 ok "start and success pings sent"
 
+step "alert URLs never appear in process arguments"
+# A ping to an unroutable address keeps curl connecting for its whole time limit, long enough to
+# read the container's process list from the host.
+docker run -d --name "$ID-slow" --network "$NET" "${TMPFS[@]}" \
+  -e HC_PING_URL="http://10.255.255.1/hc/$HC_TOKEN" --entrypoint sh "$IMAGE" -c \
+  '. /usr/local/lib/facilitu-backup/common.sh && hc_ping /start' >/dev/null
+SEEN=""
+for _ in $(seq 10); do
+  SEEN="$SEEN$(docker top "$ID-slow" 2>/dev/null || true)"
+  sleep 0.5
+done
+docker rm -f "$ID-slow" >/dev/null
+grep -q 'curl --config -' <<<"$SEEN" || fail "no curl process seen: $SEEN"
+grep -q "$HC_TOKEN" <<<"$SEEN" && fail "the Healthchecks URL appeared in the process list"
+ok "pings go through curl --config -, the URL is not in the process list"
+
 restore_run() {
-  docker run --rm --network "$NET" --read-only \
-    --tmpfs /work:size=256m,mode=0700,uid=10001,gid=10001 \
+  docker run --rm --network "$NET" "${TMPFS[@]}" \
     -e PGUSER=facilitu -e PGPASSWORD="$PG_PASSWORD" -v "$TMP:/keys:ro" "$@"
 }
 
-step "restore the latest archive into a new database on the same server"
+step "restore latest skips an unverified newer archive"
+NEWEST=$(s3 lsf --files-only --include 'facilitu-*.tar.zst.age' "m:$BUCKET/instance-a/daily" | sort | tail -n 1)
+s3 copyto "m:$BUCKET/instance-a/daily/$NEWEST" "m:$BUCKET/instance-a/daily/facilitu-29991231T235959Z.tar.zst.age"
 restore_run -e PGHOST=postgres "${S3_ENV[@]}" "$IMAGE" restore latest \
-  --identity /keys/identity --target-db facilitu_restore
+  --identity /keys/identity --target-db facilitu_restore 2>&1 | tee "$TMP/restore.log"
+grep -q "downloading daily/$NEWEST" "$TMP/restore.log" || fail "restore latest picked an unverified archive"
+LIST=$(backup_run "${S3_ENV[@]}" "$IMAGE" list)
+grep -q 'facilitu-29991231T235959Z.tar.zst.age  unverified' <<<"$LIST" ||
+  fail "list does not flag the unverified archive"
+s3 deletefile "m:$BUCKET/instance-a/daily/facilitu-29991231T235959Z.tar.zst.age"
 RESTORED=$(fingerprint "$ID-pg" facilitu_restore)
 [ "$RESTORED" = "$SOURCE" ] || fail "restored data differs: $RESTORED"
-ok "row counts and checksums match"
+ok "restored the newest verified archive; row counts and checksums match"
 
 step "refuse a non-empty target without --force"
-if restore_run -e PGHOST=postgres "${S3_ENV[@]}" "$IMAGE" restore latest \
-  --identity /keys/identity --target-db facilitu_restore 2>"$TMP/refuse.log"; then
-  fail "restore into a non-empty database succeeded"
-fi
-grep -q 'refusing without --force' "$TMP/refuse.log" || fail "unexpected refusal: $(cat "$TMP/refuse.log")"
+expect_failure "$TMP/refuse.log" 'refusing without --force' \
+  restore_run -e PGHOST=postgres "${S3_ENV[@]}" "$IMAGE" restore latest \
+  --identity /keys/identity --target-db facilitu_restore
 ok "non-empty target refused"
 
-step "restore with --force replaces the objects"
+step "--force restores beside the database and swaps, keeping the old one"
 psql_in "$ID-pg" facilitu_restore -c 'DELETE FROM "Image"'
 restore_run -e PGHOST=postgres "${S3_ENV[@]}" "$IMAGE" restore latest \
   --identity /keys/identity --target-db facilitu_restore --force
 [ "$(fingerprint "$ID-pg" facilitu_restore)" = "$SOURCE" ] || fail "--force restore differs"
-ok "--force restore matches"
+OLD=$(psql_in "$ID-pg" facilitu -A -t -c "SELECT datname FROM pg_database WHERE datname LIKE 'facilitu_restore_before_%'")
+[ -n "$OLD" ] || fail "the previous database was not kept"
+[ "$(psql_in "$ID-pg" "$OLD" -A -t -c 'SELECT count(*) FROM "Image"')" = 0 ] ||
+  fail "the kept database is not the previous one"
+ok "--force restore matches; the previous database was kept as $OLD"
 
-step "restore into a fresh server with globals, and the Redis snapshot"
+step "restore into a fresh server with another bootstrap role, globals and the Redis snapshot"
 mkdir "$TMP/out"
 chmod 0777 "$TMP/out"
-restore_run -e PGHOST=postgres2 "${S3_ENV[@]}" -v "$TMP/out:/out" "$IMAGE" restore latest \
-  --identity /keys/identity --target-db facilitu --with-globals --redis-rdb-out /out/dump.rdb
+restore_run -e PGHOST=postgres2 -e PGUSER=bootstrap "${S3_ENV[@]}" -v "$TMP/out:/out" "$IMAGE" \
+  restore latest --identity /keys/identity --target-db facilitu --with-globals \
+  --redis-rdb-out /out/dump.rdb
+PSQL_USER=bootstrap
 [ "$(fingerprint "$ID-pg2" facilitu)" = "$SOURCE" ] || fail "fresh server restore differs"
-psql_in "$ID-pg2" facilitu -A -t -c "SELECT rolname FROM pg_roles WHERE rolname = 'facilitu_app'" |
-  grep -q facilitu_app || fail "facilitu_app role missing after --with-globals"
+psql_in "$ID-pg2" facilitu -A -t -c "SELECT pg_has_role('facilitu', 'facilitu_app', 'MEMBER')" |
+  grep -qx t || fail "the facilitu_app membership is missing after --with-globals"
+[ "$(psql_in "$ID-pg2" facilitu -A -t -c "SELECT tableowner FROM pg_tables WHERE tablename = 'Image'")" = facilitu ] ||
+  fail "table ownership was not restored"
+PSQL_USER=facilitu
 docker run --rm -v "$TMP/out:/data" "$REDIS_IMAGE" sh -c \
   'redis-server --daemonize yes --dir /data >/dev/null && sleep 1 && redis-cli get bull:backup-test:marker' |
   grep -qx 42 || fail "the restored Redis snapshot lacks the marker key"
-ok "fresh server restored with the app role; the Redis snapshot loads with its keys"
+ok "fresh server restored with roles, membership and owners; the Redis snapshot loads"
 
 step "the second post-quantum recipient also decrypts"
 restore_run -e PGHOST=postgres "${S3_ENV[@]}" "$IMAGE" restore latest \
   --identity /keys/second-identity --verify-only
 ok "both recipients can decrypt"
 
+step "a crafted archive with a link is refused before extraction"
+docker run --rm "${TMPFS[@]}" -v "$TMP:/keys:ro" --entrypoint sh "$IMAGE" -c '
+  set -e
+  mkdir -p /work/c/facilitu-20200101T000000Z
+  ln -s /etc/passwd /work/c/facilitu-20200101T000000Z/database.dump
+  age-keygen -y /keys/identity >/work/recipient
+  tar -C /work/c -cf - facilitu-20200101T000000Z | zstd -q | age -R /work/recipient -o /work/evil.age
+  exec facilitu-backup restore /work/evil.age --identity /keys/identity --verify-only' 2>"$TMP/evil.log" &&
+  fail "a crafted archive was accepted"
+grep -q 'links or special files' "$TMP/evil.log" || fail "unexpected error: $(tail -n 3 "$TMP/evil.log")"
+ok "crafted archive refused"
+
 step "mixed post-quantum and classic recipients are refused"
-if backup_run "${S3_ENV[@]}" -e AGE_RECIPIENTS="$PQ_RECIPIENT,$CLASSIC_RECIPIENT" "$IMAGE" run \
-  2>"$TMP/mixed.log"; then
-  fail "a backup to mixed recipients succeeded"
-fi
-grep -q 'mixes post-quantum and classic' "$TMP/mixed.log" || fail "unexpected error: $(cat "$TMP/mixed.log")"
-ok "mixed recipients refused before any dump"
+expect_failure "$TMP/mixed.log" 'mixes post-quantum and classic' \
+  backup_run "${S3_ENV[@]}" -e AGE_RECIPIENTS="$PQ_RECIPIENT,$CLASSIC_RECIPIENT" "$IMAGE" run
+ok "mixed recipients refused"
 
 step "a wrong identity fails"
-if restore_run -e PGHOST=postgres "${S3_ENV[@]}" "$IMAGE" restore latest \
-  --identity /keys/other-identity --verify-only 2>/dev/null; then
-  fail "decryption with the wrong identity succeeded"
-fi
+expect_failure "$TMP/wrong.log" 'decryption failed' \
+  restore_run -e PGHOST=postgres "${S3_ENV[@]}" "$IMAGE" restore latest \
+  --identity /keys/other-identity --verify-only
 ok "wrong identity rejected"
 
-step "a failed upload alerts without secrets"
-docker exec "$ID-sink" sh -c ': >/tmp/requests.log'
+step "staging outside a tmpfs is refused"
+expect_failure "$TMP/disk.log" 'is not a tmpfs' \
+  docker run --rm --network "$NET" -e PGHOST=postgres -e PGUSER=facilitu \
+  -e PGPASSWORD="$PG_PASSWORD" -e PGDATABASE=facilitu -e AGE_RECIPIENTS="$RECIPIENT" \
+  "${S3_ENV[@]}" "$IMAGE" run
+ok "no plaintext staging on the container's disk"
+
+step "a run in another container waits its turn (PostgreSQL advisory lock)"
+docker exec -d "$ID-pg" psql -U facilitu -d facilitu -c \
+  "SELECT pg_advisory_lock($LOCK_KEY), pg_sleep(20)"
+sleep 2
+expect_failure "$TMP/locked.log" 'another backup of this database is running' \
+  backup_run "${S3_ENV[@]}" "$IMAGE" run
+psql_in "$ID-pg" facilitu -A -t -c \
+  "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND pid <> pg_backend_pid()" >/dev/null
+ok "a second run is refused while another holds the lock"
+
+step "guardrails stop oversized archives and an over-budget target before upload"
+BEFORE=$(s3 lsf -R --files-only "m:$BUCKET" | wc -l)
+expect_failure "$TMP/size.log" 'larger than BACKUP_MAX_ARCHIVE_BYTES' \
+  backup_run "${S3_ENV[@]}" -e BACKUP_MAX_ARCHIVE_BYTES=1000 "$IMAGE" run
+expect_failure "$TMP/budget.log" 'would exceed BACKUP_MAX_TARGET_BYTES' \
+  backup_run "${S3_ENV[@]}" -e BACKUP_MAX_TARGET_BYTES=100000 "$IMAGE" run
+[ "$(s3 lsf -R --files-only "m:$BUCKET" | wc -l)" = "$BEFORE" ] || fail "a guardrail let an upload through"
+ok "both guardrails refused before uploading"
+
+step "BACKUP_MAX_RUNTIME stops a hung run and alerts"
+sink_clear
+docker exec -d "$ID-pg" psql -U facilitu -d facilitu -c \
+  'BEGIN; LOCK TABLE "Image" IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(40); COMMIT;'
+sleep 2
+START=$(date +%s)
+expect_failure "$TMP/hung.log" 'stopped before finishing' \
+  backup_run "${S3_ENV[@]}" -e BACKUP_PG_LOCK_TIMEOUT=60s -e BACKUP_MAX_RUNTIME=8 "$IMAGE" run
+[ $(($(date +%s) - START)) -lt 30 ] || fail "the watchdog did not stop the run in time"
+sleep 1
+grep -q '"stage":"dump","error":"stopped before finishing' <<<"$(sink_log)" ||
+  fail "no alert for the stopped run"
+psql_in "$ID-pg" facilitu -A -t -c \
+  "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(40)%' AND pid <> pg_backend_pid()" >/dev/null
+ok "the hung run was stopped by the watchdog and alerted from its stage"
+
+step "a failed upload alerts without secrets and leaves no unverified object"
+sink_clear
 printf 'wrong-secret\n' >"$TMP/s3-secret"
-if backup_run "${S3_ENV[@]}" -e BACKUP_RETRIES=1 "$IMAGE" run 2>"$TMP/fail.log"; then
-  fail "backup with a wrong S3 secret succeeded"
-fi
+BEFORE=$(s3 lsf -R --files-only "m:$BUCKET" | wc -l)
+expect_failure "$TMP/fail.log" 'upload or verification of the daily copy failed' \
+  backup_run "${S3_ENV[@]}" -e BACKUP_RETRIES=1 -e BACKUP_MAX_TARGET_BYTES=0 "$IMAGE" run
 printf '%s\n' "$S3_SECRET" >"$TMP/s3-secret"
 sleep 1
-REQUESTS=$(docker exec "$ID-sink" cat /tmp/requests.log)
+REQUESTS=$(sink_log)
 echo "$REQUESTS" | grep -E '^(POST|\{)' || true
-grep -q 'POST /hc/check-1/fail ' <<<"$REQUESTS" || fail "no fail ping"
+grep -q "POST /hc/$HC_TOKEN/fail " <<<"$REQUESTS" || fail "no fail ping"
 grep -q '"service":"facilitu-backup","stage":"upload","error":"' <<<"$REQUESTS" ||
   fail "no webhook with the upload stage"
 for secret in "$PG_PASSWORD" "$S3_SECRET" wrong-secret AGE-SECRET-KEY; do
@@ -265,24 +363,29 @@ for secret in "$PG_PASSWORD" "$S3_SECRET" wrong-secret AGE-SECRET-KEY; do
     fail "a secret leaked into an alert or the log"
   fi
 done
+[ "$(s3 lsf -R --files-only "m:$BUCKET" | wc -l)" = "$BEFORE" ] || fail "the failed run left objects"
 ok "fail ping and webhook sent, no secret in alerts or logs"
 
-step "local target and prune"
+step "local target and prune in a prefix shared with another service"
 LOCAL_ENV=(-e BACKUP_TARGET=local -e BACKUP_LOCAL_DIR=/backups -v "$ID-local:/backups")
 docker run --rm -v "$ID-local:/backups" "$SINK_IMAGE" sh -c '
-  mkdir -p /backups/daily && chown -R 10001:10001 /backups &&
-  touch -d "2020-01-01 00:00:00" /backups/daily/facilitu-20200101T000000Z.tar.zst.age \
-    /backups/daily/notes.txt'
-backup_run "${LOCAL_ENV[@]}" -e AGE_RECIPIENTS="$CLASSIC_RECIPIENT" -e BACKUP_WEEKLY_DAY=0 -e BACKUP_MONTHLY_DAY=0 \
-  -e BACKUP_PRUNE=true "$IMAGE" run
+  mkdir -p /backups/daily && cd /backups/daily &&
+  touch -d "2020-01-01 00:00:00" facilitu-20200101T000000Z.tar.zst.age \
+    facilitu-20200101T000000Z.tar.zst.age.sha256 app-20200101T000000Z.tar.zst.age \
+    facilitu-old.tar.zst.age notes.txt &&
+  chown -R 10001:10001 /backups'
+backup_run "${LOCAL_ENV[@]}" -e AGE_RECIPIENTS="$CLASSIC_RECIPIENT" -e BACKUP_WEEKLY_DAY=0 \
+  -e BACKUP_MONTHLY_DAY=0 -e BACKUP_PRUNE=true "$IMAGE" run
 FILES=$(docker run --rm -v "$ID-local:/backups:ro" "$SINK_IMAGE" ls /backups/daily)
 echo "$FILES"
-grep -q 'facilitu-20200101T000000Z' <<<"$FILES" && fail "old archive was not pruned"
-grep -q 'notes.txt' <<<"$FILES" || fail "prune removed a file it does not own"
-[ "$(grep -c '^facilitu-.*\.tar\.zst\.age$' <<<"$FILES")" -eq 1 ] || fail "new archive missing"
-NEWEST=$(grep '^facilitu-' <<<"$FILES")
+grep -q 'facilitu-20200101T000000Z' <<<"$FILES" && fail "old archive or marker was not pruned"
+for keep in notes.txt app-20200101T000000Z.tar.zst.age facilitu-old.tar.zst.age; do
+  grep -qx "$keep" <<<"$FILES" || fail "prune removed $keep, which this service did not write"
+done
+[ "$(grep -cE '^facilitu-[0-9]{8}T[0-9]{6}Z\.tar\.zst\.age$' <<<"$FILES")" -eq 1 ] || fail "new archive missing"
+NEWEST=$(grep -E '^facilitu-[0-9]{8}T[0-9]{6}Z\.tar\.zst\.age$' <<<"$FILES")
 restore_run "${LOCAL_ENV[@]}" "$IMAGE" restore "daily/$NEWEST" --identity /keys/classic-identity \
   --verify-only
-ok "local archive to a classic key written, old archive pruned, foreign file kept, archive verifies"
+ok "classic-key archive written; only this service's old archive pruned; archive verifies"
 
 printf '\n%s checks passed\n' "$PASSED"

@@ -21,11 +21,19 @@ die() {
   fail "$*"
 }
 
+# An object uploaded but not yet verified; removed (best effort) when the run fails, so a bad copy
+# never lingers. Bucket locks may refuse the delete; it then has no marker and is never trusted.
+UNVERIFIED=
+
 cleanup() {
+  if [ -n "$UNVERIFIED" ]; then
+    rclone deletefile "$UNVERIFIED" 2>/dev/null || true
+  fi
   remove_run_dir
 }
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+# BACKUP_MAX_RUNTIME (the entry point's watchdog) and container shutdown send TERM to the whole run.
+trap 'pkill -P $$ 2>/dev/null; fail "stopped before finishing (BACKUP_MAX_RUNTIME or shutdown)"' INT TERM
 
 load_secrets
 
@@ -35,7 +43,8 @@ load_secrets
 [ -n "${PGDATABASE:-}" ] || fail "PGDATABASE is not set"
 [ -n "${AGE_RECIPIENTS:-}" ] || fail "AGE_RECIPIENTS is not set"
 for _var in BACKUP_RETRIES BACKUP_RETRY_DELAY BACKUP_ZSTD_LEVEL BACKUP_KEEP_DAILY_DAYS \
-  BACKUP_KEEP_WEEKLY_DAYS BACKUP_KEEP_MONTHLY_DAYS BACKUP_WEEKLY_DAY BACKUP_MONTHLY_DAY; do
+  BACKUP_KEEP_WEEKLY_DAYS BACKUP_KEEP_MONTHLY_DAYS BACKUP_WEEKLY_DAY BACKUP_MONTHLY_DAY \
+  BACKUP_WARN_ARCHIVE_BYTES BACKUP_MAX_ARCHIVE_BYTES BACKUP_MAX_TARGET_BYTES; do
   eval "_val=\${$_var:-0}"
   # shellcheck disable=SC2154 # assigned by the eval above
   is_uint "$_val" || fail "$_var must be a whole number"
@@ -47,13 +56,16 @@ MONTHLY_DAY=${BACKUP_MONTHLY_DAY:-1}
 [ "$WEEKLY_DAY" -le 7 ] || fail "BACKUP_WEEKLY_DAY must be 0 (off) or 1-7 (Monday-Sunday)"
 [ "$MONTHLY_DAY" -le 28 ] || fail "BACKUP_MONTHLY_DAY must be 0 (off) or 1-28"
 LOCK_TIMEOUT=${BACKUP_PG_LOCK_TIMEOUT:-5s}
-
-# One run at a time inside this container (the schedule and a manual `exec ... run`).
-exec 9>"$WORK/.backup.lock" || fail "cannot open the lock file in $WORK"
-flock -n 9 || fail "another backup is already running"
+# Guardrails (0 turns one off). The defaults keep a shared R2 bucket inside its free 10 GB-month.
+WARN_ARCHIVE_BYTES=${BACKUP_WARN_ARCHIVE_BYTES:-100000000}
+MAX_ARCHIVE_BYTES=${BACKUP_MAX_ARCHIVE_BYTES:-225000000}
+MAX_TARGET_BYTES=${BACKUP_MAX_TARGET_BYTES:-6000000000}
 
 make_run_dir
 setup_remote
+STAGE=lock
+acquire_run_lock
+STAGE=config
 
 # Recipients are public keys; one per line, from AGE_RECIPIENTS (comma or newline separated).
 RECIPIENTS="$RUN_DIR/recipients"
@@ -100,6 +112,10 @@ dump_globals() {
   pg_dumpall --globals-only --no-role-passwords --no-password >"$BUNDLE/globals.sql"
 }
 retry "$STAGE" dump_globals || fail "pg_dumpall --globals-only failed"
+# Never ship an archive that silently lacks a part.
+grep -q 'CREATE ROLE' "$BUNDLE/globals.sql" || fail "the globals dump has no roles"
+[ "$(pg_restore --list "$BUNDLE/database.dump" | grep -c ' TABLE DATA ')" -gt 0 ] ||
+  fail "the dump has no table data"
 
 SERVER_VERSION=$(psql -XAtq --no-password -c 'SHOW server_version' 2>/dev/null) || SERVER_VERSION=unknown
 MIGRATION=$(psql -XAtq --no-password -c "SELECT migration_name FROM _prisma_migrations
@@ -120,6 +136,12 @@ if is_true "${BACKUP_REDIS_RDB:-false}"; then
   retry "$STAGE" fetch_rdb || fail "could not fetch a Redis snapshot"
   redis-check-rdb "$BUNDLE/redis/dump.rdb" >/dev/null 2>&1 || fail "the Redis snapshot does not validate"
   REDIS_INCLUDED=true
+fi
+
+# Package versions of this image, so a restore can rebuild the same toolset.
+if [ -r /usr/local/share/facilitu-backup/packages.txt ]; then
+  cp /usr/local/share/facilitu-backup/packages.txt "$BUNDLE/image-packages.txt" ||
+    fail "could not copy the package list"
 fi
 
 # --- manifest -------------------------------------------------------------------------------------
@@ -169,26 +191,70 @@ ARCHIVE_BYTES=$(stat -c %s "$ARCHIVE")
 ARCHIVE_SHA=$(sha256sum "$ARCHIVE" | cut -d ' ' -f 1)
 log "archive $FILE: $ARCHIVE_BYTES bytes, sha256 $ARCHIVE_SHA"
 
+# --- guardrails -----------------------------------------------------------------------------------
+STAGE=guardrail
+DUE=1
+IS_WEEKLY=false
+IS_MONTHLY=false
+if [ "$WEEKLY_DAY" -ne 0 ] && [ "$(date -u -d "@$NOW" +%u)" -eq "$WEEKLY_DAY" ]; then
+  IS_WEEKLY=true
+  DUE=$((DUE + 1))
+fi
+if [ "$MONTHLY_DAY" -ne 0 ] && [ "$(date -u -d "@$NOW" +%d | sed 's/^0//')" -eq "$MONTHLY_DAY" ]; then
+  IS_MONTHLY=true
+  DUE=$((DUE + 1))
+fi
+if [ "$MAX_ARCHIVE_BYTES" -gt 0 ] && [ "$ARCHIVE_BYTES" -gt "$MAX_ARCHIVE_BYTES" ]; then
+  fail "the archive is larger than BACKUP_MAX_ARCHIVE_BYTES; nothing was uploaded"
+fi
+if [ "$WARN_ARCHIVE_BYTES" -gt 0 ] && [ "$ARCHIVE_BYTES" -gt "$WARN_ARCHIVE_BYTES" ]; then
+  log "warning: the archive is larger than BACKUP_WARN_ARCHIVE_BYTES ($WARN_ARCHIVE_BYTES)"
+fi
+if [ "$MAX_TARGET_BYTES" -gt 0 ]; then
+  # Measured over the whole bucket or directory, so services sharing it share one budget.
+  USED=$(target_bytes)
+  if [ -z "$USED" ]; then
+    if [ "${BACKUP_TARGET:-s3}" = local ] && [ ! -e "$REMOTE_ROOT" ]; then
+      USED=0
+    else
+      fail "cannot measure the target's usage for BACKUP_MAX_TARGET_BYTES"
+    fi
+  fi
+  if [ $((USED + DUE * ARCHIVE_BYTES)) -gt "$MAX_TARGET_BYTES" ]; then
+    fail "the target would exceed BACKUP_MAX_TARGET_BYTES; nothing was uploaded"
+  fi
+  log "target usage $USED bytes before this run"
+fi
+
 # --- upload and verify ----------------------------------------------------------------------------
 STAGE=upload
+# Every attempt re-checks the object it wrote against the local ciphertext's size and SHA-256 (the
+# same ciphertext across retries); an object that merely exists is never taken as verified. Only
+# then is the marker written, and restore latest and prune consider only archives with one.
 upload_daily() {
+  UNVERIFIED="$REMOTE/daily/$FILE"
   # --immutable never overwrites an existing object with different content.
   low_priority rclone copyto --immutable "$ARCHIVE" "$REMOTE/daily/$FILE" &&
-    verify_remote "$REMOTE/daily/$FILE" "$ARCHIVE_BYTES" "$ARCHIVE_SHA"
+    verify_remote "$REMOTE/daily/$FILE" "$ARCHIVE_BYTES" "$ARCHIVE_SHA" &&
+    write_marker "$REMOTE/daily" "$FILE" "$ARCHIVE_SHA" &&
+    UNVERIFIED=
 }
 retry "$STAGE" upload_daily || fail "upload or verification of the daily copy failed"
 TIERS=daily
 
-# copy_tier TIER: weekly and monthly reuse the verified daily object (a server-side copy on S3).
+# copy_tier TIER: weekly and monthly copy the local ciphertext like the daily one.
 copy_tier() {
-  rclone copyto --immutable "$REMOTE/daily/$FILE" "$REMOTE/$1/$FILE" &&
-    verify_remote "$REMOTE/$1/$FILE" "$ARCHIVE_BYTES" "$ARCHIVE_SHA"
+  UNVERIFIED="$REMOTE/$1/$FILE"
+  low_priority rclone copyto --immutable "$ARCHIVE" "$REMOTE/$1/$FILE" &&
+    verify_remote "$REMOTE/$1/$FILE" "$ARCHIVE_BYTES" "$ARCHIVE_SHA" &&
+    write_marker "$REMOTE/$1" "$FILE" "$ARCHIVE_SHA" &&
+    UNVERIFIED=
 }
-if [ "$WEEKLY_DAY" -ne 0 ] && [ "$(date -u -d "@$NOW" +%u)" -eq "$WEEKLY_DAY" ]; then
+if $IS_WEEKLY; then
   retry "$STAGE" copy_tier weekly || fail "upload or verification of the weekly copy failed"
   TIERS="$TIERS weekly"
 fi
-if [ "$MONTHLY_DAY" -ne 0 ] && [ "$(date -u -d "@$NOW" +%d | sed 's/^0//')" -eq "$MONTHLY_DAY" ]; then
+if $IS_MONTHLY; then
   retry "$STAGE" copy_tier monthly || fail "upload or verification of the monthly copy failed"
   TIERS="$TIERS monthly"
 fi

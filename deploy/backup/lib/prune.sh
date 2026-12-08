@@ -1,14 +1,16 @@
 # shellcheck shell=busybox
 # Age-based retention for targets without lifecycle rules (a local directory, MinIO, some S3
 # providers). Sourced by backup.sh after a verified upload, or run with `facilitu-backup prune`.
-# Only archive files written by this service are considered; anything else under the prefixes is
-# left alone.
+# Only archives and markers named exactly as this service writes them are considered; anything
+# else under the prefixes is left alone.
 
 # prune_tier TIER DAYS
 prune_tier() {
   [ "$2" -gt 0 ] || return 0
   log "pruning $1/ archives older than $2 days"
-  rclone delete --min-age "${2}d" --include "$ARCHIVE_GLOB" "$REMOTE/$1" 2>"$RUN_DIR/prune.err" && return 0
+  # Exact name patterns: another service's archives in a shared prefix are never touched.
+  rclone delete --min-age "${2}d" --include "$ARCHIVE_FILTER" --include "$MARKER_FILTER" \
+    "$REMOTE/$1" 2>"$RUN_DIR/prune.err" && return 0
   # A tier that has never been written is not an error.
   if grep -qi 'directory not found' "$RUN_DIR/prune.err"; then
     return 0
