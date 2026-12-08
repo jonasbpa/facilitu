@@ -4,7 +4,7 @@ import { enabledLogLevels, type Env } from './config/env.js';
 
 /**
  * Nest's built-in logger with one JSON object per line (no extra logging dependency). Never log
- * personal or financial data (PLAN section 12).
+ * personal or financial data (docs/architecture.md).
  */
 export function createLogger(env: Pick<Env, 'LOG_LEVEL' | 'LOG_FORMAT'>): ConsoleLogger {
   return new ConsoleLogger({

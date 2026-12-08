@@ -191,7 +191,7 @@ export const pluggyMappers = {
 
 /**
  * Pluggy over plain fetch (no SDK). The API key comes from POST /auth and is cached in Redis
- * for every worker; it never leaves the backend (PLAN section 3).
+ * for every worker; it never leaves the backend (docs/architecture.md).
  */
 export class PluggyProvider implements FinancialDataProvider {
   readonly name = 'pluggy';

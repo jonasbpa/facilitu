@@ -15,8 +15,8 @@ export interface ProviderAmountInput {
  * - Credit cards: Pluggy reports purchases as positive amounts (the debt grows) and payments
  *   or refunds as negative, so the sign flips.
  *
- * The card convention comes from Pluggy's examples and is confirmed per bank in the Phase 3
- * data check (docs/PLAN.md section 3); it lives only here so a correction is one change.
+ * The card convention comes from Pluggy's examples and is to be confirmed per bank against
+ * real data (docs/architecture.md); it lives only here so a correction is one change.
  */
 export function normalizeProviderAmount({ amount, type, accountType }: ProviderAmountInput): Cents {
   const cents = toCents(amount);

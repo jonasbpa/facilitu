@@ -33,7 +33,7 @@ export const envSchema = z
     PLUGGY_CLIENT_ID: optionalSecret,
     PLUGGY_CLIENT_SECRET: optionalSecret,
     PLUGGY_API_URL: z.url().default('https://api.pluggy.ai'),
-    /** First sync of a connection reads this much history, once (PLAN section 3: 12 months). */
+    /** First sync of a connection reads this much history, once (docs/architecture.md). */
     SYNC_HISTORY_DAYS: z.coerce.number().int().min(1).max(365).default(365),
     /** Later syncs re-read this many days before the last sync, for late-posting transactions. */
     SYNC_OVERLAP_DAYS: z.coerce.number().int().min(0).max(60).default(7),

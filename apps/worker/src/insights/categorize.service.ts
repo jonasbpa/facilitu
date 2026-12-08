@@ -94,7 +94,7 @@ export function groupRows(rows: readonly PendingRow[]): Group[] {
 }
 
 /**
- * Step 4 of the enrichment (docs/PLAN.md section 6), for households that opted in: what rules,
+ * Step 4 of the enrichment (docs/architecture.md), for households that opted in: what rules,
  * merchant memory and the provider left without a category. Only descriptions and the direction go
  * out, never amounts, dates, accounts or people. It runs as the system, so it also sees private
  * accounts' rows, but all that comes back is a category on those same rows.

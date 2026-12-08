@@ -21,7 +21,7 @@ Facilitu is open source and self-hosted. Run your own instance with your own Plu
 
 - [Self-hosting guide](SELF_HOSTING.md)
 - [Build the Android app for your instance](apps/mobile/README.md)
-- [Product and technical plan](docs/PLAN.md)
+- [Architecture notes](docs/architecture.md)
 - [Architecture decision records](docs/adr/)
 - [Design system](docs/design-system.md)
 - [Example CI deployment](deploy/README.md)

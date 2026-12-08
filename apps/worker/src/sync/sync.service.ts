@@ -48,7 +48,7 @@ const BILLS_REFRESH_HOURS = 20;
 const WRITE_TIMEOUT_MS = 120_000;
 
 /**
- * Reads a connection back from the provider (docs/PLAN.md section 6): item status and consent,
+ * Reads a connection back from the provider (docs/architecture.md): item status and consent,
  * accounts, transactions (12 months the first time, then incremental with an overlap), then
  * enrichment and transfer matching. Webhooks only trigger it; the data always comes from the API.
  */
@@ -242,7 +242,7 @@ export class SyncService {
 
   /**
    * Provider bills of the connection's cards, at most once per BILLS_REFRESH_HOURS: the Bills
-   * product allows 30 calls a month per institution (PLAN section 3). A failure here never
+   * product allows 30 calls a month per institution (docs/architecture.md). A failure here never
    * fails the sync, since bills are also derived from transactions. Returns the accounts whose
    * bills were read.
    */

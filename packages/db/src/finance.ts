@@ -117,8 +117,8 @@ export function enrichTransaction(
 }
 
 /**
- * Pairs transfers between the workspace's own accounts around [from, to] (docs/PLAN.md section
- * 6) and gives both legs the transfer or card-payment category, unless a person chose one.
+ * Pairs transfers between the workspace's own accounts around [from, to] (docs/architecture.md)
+ * and gives both legs the transfer or card-payment category, unless a person chose one.
  * Returns how many pairs it created.
  */
 export async function applyTransferMatching(

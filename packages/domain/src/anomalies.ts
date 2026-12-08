@@ -4,9 +4,9 @@ import { monthOf } from './months.js';
 import { foldText } from './text.js';
 
 /**
- * Anomaly alerts (Phase 7, docs/PLAN.md): duplicate charges, subscription price increases and
- * bank fees (IOF, interest, late fees). Pure functions over the household's movements; the
- * worker turns findings into notifications, deduplicated by `key`.
+ * Anomaly alerts: duplicate charges, subscription price increases and bank fees (IOF, interest,
+ * late fees). Pure functions over the household's movements; the worker turns findings into
+ * notifications, deduplicated by `key`.
  */
 export interface Movement {
   id: string;

@@ -19,7 +19,7 @@ export interface TransferMatchOptions {
 
 /**
  * Pairs money leaving one of the household's accounts with the same amount arriving on another
- * of its accounts within a few days (docs/PLAN.md section 6). Without this, paying the card bill
+ * of its accounts within a few days (docs/architecture.md). Without this, paying the card bill
  * counts twice: once as the purchases on the card, once as the payment from checking.
  *
  * Greedy and deterministic: outflows in date order, each takes the closest unpaired inflow of

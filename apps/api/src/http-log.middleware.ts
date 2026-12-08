@@ -14,7 +14,7 @@ interface LoggedResponse {
 /**
  * One access line per request at `debug` level, off with the default `log` level. It includes
  * the client IP as Express resolved it (trust proxy), which is personal data: enable debug logs
- * only while diagnosing, never permanently in production (PLAN section 12).
+ * only while diagnosing, never permanently in production (docs/architecture.md).
  */
 export function httpLogMiddleware(logger = new Logger('Http')) {
   return (request: LoggedRequest, response: LoggedResponse, next: () => void): void => {
