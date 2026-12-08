@@ -8,8 +8,13 @@ export function foldText(value: string): string {
     .trim();
 }
 
-const INSTALLMENT_SUFFIX = /\s*(?:-\s*)?(?:parc(?:ela)?\.?\s*)?\(?\d{1,2}\s*\/\s*\d{1,2}\)?\s*$/i;
-const CARD_MASK = /\s*\*{0,4}\d{4}\s*$/;
+/**
+ * Both suffixes start at their first non-space character: a leading `\s*` would make every space
+ * of a run a new start position, which is quadratic on a long run of spaces. The space left
+ * before the suffix is trimmed afterwards.
+ */
+const INSTALLMENT_SUFFIX = /(?:-\s*)?(?:parc(?:ela)?\.?\s*)?\(?\d{1,2}\s*\/\s*\d{1,2}\)?\s*$/i;
+const CARD_MASK = /\*{0,4}\d{4}\s*$/;
 
 function titleCase(value: string): string {
   return value.toLowerCase().replace(/(^|[\s/*-])(\p{L})/gu, (_, start: string, letter: string) => {
@@ -23,7 +28,7 @@ function titleCase(value: string): string {
  */
 export function cleanDescription(raw: string): string {
   let text = raw.replace(/\s+/g, ' ').trim();
-  text = text.replace(INSTALLMENT_SUFFIX, '').replace(CARD_MASK, '').trim() || raw.trim();
+  text = text.replace(INSTALLMENT_SUFFIX, '').trimEnd().replace(CARD_MASK, '').trim() || raw.trim();
   const letters = text.replace(/[^\p{L}]/gu, '');
   if (letters.length >= 3 && letters === letters.toUpperCase()) text = titleCase(text);
   return text;
