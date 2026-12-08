@@ -38,7 +38,10 @@ import { RealtimePublisher } from '../realtime/realtime.publisher.js';
 
 export interface SyncOutcome {
   status: 'SUCCEEDED' | 'FAILED' | 'SKIPPED';
-  /** Set when the sync succeeded, so the caller can queue the workspace's alerts. */
+  /**
+   * Set when data was written (a full success, or a run that refused some accounts' reads), so
+   * the caller can queue the workspace's alerts.
+   */
   workspaceId?: string;
   accountsUpserted: number;
   transactionsUpserted: number;
@@ -136,19 +139,30 @@ export class SyncService {
       );
 
       let transactionsUpserted = 0;
+      /** Accounts whose transaction read was refused as incomplete: nothing written for them. */
+      const refused: string[] = [];
       for (const account of accounts) {
         if (readsTransactions(capabilities, account.type)) {
           const transactions = await readAllTransactions(
             reader,
             { externalId: account.externalId ?? '', type: account.type },
             { from, to: today },
-          );
-          transactionsUpserted += await withTenant(
-            this.db,
-            scope,
-            (tx) => this.upsertTransactions(tx, connection.workspaceId, account.id, transactions),
-            { timeout: WRITE_TIMEOUT_MS },
-          );
+          ).catch((error: unknown) => {
+            if (!(error instanceof IncompleteReadError)) throw error;
+            return null;
+          });
+          if (transactions) {
+            transactionsUpserted += await withTenant(
+              this.db,
+              scope,
+              (tx) => this.upsertTransactions(tx, connection.workspaceId, account.id, transactions),
+              { timeout: WRITE_TIMEOUT_MS },
+            );
+          } else {
+            // The other accounts, bills and transfer matching still run; the run fails at the end.
+            this.logger.warn(`Transactions of account ${account.id} refused: paging did not end`);
+            refused.push(account.id);
+          }
         }
         if (!account.closingDay || !account.dueDay) {
           const fresh = providerAccounts.find(
@@ -183,40 +197,60 @@ export class SyncService {
       );
 
       const now = new Date();
+      const complete = refused.length === 0;
+      const errorCode = complete ? undefined : IncompleteReadError.CODE;
       await withTenant(this.db, scope, async (tx) => {
         await tx.connection.update({
           where: { id: connectionId },
           data: {
-            status: item.status,
-            statusDetail: item.statusDetail,
             institutionName: item.institutionName,
             institutionImageUrl: item.institutionImageUrl,
             consentExpiresAt: item.consentExpiresAt,
-            lastSyncAt: now,
-            historySyncedAt: connection.historySyncedAt ?? now,
+            // An incomplete run does not move the window: the refused history is read again.
+            ...(complete
+              ? {
+                  status: item.status,
+                  statusDetail: item.statusDetail,
+                  lastSyncAt: now,
+                  historySyncedAt: connection.historySyncedAt ?? now,
+                }
+              : { status: 'ERROR' as const, statusDetail: errorCode }),
           },
         });
         await tx.syncRun.update({
           where: { id: run.id },
           data: {
-            status: 'SUCCEEDED',
+            status: complete ? 'SUCCEEDED' : 'FAILED',
             finishedAt: now,
             accountsUpserted: accounts.length,
             transactionsUpserted,
+            ...(complete ? {} : { errorCode }),
           },
         });
       });
 
       await this.realtime.publish(connection.workspaceId, 'sync:progress', {
         connectionId,
-        status: 'finished',
-        transactionsUpserted,
+        ...(complete ? { status: 'finished', transactionsUpserted } : { status: 'failed' }),
       });
       await this.realtime.publish(connection.workspaceId, 'transactions:changed', {
         reason: 'sync',
       });
       for (const accountId of billAccounts) {
         await this.realtime.publish(connection.workspaceId, 'bill:updated', { accountId });
+      }
+      if (!complete) {
+        this.logger.error(
+          `Sync of connection ${connectionId} (${trigger}) incomplete: ${String(refused.length)} accounts refused`,
+        );
+        // Not retried by BullMQ: the reconcile job tries again, since lastSyncAt did not move.
+        return {
+          status: 'FAILED',
+          workspaceId: connection.workspaceId,
+          accountsUpserted: accounts.length,
+          transactionsUpserted,
+          errorCode,
+        };
       }
       this.logger.log(
         `Synced connection ${connectionId} (${trigger}): ${String(accounts.length)} accounts, ${String(transactionsUpserted)} transactions`,
@@ -508,6 +542,16 @@ function refreshedText(
   };
 }
 
+/** A transactions read whose paging did not end: refused, never written as complete. */
+class IncompleteReadError extends ProviderError {
+  static readonly CODE = 'PROVIDER_UNAVAILABLE';
+
+  constructor(message: string) {
+    super(IncompleteReadError.CODE, false, message);
+    this.name = 'IncompleteReadError';
+  }
+}
+
 /** Every page of one transactions read, kept in memory so the write stays one transaction. */
 async function readAllTransactions(
   reader: ConnectionReader,
@@ -526,7 +570,7 @@ async function readAllTransactions(
   }
   // A partial read is never written as if it were complete. Not retryable: a retry would re-read
   // the same history against the provider's limits; the daily reconcile tries again.
-  throw new ProviderError('PROVIDER_UNAVAILABLE', false, 'Transaction paging did not end');
+  throw new IncompleteReadError('Transaction paging did not end');
 }
 
 /** Balance columns from a reported balance; nothing when the provider reported none. */

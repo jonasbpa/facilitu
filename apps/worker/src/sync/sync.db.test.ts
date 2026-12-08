@@ -59,8 +59,8 @@ class FakeConnector implements BankConnector {
     events: ['polling'],
   };
   failure: ProviderError | null = null;
-  /** Answers the same page token forever. */
-  stuckPaging = false;
+  /** Accounts whose reads answer the same page token forever. */
+  stuckPaging = new Set<string>();
   pageCalls = 0;
   checkingBalance: ProviderAccount['balance'] = {
     cents: 500_000,
@@ -113,7 +113,7 @@ class FakeConnector implements BankConnector {
 
   private page(account: ProviderAccountRef, request: SyncRequest) {
     this.pageCalls += 1;
-    if (this.stuckPaging) return { items: [], nextPageToken: 'same' };
+    if (this.stuckPaging.has(account.externalId)) return { items: [], nextPageToken: 'same' };
     const index = Number(request.pageToken ?? 0);
     if (index === 0) this.ranges.push({ from: request.from, to: request.to });
     const all = this.transactions[account.externalId] ?? [];
@@ -406,14 +406,73 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(provider.ranges).toEqual([]);
   });
 
-  it('stops on a page token that does not advance and writes nothing for it', async () => {
-    provider.stuckPaging = true;
+  it('refuses an account whose paging does not end and still finishes the rest', async () => {
+    provider.stuckPaging.add('acc-checking');
+    provider.transactions = {
+      'acc-checking': [tx({ externalId: 'chk-1' })],
+      'acc-card': [tx({ externalId: 'card-1', amountCents: -4_500, descriptionRaw: 'PADARIA' })],
+    };
+    provider.bills = [
+      {
+        externalId: 'bill-1',
+        dueDate: '2026-11-10',
+        totalCents: 4_500,
+        minimumPaymentCents: null,
+        financeCharges: [],
+      },
+    ];
     const outcome = await sync.syncConnection(connectionId, 'INITIAL');
-    expect(outcome).toMatchObject({ status: 'FAILED', errorCode: 'PROVIDER_UNAVAILABLE' });
-    expect(provider.pageCalls).toBe(2);
-    expect(await transactions()).toEqual([]);
+    expect(outcome).toMatchObject({
+      status: 'FAILED',
+      errorCode: 'PROVIDER_UNAVAILABLE',
+      workspaceId,
+      accountsUpserted: 2,
+      transactionsUpserted: 1,
+    });
+    // The stalled cursor was read twice, not up to the page limit.
+    expect(provider.pageCalls).toBe(3);
+    // Nothing of the refused account; the card, its bills and the events still went through.
+    expect((await transactions()).map((row) => row.externalId)).toEqual(['card-1']);
+    expect(provider.billCalls).toBe(1);
+    const bills = await withTenant(db, { workspaceId, userId: null }, (t) =>
+      t.creditCardBill.findMany(),
+    );
+    expect(bills.map((bill) => bill.externalId)).toEqual(['bill-1']);
+    expect(events.map((e) => e.event)).toEqual(
+      expect.arrayContaining(['transactions:changed', 'bill:updated']),
+    );
+    expect(
+      events
+        .filter((e) => e.event === 'sync:progress')
+        .map((e) => (e.payload as { status: string }).status),
+    ).toEqual(['started', 'failed']);
+
+    // The window did not move: the next run reads the refused history again in full.
     const connection = await db.connection.findUniqueOrThrow({ where: { id: connectionId } });
-    expect(connection.historySyncedAt).toBeNull();
+    expect(connection).toMatchObject({
+      status: 'ERROR',
+      statusDetail: 'PROVIDER_UNAVAILABLE',
+      lastSyncAt: null,
+      historySyncedAt: null,
+    });
+    const run = await withTenant(db, { workspaceId, userId: null }, (t) =>
+      t.syncRun.findFirstOrThrow({ orderBy: { startedAt: 'desc' } }),
+    );
+    expect(run).toMatchObject({ status: 'FAILED', errorCode: 'PROVIDER_UNAVAILABLE' });
+
+    provider.stuckPaging.clear();
+    provider.ranges = [];
+    expect(await sync.syncConnection(connectionId, 'SCHEDULED')).toMatchObject({
+      status: 'SUCCEEDED',
+    });
+    const [retried] = provider.ranges;
+    expect((Date.parse(retried?.to ?? '') - Date.parse(retried?.from ?? '')) / 86_400_000).toBe(
+      365,
+    );
+    expect((await transactions()).map((row) => row.externalId)).toEqual(['card-1', 'chk-1']);
+    expect(await db.connection.findUniqueOrThrow({ where: { id: connectionId } })).toMatchObject({
+      status: 'UPDATED',
+    });
   });
 
   it('keeps the stored balance when the provider reports none', async () => {
