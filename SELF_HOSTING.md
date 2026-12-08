@@ -98,7 +98,9 @@ Generate `AI_KEY_SECRET` with `openssl rand -hex 32` and rerun Compose to enable
 
 ### Web Push
 
-Generate a VAPID key pair with `node scripts/generate-vapid-keys.mjs`. Run the helper wherever Node.js is available. Keep the private output local. Set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `.env`, rerun Compose, and enable alerts in the app on each browser. On iOS, open the installed web app from the Home Screen. Changing the pair requires enabling alerts again. [Web Push design notes](docs/adr/0016-installable-web-and-web-push.md)
+Generate a VAPID key pair with `node scripts/generate-vapid-keys.mjs`. Run the helper wherever Node.js is available. Keep the private output local. Set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `.env`, rerun Compose, and enable alerts in the app on each browser. On iOS, open the installed web app from the Home Screen. [Web Push design notes](docs/adr/0016-installable-web-and-web-push.md)
+
+If you rotate the key pair, update both values and rerun Compose to recreate the API and worker. In each previously subscribed browser, reload Facilitu and open **Configurações**. The old subscription can leave **Receber avisos neste aparelho** switched on. Turn it off if it is on, then turn it on to subscribe with the new key.
 
 ### Android
 
@@ -137,6 +139,6 @@ Check that the command succeeded before copying the dump to encrypted storage. A
 ### Upgrade
 
 1. Read the [release notes](https://github.com/jonasbpa/facilitu/releases) and [changelog](CHANGELOG.md), take a backup, and compare the new `.env.example` with your configuration.
-2. Get the new release's files. With a Git checkout, use `git fetch origin tag vX.Y.Z` and `git checkout vX.Y.Z` with the actual tag. Change `FACILITU_VERSION` to match without the leading `v`. Keep the same Compose project name and volumes.
+2. Get the new release's files. With a Git checkout, use `git fetch origin tag vX.Y.Z` and `git checkout vX.Y.Z` with the actual tag. If you extract a release archive into a new directory, copy your existing `.env` there and restrict access with `chmod 600 .env`. Change `FACILITU_VERSION` to match without the leading `v`. Keep the same Compose project name and volumes.
 3. Repeat the [pull and start commands](#run-a-released-version), or rebuild with the [source override](#build-from-your-checkout). Confirm that Compose finished migrations and services are healthy. Check `/api/health/ready` on your HTTPS origin, then sign in and check your data.
 4. For rollback, check schema compatibility before using older images. Image rollbacks leave migrated database schemas in place. If a migration prevents rollback, restore the pre-upgrade database and configuration with the matching older release. Writes made after that backup need separate recovery.
