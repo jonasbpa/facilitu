@@ -25,16 +25,23 @@ import { WORKER_CONFIG } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { DB } from '../db/db.module.js';
 import {
-  FINANCIAL_DATA_PROVIDER,
-  type FinancialDataProvider,
+  type ConnectionReader,
+  type ConnectorCapabilities,
   ProviderError,
+  type ProviderAccountRef,
   type ProviderTransaction,
-} from '../provider/financial-data-provider.js';
+  readsTransactions,
+  type SyncRequest,
+} from '../provider/connector.js';
+import { ConnectorRegistry } from '../provider/connector-registry.js';
 import { RealtimePublisher } from '../realtime/realtime.publisher.js';
 
 export interface SyncOutcome {
   status: 'SUCCEEDED' | 'FAILED' | 'SKIPPED';
-  /** Set when the sync succeeded, so the caller can queue the workspace's alerts. */
+  /**
+   * Set when data was written (a full success, or a run that refused some accounts' reads), so
+   * the caller can queue the workspace's alerts.
+   */
   workspaceId?: string;
   accountsUpserted: number;
   transactionsUpserted: number;
@@ -44,8 +51,8 @@ export interface SyncOutcome {
 /** Days between a PENDING row and the POSTED row that replaced it. */
 const STALE_PENDING_DAYS = 5;
 
-/** Provider bills are read at most this often per card. */
-const BILLS_REFRESH_HOURS = 20;
+/** A guard against a provider whose page tokens never end. */
+const MAX_PAGES = 1000;
 
 /** Long tenant transactions: a first sync writes up to a year of transactions per account. */
 const WRITE_TIMEOUT_MS = 120_000;
@@ -61,7 +68,7 @@ export class SyncService {
 
   constructor(
     @Inject(DB) private readonly db: PrismaClient,
-    @Inject(FINANCIAL_DATA_PROVIDER) private readonly provider: FinancialDataProvider,
+    @Inject(ConnectorRegistry) private readonly connectors: ConnectorRegistry,
     @Inject(WORKER_CONFIG) private readonly config: Env,
     private readonly realtime: RealtimePublisher,
   ) {}
@@ -84,14 +91,19 @@ export class SyncService {
     });
 
     try {
-      const item = await this.provider.getItem(connection.externalId);
-      const providerAccounts = await this.provider.listAccounts(connection.externalId);
+      const { reader, capabilities } = this.connectors.reader(connection);
+      const item = await reader.getItem();
+      const providerAccounts = await reader.listAccounts();
 
       const today = todayIn();
+      const historyDays = Math.min(
+        this.config.SYNC_HISTORY_DAYS,
+        capabilities.maxHistoryDays ?? Number.POSITIVE_INFINITY,
+      );
       const from: DateOnly =
         connection.historySyncedAt && connection.lastSyncAt
           ? addDays(toDateOnly(connection.lastSyncAt), -this.config.SYNC_OVERLAP_DAYS)
-          : addDays(today, -this.config.SYNC_HISTORY_DAYS);
+          : addDays(today, -historyDays);
 
       const accounts = await withTenant(this.db, scope, (tx) =>
         Promise.all(
@@ -110,17 +122,16 @@ export class SyncService {
                 name: account.name,
                 institutionName: item.institutionName,
                 number: account.number,
-                balanceCents: centsToDb(account.balanceCents),
-                balanceUpdatedAt: new Date(),
+                ...balanceData(account.balance),
                 creditLimitCents: nullableCents(account.creditLimitCents),
                 availableCreditCents: nullableCents(account.availableCreditCents),
                 closingDay: account.closingDay,
                 dueDay: account.dueDay,
               },
               // Names and days the household edited are kept; balances follow the bank.
+              // A missing balance keeps the stored one and its time.
               update: {
-                balanceCents: centsToDb(account.balanceCents),
-                balanceUpdatedAt: new Date(),
+                ...balanceData(account.balance),
                 creditLimitCents: nullableCents(account.creditLimitCents),
                 availableCreditCents: nullableCents(account.availableCreditCents),
                 number: account.number,
@@ -131,26 +142,40 @@ export class SyncService {
       );
 
       let transactionsUpserted = 0;
+      /** Accounts whose transaction read was refused as incomplete: nothing written for them. */
+      const refused: string[] = [];
       for (const account of accounts) {
-        const transactions = await this.provider.listTransactions(
-          { externalId: account.externalId ?? '', type: account.type },
-          { from, to: today },
-        );
-        transactionsUpserted += await withTenant(
-          this.db,
-          scope,
-          async (tx) => {
-            const upserted = await this.upsertTransactions(
-              tx,
-              connection.workspaceId,
-              account.id,
-              transactions,
+        if (readsTransactions(capabilities, account.type)) {
+          const transactions = await readAllTransactions(
+            reader,
+            { externalId: account.externalId ?? '', type: account.type },
+            { from, to: today },
+          ).catch((error: unknown) => {
+            if (!(error instanceof IncompleteReadError)) throw error;
+            return null;
+          });
+          if (transactions) {
+            transactionsUpserted += await withTenant(
+              this.db,
+              scope,
+              async (tx) => {
+                const upserted = await this.upsertTransactions(
+                  tx,
+                  connection.workspaceId,
+                  account.id,
+                  transactions,
+                );
+                await this.ignoreStalePending(tx, account.id, transactions, { from, to: today });
+                return upserted;
+              },
+              { timeout: WRITE_TIMEOUT_MS },
             );
-            await this.ignoreStalePending(tx, account.id, transactions, { from, to: today });
-            return upserted;
-          },
-          { timeout: WRITE_TIMEOUT_MS },
-        );
+          } else {
+            // The other accounts, bills and transfer matching still run; the run fails at the end.
+            this.logger.warn(`Transactions of account ${account.id} refused: paging did not end`);
+            refused.push(account.id);
+          }
+        }
         if (!account.closingDay || !account.dueDay) {
           const fresh = providerAccounts.find(
             (candidate) => candidate.externalId === account.externalId,
@@ -169,7 +194,12 @@ export class SyncService {
         }
       }
 
-      const billAccounts = await this.syncBills(connection.workspaceId, accounts);
+      const billAccounts = await this.syncBills(
+        reader,
+        capabilities,
+        connection.workspaceId,
+        accounts,
+      );
 
       await withTenant(
         this.db,
@@ -179,40 +209,60 @@ export class SyncService {
       );
 
       const now = new Date();
+      const complete = refused.length === 0;
+      const errorCode = complete ? undefined : IncompleteReadError.CODE;
       await withTenant(this.db, scope, async (tx) => {
         await tx.connection.update({
           where: { id: connectionId },
           data: {
-            status: item.status,
-            statusDetail: item.statusDetail,
             institutionName: item.institutionName,
             institutionImageUrl: item.institutionImageUrl,
             consentExpiresAt: item.consentExpiresAt,
-            lastSyncAt: now,
-            historySyncedAt: connection.historySyncedAt ?? now,
+            // An incomplete run does not move the window: the refused history is read again.
+            ...(complete
+              ? {
+                  status: item.status,
+                  statusDetail: item.statusDetail,
+                  lastSyncAt: now,
+                  historySyncedAt: connection.historySyncedAt ?? now,
+                }
+              : { status: 'ERROR' as const, statusDetail: errorCode }),
           },
         });
         await tx.syncRun.update({
           where: { id: run.id },
           data: {
-            status: 'SUCCEEDED',
+            status: complete ? 'SUCCEEDED' : 'FAILED',
             finishedAt: now,
             accountsUpserted: accounts.length,
             transactionsUpserted,
+            ...(complete ? {} : { errorCode }),
           },
         });
       });
 
       await this.realtime.publish(connection.workspaceId, 'sync:progress', {
         connectionId,
-        status: 'finished',
-        transactionsUpserted,
+        ...(complete ? { status: 'finished', transactionsUpserted } : { status: 'failed' }),
       });
       await this.realtime.publish(connection.workspaceId, 'transactions:changed', {
         reason: 'sync',
       });
       for (const accountId of billAccounts) {
         await this.realtime.publish(connection.workspaceId, 'bill:updated', { accountId });
+      }
+      if (!complete) {
+        this.logger.error(
+          `Sync of connection ${connectionId} (${trigger}) incomplete: ${String(refused.length)} accounts refused`,
+        );
+        // Not retried by BullMQ: the reconcile job tries again, since lastSyncAt did not move.
+        return {
+          status: 'FAILED',
+          workspaceId: connection.workspaceId,
+          accountsUpserted: accounts.length,
+          transactionsUpserted,
+          errorCode,
+        };
       }
       this.logger.log(
         `Synced connection ${connectionId} (${trigger}): ${String(accounts.length)} accounts, ${String(transactionsUpserted)} transactions`,
@@ -253,12 +303,14 @@ export class SyncService {
   }
 
   /**
-   * Provider bills of the connection's cards, at most once per BILLS_REFRESH_HOURS: the Bills
-   * product allows 30 calls a month per institution (docs/architecture.md). A failure here never
-   * fails the sync, since bills are also derived from transactions. Returns the accounts whose
-   * bills were read.
+   * Provider bills of the connection's cards, at most once per the connector's refresh window
+   * (Pluggy's Bills product allows 30 calls a month per institution, docs/architecture.md). A
+   * failure here never fails the sync, since bills are also derived from transactions. Returns
+   * the accounts whose bills were read.
    */
-  async syncBills(
+  private async syncBills(
+    reader: ConnectionReader,
+    capabilities: ConnectorCapabilities,
     workspaceId: string,
     accounts: readonly {
       id: string;
@@ -268,7 +320,8 @@ export class SyncService {
     }[],
     now = new Date(),
   ): Promise<string[]> {
-    const threshold = now.getTime() - BILLS_REFRESH_HOURS * 3_600_000;
+    if (!capabilities.bills || !reader.listBills) return [];
+    const threshold = now.getTime() - capabilities.bills.refreshHours * 3_600_000;
     const due = accounts.filter(
       (account) =>
         account.type === 'CREDIT_CARD' &&
@@ -278,7 +331,10 @@ export class SyncService {
     const synced: string[] = [];
     for (const account of due) {
       try {
-        const bills = await this.provider.listBills(account.externalId ?? '');
+        const bills = await reader.listBills({
+          externalId: account.externalId ?? '',
+          type: 'CREDIT_CARD',
+        });
         await withTenant(this.db, { workspaceId, userId: null }, async (tx) => {
           for (const bill of bills) {
             const data = {
@@ -560,6 +616,44 @@ function refreshedText(
         }
       : {}),
   };
+}
+
+/** A transactions read whose paging did not end: refused, never written as complete. */
+class IncompleteReadError extends ProviderError {
+  static readonly CODE = 'PROVIDER_UNAVAILABLE';
+
+  constructor(message: string) {
+    super(IncompleteReadError.CODE, false, message);
+    this.name = 'IncompleteReadError';
+  }
+}
+
+/** Every page of one transactions read, kept in memory so the write stays one transaction. */
+async function readAllTransactions(
+  reader: ConnectionReader,
+  account: ProviderAccountRef,
+  window: Pick<SyncRequest, 'from' | 'to'>,
+): Promise<ProviderTransaction[]> {
+  const transactions: ProviderTransaction[] = [];
+  let pageToken: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const result = await reader.listTransactions(account, { ...window, pageToken });
+    transactions.push(...result.items);
+    if (!result.nextPageToken) return transactions;
+    // A cursor that does not advance would re-read the same page until the limit.
+    if (result.nextPageToken === pageToken) break;
+    pageToken = result.nextPageToken;
+  }
+  // A partial read is never written as if it were complete. Not retryable: a retry would re-read
+  // the same history against the provider's limits; the daily reconcile tries again.
+  throw new IncompleteReadError('Transaction paging did not end');
+}
+
+/** Balance columns from a reported balance; nothing when the provider reported none. */
+function balanceData(balance: { cents: number; observedAt: Date } | null) {
+  return balance
+    ? { balanceCents: centsToDb(balance.cents), balanceUpdatedAt: balance.observedAt }
+    : {};
 }
 
 function nullableCents(value: number | null): bigint | null {
