@@ -16,7 +16,7 @@ Phases 1 to 8 are done: foundation, accounts and households with row-level secur
 - [Architecture decision records](docs/adr/)
 - [Design system](docs/design-system.md)
 - [Example CI deployment](deploy/README.md)
-- [Releases and changelog](https://github.com/jonasbpa/facilitu/releases)
+- [Changelog](CHANGELOG.md) and [releases](https://github.com/jonasbpa/facilitu/releases)
 - [Contributing](CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Private vulnerability reporting](SECURITY.md)
