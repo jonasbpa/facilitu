@@ -1,0 +1,106 @@
+#!/bin/sh
+# shellcheck shell=busybox
+# Entry point of the facilitu-backup image. See SELF_HOSTING.md#backups.
+set -u
+
+LIB_DIR=${LIB_DIR:-/usr/local/lib/facilitu-backup}
+export LIB_DIR
+# shellcheck source=deploy/backup/lib/common.sh
+. "$LIB_DIR/common.sh"
+
+usage() {
+  cat <<'EOF'
+Usage: facilitu-backup COMMAND
+
+Commands:
+  schedule   run a backup every day at BACKUP_SCHEDULE (UTC, default 05:35); the default command
+  run        run one backup now
+  restore    download, decrypt, verify and restore an archive (restore --help)
+  list       list the archives on the target
+  prune      delete archives older than the BACKUP_KEEP_*_DAYS limits
+  help       show this help
+
+Any other command runs as is, for example `age-keygen` or `rclone version`.
+EOF
+}
+
+# next_run: prints the epoch of the next time in BACKUP_SCHEDULE (HH:MM[,HH:MM...], UTC).
+next_run() {
+  _now=$(date -u +%s)
+  _day=$((_now - _now % 86400))
+  _best=
+  for _t in $(printf '%s' "${BACKUP_SCHEDULE:-05:35}" | tr ',' ' '); do
+    case "$_t" in
+      [0-2][0-9]:[0-5][0-9]) ;;
+      *) die "BACKUP_SCHEDULE must be HH:MM in UTC, comma separated (got $_t)" ;;
+    esac
+    _h=$(printf '%s' "$_t" | cut -d : -f 1 | sed 's/^0//')
+    _m=$(printf '%s' "$_t" | cut -d : -f 2 | sed 's/^0//')
+    [ "$_h" -le 23 ] || die "BACKUP_SCHEDULE hour out of range ($_t)"
+    _at=$((_day + _h * 3600 + _m * 60))
+    if [ "$_at" -le "$_now" ]; then
+      _at=$((_at + 86400))
+    fi
+    if [ -z "$_best" ] || [ "$_at" -lt "$_best" ]; then
+      _best=$_at
+    fi
+  done
+  [ -n "$_best" ] || die "BACKUP_SCHEDULE is empty"
+  echo "$_best"
+}
+
+schedule() {
+  next_run >/dev/null || exit 1
+  trap 'log "stopping"; exit 0' INT TERM
+  log "backup schedule: ${BACKUP_SCHEDULE:-05:35} UTC"
+  if is_true "${BACKUP_RUN_ON_START:-false}"; then
+    sh "$LIB_DIR/backup.sh" || log "backup failed"
+  fi
+  while :; do
+    _next=$(next_run) || exit 1
+    log "next backup at $(date -u -d "@$_next" +%Y-%m-%dT%H:%M:%SZ)"
+    # Sleep in short steps so a host suspend or clock change cannot push the run by a day.
+    while [ "$(date -u +%s)" -lt "$_next" ]; do
+      _left=$((_next - $(date -u +%s)))
+      [ "$_left" -gt 300 ] && _left=300
+      [ "$_left" -gt 0 ] || break
+      sleep "$_left" &
+      wait $!
+    done
+    sh "$LIB_DIR/backup.sh" || log "backup failed"
+  done
+}
+
+list() {
+  load_secrets
+  trap remove_run_dir EXIT
+  make_run_dir
+  setup_remote
+  for _tier in daily weekly monthly; do
+    rclone lsf --files-only --format 'tsp' --separator '  ' --include "$ARCHIVE_GLOB" \
+      "$REMOTE/$_tier" 2>/dev/null | sort | sed "s#  \\([^ ]*\\)\$#  $_tier/\\1#"
+  done
+}
+
+prune() {
+  load_secrets
+  trap remove_run_dir EXIT
+  make_run_dir
+  setup_remote
+  # shellcheck source=deploy/backup/lib/prune.sh
+  . "$LIB_DIR/prune.sh"
+  prune_all || die "pruning failed"
+}
+
+case "${1:-schedule}" in
+  schedule) schedule ;;
+  run) exec sh "$LIB_DIR/backup.sh" ;;
+  restore)
+    shift
+    exec sh "$LIB_DIR/restore.sh" "$@"
+    ;;
+  list) list ;;
+  prune) prune ;;
+  help | -h | --help) usage ;;
+  *) exec "$@" ;;
+esac
