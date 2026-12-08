@@ -3,8 +3,8 @@ name: Deploy
 # Push to main: run CI, build the four arm64 images natively, stream them to the server over SSH
 # (no registry) and roll out with deploy/deploy.sh. The deploy job is skipped until the repository
 # variable DEPLOY_ENABLED is set to "true" (see deploy/README.md for the secrets it needs).
-# A push that only touches docs runs nothing. One that only touches the mobile app or the workflows
-# runs CI but no rollout, since the server would get the same images. A manual run always deploys.
+# A push that only touches docs runs nothing. Mobile-only and workflow-only changes run CI without
+# a rollout, except apps/mobile/eas.json, which affects the web image. A manual run always deploys.
 on:
   push:
     branches: [main]
@@ -44,7 +44,9 @@ jobs:
           server=true
           # A manual run, or a base that no longer exists (new branch, force push), always deploys.
           if [ "$EVENT" = push ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            affected=$(git diff --name-only "$BEFORE" "$GITHUB_SHA"               | grep -vE '^(apps/mobile/|docs/|\.github/)|\.md$' || true)
+            affected=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" | awk '
+              $0 == "apps/mobile/eas.json" || $0 !~ /^(apps\/mobile\/|docs\/|\.github\/)|\.md$/'
+            )
             if [ -z "$affected" ]; then server=false; fi
           fi
           echo "server=$server" >> "$GITHUB_OUTPUT"
