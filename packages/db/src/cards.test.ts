@@ -90,8 +90,8 @@ function fakeTx(bills: ReturnType<typeof providerBill>[], extra: typeof rows = [
     account: { findMany: () => Promise.resolve([account]) },
     transaction: {
       // The second query reads bill payments from bank accounts: none in these cases.
-      findMany: (args: { where: { account?: unknown } }) =>
-        Promise.resolve(args.where.account ? [] : [...rows, ...extra]),
+      findMany: (args: { where: { account?: unknown; transferPairId?: unknown } }) =>
+        Promise.resolve(args.where.account || args.where.transferPairId ? [] : [...rows, ...extra]),
     },
     creditCardBill: { findMany: () => Promise.resolve(bills) },
   } as unknown as Tx;

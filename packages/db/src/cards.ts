@@ -134,9 +134,18 @@ export async function loadCardStates(
     tx.creditCardBill.findMany({
       where: { workspaceId, accountId: { in: accounts.map((account) => account.id) } },
     }),
-    loadBankBillPayments(tx, workspaceId, since),
+    loadBankBillPayments(tx, workspaceId, since, today),
   ]);
   const { duplicates, replacements } = pendingPaymentDuplicates(rows);
+  // The pair each card credit carries, inherited from the PENDING copy it replaced.
+  const pairOf = new Map<string, string>();
+  for (const row of rows) {
+    const pairId = row.transferPairId ?? replacements.get(row.id) ?? null;
+    if (pairId && row.amountCents > 0n && !duplicates.has(row.id)) pairOf.set(row.id, pairId);
+  }
+  const debitDateOfPair = await loadPairedDebitDates(tx, workspaceId, [
+    ...new Set(pairOf.values()),
+  ]);
 
   const daysByAccount = new Map(accounts.map((account) => [account.id, daysOf(account)]));
   const installmentRows: InstallmentMovement[] = [];
@@ -154,8 +163,7 @@ export async function loadCardStates(
       // the bank tags as a bill payment counts even before an outflow pairs with it.
       isPayment:
         amountCents > 0 &&
-        (row.transferPairId !== null ||
-          replacements.has(row.id) ||
+        (pairOf.has(row.id) ||
           row.category?.key === 'card_payment' ||
           isStructuredCardPayment(row)),
       categoryId: row.categoryId,
@@ -177,6 +185,28 @@ export async function loadCardStates(
         installmentNumber: parsed.number,
         totalInstallments: parsed.total,
       });
+    }
+  }
+  // A payment belongs to the bill that closed before the money left the bank, even when the
+  // card side is dated later (Inter, or a debit on the 30th credited on the 2nd): the credit
+  // takes the debit's date. An unpaired credit takes the date of the debit it accounts for.
+  const unpairedCredits = [...movements.entries()].flatMap(([accountId, list]) =>
+    list
+      .filter((movement) => movement.isPayment && !pairOf.has(movement.id))
+      .map((movement) => ({ ...movement, accountId })),
+  );
+  const { remaining: openBankPayments, debitDateOfCredit } = withoutCountedCredits(
+    bankPayments,
+    unpairedCredits,
+    accounts,
+  );
+  for (const list of movements.values()) {
+    for (const movement of list) {
+      if (!movement.isPayment) continue;
+      const pairId = pairOf.get(movement.id);
+      const debitDate =
+        (pairId ? debitDateOfPair.get(pairId) : undefined) ?? debitDateOfCredit.get(movement.id);
+      if (debitDate && debitDate < movement.date) movement.date = debitDate;
     }
   }
   const plans = groupInstallments(installmentRows, daysByAccount);
@@ -312,39 +342,14 @@ export async function loadCardStates(
     };
   });
 
-  // A card credit already counted on the card is the payment a bank debit made: that debit is
-  // not counted again. A POSTED credit that replaced a paired PENDING one keeps that pairing.
-  const paired = new Set(
-    rows
-      .filter((row) => row.transferPairId !== null || replacements.get(row.id) === true)
-      .map((row) => row.id),
-  );
-  const unpairedCredits = [...movements.entries()].flatMap(([accountId, list]) =>
-    list
-      .filter((movement) => movement.isPayment && !paired.has(movement.id))
-      .map((movement) => ({ ...movement, accountId })),
-  );
-  // What each bill already has from the card side, with overpayments carried forward, so a
-  // bank debit is weighed against what is really left of the bill.
-  const cardPaid = new Map<CardBill, number>();
+  const evidence = assignBankPayments(states, accounts, openBankPayments, today);
   for (const state of states) {
-    const settled = state.bills.filter((bill) => bill.source !== 'PROJECTED');
-    const carried = carryOverpayments(settled);
-    settled.forEach((bill, index) => cardPaid.set(bill, carried[index] ?? bill.paidCents));
-  }
-  const evidence = assignBankPayments(
-    cardPaid,
-    states,
-    accounts,
-    withoutCountedCredits(bankPayments, unpairedCredits, accounts),
-    today,
-  );
-  for (const state of states) {
-    const days = state.days;
-    if (!days) continue;
-    const paymentsTracked =
-      (movements.get(state.accountId) ?? []).some((movement) => movement.isPayment) ||
-      state.bills.some((bill) => (evidence.get(bill) ?? 0) > 0);
+    if (!state.days) continue;
+    // The card's feed shows payments: then its past bills can be overdue. A bank debit only
+    // vouches for the bill it paid, never for older bills of a feed without payments.
+    const cardTracked = (movements.get(state.accountId) ?? []).some(
+      (movement) => movement.isPayment,
+    );
     const settled = state.bills.filter((bill) => bill.source !== 'PROJECTED');
     const paid = carryOverpayments(
       settled.map((bill) => ({
@@ -353,13 +358,14 @@ export async function loadCardStates(
       })),
     );
     settled.forEach((bill, index) => {
+      const tracked = cardTracked || (evidence.get(bill) ?? 0) > 0;
       bill.paidCents = paid[index] ?? bill.paidCents;
       bill.status = billStatus(
         bill,
         today,
         bill.totalCents,
         bill.paidCents,
-        paymentsTracked,
+        tracked,
         bill.minimumPaymentCents,
       );
     });
@@ -387,22 +393,25 @@ interface BankBillPayment {
 
 /**
  * Money that left one of the household's bank accounts to pay a card bill and has not paired
- * with a card credit yet (docs/architecture.md, "Card bill payments").
+ * with a card credit yet (docs/architecture.md, "Card bill payments"). Only settled debits up
+ * to `today`: a scheduled payment (PENDING) or one typed with a future date has not paid yet.
  */
 async function loadBankBillPayments(
   tx: Tx,
   workspaceId: string,
   since: Date,
+  today: DateOnly,
 ): Promise<BankBillPayment[]> {
   const rows = await tx.transaction.findMany({
     where: {
       workspaceId,
       account: { type: { not: 'CREDIT_CARD' } },
       amountCents: { lt: 0 },
+      status: 'POSTED',
       transferPairId: null,
       isSplit: false,
       ignored: false,
-      date: { gte: since },
+      date: { gte: since, lte: fromDateOnly(today) },
       OR: [
         { providerCategory: { equals: 'Credit card payment', mode: 'insensitive' } },
         { category: { key: 'card_payment' } },
@@ -431,12 +440,30 @@ async function loadBankBillPayments(
     }));
 }
 
+/** Date of the bank-side leg of each transfer pair (the debit that paid a card). */
+async function loadPairedDebitDates(
+  tx: Tx,
+  workspaceId: string,
+  pairIds: readonly string[],
+): Promise<Map<string, DateOnly>> {
+  if (pairIds.length === 0) return new Map();
+  const legs = await tx.transaction.findMany({
+    where: { workspaceId, transferPairId: { in: [...pairIds] }, amountCents: { lt: 0 } },
+    select: { transferPairId: true, date: true },
+  });
+  const dates = new Map<string, DateOnly>();
+  for (const leg of legs) {
+    if (leg.transferPairId) dates.set(leg.transferPairId, toDateOnly(leg.date));
+  }
+  return dates;
+}
+
 /**
  * PENDING credits on a card that the bank settled as another POSTED credit of the same amount
  * (C6: "Inclusao de Pagamento" PENDING, then "Pagamento recebido"). Only payment-like credits:
  * two purchases of the same amount are common, two payments of the same amount days apart are
- * the same payment. The PENDING one is dropped, even when it was paired; its POSTED replacement
- * counts as the payment, marked `true` when it inherits the PENDING row's pair.
+ * the same payment, unless each paired with its own debit. The PENDING one is dropped; its
+ * POSTED replacement counts as the payment and inherits the PENDING row's pair id, if any.
  */
 function pendingPaymentDuplicates(
   rows: readonly {
@@ -451,7 +478,7 @@ function pendingPaymentDuplicates(
     transferPairId: string | null;
     category: { key: string | null } | null;
   }[],
-): { duplicates: Set<string>; replacements: Map<string, boolean> } {
+): { duplicates: Set<string>; replacements: Map<string, string | null> } {
   const paymentLike = rows.filter(
     (row) =>
       row.amountCents > 0n &&
@@ -459,7 +486,7 @@ function pendingPaymentDuplicates(
         cardCreditKind({ ...row, categoryKey: row.category?.key ?? null }) === 'PAYMENT'),
   );
   const duplicates = new Set<string>();
-  const replacements = new Map<string, boolean>();
+  const replacements = new Map<string, string | null>();
   for (const row of paymentLike) {
     if (row.status !== 'PENDING') continue;
     const posted = paymentLike.find(
@@ -475,39 +502,45 @@ function pendingPaymentDuplicates(
     );
     if (!posted) continue;
     duplicates.add(row.id);
-    replacements.set(posted.id, row.transferPairId !== null);
+    replacements.set(posted.id, posted.transferPairId ?? row.transferPairId);
   }
   return { duplicates, replacements };
 }
 
 /**
  * Bank debits whose card credit already arrived but has not paired yet (matching runs after
- * every account is synced). Each credit accounts for one debit of its amount within a few
- * days, preferring a debit from the card's own bank login.
+ * every account is synced). Each credit accounts for one debit of its amount within a few days:
+ * from the card's own bank login first, or from a login with no card of its own, never a debit
+ * that is another card's own payment. Returns the debits left and, for each credit, the date
+ * of the debit it accounts for.
  */
 function withoutCountedCredits(
   payments: readonly BankBillPayment[],
   credits: readonly { id: string; accountId: string; date: DateOnly; amountCents: number }[],
   accounts: readonly CardAccountRow[],
-): BankBillPayment[] {
+): { remaining: BankBillPayment[]; debitDateOfCredit: Map<string, DateOnly> } {
   const connectionOf = new Map(accounts.map((account) => [account.id, account.connectionId]));
-  const edges = credits.flatMap((credit) =>
-    payments
+  const cardLogins = new Set(accounts.map((account) => account.connectionId).filter(Boolean));
+  const edges = credits.flatMap((credit) => {
+    const connectionId = connectionOf.get(credit.accountId) ?? null;
+    return payments
       .filter(
         (payment) =>
           credit.amountCents === -payment.amountCents &&
           Math.abs(daysBetween(credit.date, payment.date)) <= MAX_PAYMENT_LAG_DAYS,
       )
-      .map((payment) => {
-        const connectionId = connectionOf.get(credit.accountId) ?? null;
+      .flatMap((payment) => {
         const sameLogin = connectionId !== null && payment.connectionId === connectionId;
-        return {
-          credit,
-          payment,
-          rank: [sameLogin ? 0 : 1, Math.abs(daysBetween(credit.date, payment.date))],
-        };
-      }),
-  );
+        if (!sameLogin && payment.connectionId && cardLogins.has(payment.connectionId)) return [];
+        return [
+          {
+            credit,
+            payment,
+            rank: [sameLogin ? 0 : 1, Math.abs(daysBetween(credit.date, payment.date))],
+          },
+        ];
+      });
+  });
   edges.sort(
     (a, b) =>
       (a.rank[0] ?? 0) - (b.rank[0] ?? 0) ||
@@ -515,14 +548,17 @@ function withoutCountedCredits(
       a.credit.id.localeCompare(b.credit.id) ||
       a.payment.id.localeCompare(b.payment.id),
   );
-  const usedCredits = new Set<string>();
+  const debitDateOfCredit = new Map<string, DateOnly>();
   const counted = new Set<string>();
   for (const { credit, payment } of edges) {
-    if (usedCredits.has(credit.id) || counted.has(payment.id)) continue;
-    usedCredits.add(credit.id);
+    if (debitDateOfCredit.has(credit.id) || counted.has(payment.id)) continue;
+    debitDateOfCredit.set(credit.id, payment.date);
     counted.add(payment.id);
   }
-  return payments.filter((payment) => !counted.has(payment.id));
+  return {
+    remaining: payments.filter((payment) => !counted.has(payment.id)),
+    debitDateOfCredit,
+  };
 }
 
 /**
@@ -531,11 +567,11 @@ function withoutCountedCredits(
  * do, or the next bill when paid ahead of its closing. From the card's own bank login any
  * amount counts (partial and minimum payments); from another bank only the bill's total, what
  * is left of it, or its minimum, so an unrelated payment never settles the wrong card. Each
- * outflow pays one bill; two cards with the same amount each take their own. Returns the
+ * outflow pays one bill; two cards with the same amount each take their own. What is left of a
+ * bill always counts overpayments carried from older bills, card or bank side. Returns the
  * amount each bill receives.
  */
 function assignBankPayments(
-  cardPaid: ReadonlyMap<CardBill, number>,
   states: readonly CardState[],
   accounts: readonly CardAccountRow[],
   payments: readonly BankBillPayment[],
@@ -544,8 +580,30 @@ function assignBankPayments(
   const received = new Map<CardBill, number>();
   if (payments.length === 0) return received;
   const connectionOf = new Map(accounts.map((account) => [account.id, account.connectionId]));
-  const edges: { payment: BankBillPayment; bill: CardBill; sameLogin: boolean; rank: number[] }[] =
-    [];
+  const settledOf = new Map<CardBill, CardBill[]>();
+  for (const state of states) {
+    const settled = state.bills.filter((bill) => bill.source !== 'PROJECTED');
+    for (const bill of settled) settledOf.set(bill, settled);
+  }
+  /** What a bill has, with what older bills overpaid carried into it. */
+  const paidOf = (bill: CardBill) => {
+    const settled = settledOf.get(bill) ?? [bill];
+    const carried = carryOverpayments(
+      settled.map((each) => ({
+        totalCents: each.totalCents,
+        paidCents: each.paidCents + (received.get(each) ?? 0),
+      })),
+    );
+    return carried[settled.indexOf(bill)] ?? bill.paidCents;
+  };
+
+  const edges: {
+    payment: BankBillPayment;
+    bill: CardBill;
+    sameLogin: boolean;
+    ahead: boolean;
+    rank: number[];
+  }[] = [];
   for (const state of states) {
     if (!state.days) continue;
     const connectionId = connectionOf.get(state.accountId) ?? null;
@@ -558,16 +616,18 @@ function assignBankPayments(
         const amount = -payment.amountCents;
         const sameLogin = connectionId !== null && payment.connectionId === connectionId;
         if (!sameLogin && amount > bill.totalCents + AMOUNT_TOLERANCE_CENTS) continue;
-        const exact = fitsBill(amount, bill, cardPaid.get(bill) ?? bill.paidCents);
+        const ahead = payment.date < bill.closingDate;
+        const exact = fitsBill(amount, bill, paidOf(bill));
         edges.push({
           payment,
           bill,
           sameLogin,
+          ahead,
           rank: [
             sameLogin ? 0 : 1,
             // The bill that closed before the payment comes first, as for card credits; any
             // excess carries forward. Paying ahead only applies once that bill is paid.
-            payment.date >= bill.closingDate ? 0 : 1,
+            ahead ? 1 : 0,
             exact ? 0 : 1,
             Math.abs(daysBetween(bill.dueDate, payment.date)),
           ],
@@ -587,10 +647,12 @@ function assignBankPayments(
   // then the rest): go over the candidates until nothing more is assigned.
   for (let changed = true; changed;) {
     changed = false;
-    for (const { payment, bill, sameLogin } of edges) {
+    for (const { payment, bill, sameLogin, ahead } of edges) {
       if (used.has(payment.id)) continue;
-      const paid = (cardPaid.get(bill) ?? bill.paidCents) + (received.get(bill) ?? 0);
-      if (paid >= bill.totalCents - AMOUNT_TOLERANCE_CENTS) continue;
+      const paid = paidOf(bill);
+      // A same-login debit paid ahead is kept even when the bill owes nothing yet: like a card
+      // credit, it carries forward.
+      if (paid >= bill.totalCents - AMOUNT_TOLERANCE_CENTS && !(sameLogin && ahead)) continue;
       if (!sameLogin && !fitsBill(-payment.amountCents, bill, paid)) continue;
       used.add(payment.id);
       received.set(bill, (received.get(bill) ?? 0) - payment.amountCents);

@@ -119,8 +119,8 @@ export function billStatus(
   const minimumPaid =
     minimumPaymentCents !== null &&
     minimumPaymentCents > 0 &&
-    paidCents > 0 &&
-    paidCents >= minimumPaymentCents - PAID_TOLERANCE_CENTS;
+    // The whole minimum: the rounding tolerance only applies to the full bill.
+    paidCents >= minimumPaymentCents;
   // A due date on a weekend or bank holiday can be paid on the next business day.
   if (today > nextBusinessDay(bill.dueDate) && paymentsTracked && !minimumPaid) return 'OVERDUE';
   return 'CLOSED';
