@@ -10,3 +10,6 @@ services:
     image: ghcr.io/jonasbpa/facilitu-worker:${FACILITU_VERSION:?set FACILITU_VERSION to a release such as 0.1.0}
   web:
     image: ghcr.io/jonasbpa/facilitu-web:${FACILITU_VERSION:?set FACILITU_VERSION to a release such as 0.1.0}
+  # Optional; started only with the backup profile (SELF_HOSTING.md#backups).
+  backup:
+    image: ghcr.io/jonasbpa/facilitu-backup:${FACILITU_VERSION:?set FACILITU_VERSION to a release such as 0.1.0}
