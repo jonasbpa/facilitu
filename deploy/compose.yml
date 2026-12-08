@@ -162,8 +162,10 @@ services:
     profiles: [backup]
     environment:
       PGHOST: postgres
-      PGUSER: ${POSTGRES_USER:?}
-      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      # A dump-only role (SELF_HOSTING.md#backups) keeps the owner's credential out of this
+      # container; without one it falls back to the database owner.
+      PGUSER: ${BACKUP_PGUSER:-${POSTGRES_USER:?}}
+      PGPASSWORD: ${BACKUP_PGPASSWORD:-${POSTGRES_PASSWORD:?}}
       PGDATABASE: ${POSTGRES_DB:?}
       BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-05:35}
       BACKUP_RUN_ON_START: ${BACKUP_RUN_ON_START:-false}
@@ -188,6 +190,10 @@ services:
       BACKUP_PG_LOCK_TIMEOUT: ${BACKUP_PG_LOCK_TIMEOUT:-5s}
       BACKUP_RETRIES: ${BACKUP_RETRIES:-3}
       BACKUP_RETRY_DELAY: ${BACKUP_RETRY_DELAY:-60}
+      BACKUP_MAX_RUNTIME: ${BACKUP_MAX_RUNTIME:-3600}
+      BACKUP_WARN_ARCHIVE_BYTES: ${BACKUP_WARN_ARCHIVE_BYTES:-100000000}
+      BACKUP_MAX_ARCHIVE_BYTES: ${BACKUP_MAX_ARCHIVE_BYTES:-225000000}
+      BACKUP_MAX_TARGET_BYTES: ${BACKUP_MAX_TARGET_BYTES:-6000000000}
       # Off by default: Redis holds BullMQ queues and caches the app rebuilds (SELF_HOSTING.md).
       BACKUP_REDIS_RDB: ${BACKUP_REDIS_RDB:-false}
       BACKUP_REDIS_HOST: redis
