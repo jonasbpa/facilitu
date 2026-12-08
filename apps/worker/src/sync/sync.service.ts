@@ -41,6 +41,9 @@ export interface SyncOutcome {
   errorCode?: string;
 }
 
+/** Days between a PENDING row and the POSTED row that replaced it. */
+const STALE_PENDING_DAYS = 5;
+
 /** Provider bills are read at most this often per card. */
 const BILLS_REFRESH_HOURS = 20;
 
@@ -136,7 +139,16 @@ export class SyncService {
         transactionsUpserted += await withTenant(
           this.db,
           scope,
-          (tx) => this.upsertTransactions(tx, connection.workspaceId, account.id, transactions),
+          async (tx) => {
+            const upserted = await this.upsertTransactions(
+              tx,
+              connection.workspaceId,
+              account.id,
+              transactions,
+            );
+            await this.ignoreStalePending(tx, account.id, transactions, { from, to: today });
+            return upserted;
+          },
           { timeout: WRITE_TIMEOUT_MS },
         );
         if (!account.closingDay || !account.dueDay) {
@@ -400,6 +412,64 @@ export class SyncService {
       changed += 1;
     }
     return fresh.length + changed;
+  }
+
+  /**
+   * Some banks (Inter, C6) settle a PENDING transaction as a new POSTED one with another id, and
+   * the PENDING row would count twice. A PENDING row is ignored (kept, never deleted) only when
+   * the provider no longer returns it for a range it was just read for, and a POSTED row with
+   * the same amount within a few days took its place. If it was paired as a transfer, both legs
+   * are unpaired so the next matching pairs the POSTED row instead. Returns how many it ignored.
+   */
+  async ignoreStalePending(
+    tx: Tx,
+    accountId: string,
+    transactions: readonly ProviderTransaction[],
+    range: { from: DateOnly; to: DateOnly },
+  ): Promise<number> {
+    // An empty answer is more likely a provider hiccup than every pending row settling at once.
+    if (transactions.length === 0) return 0;
+    const returned = new Set(transactions.map((row) => row.externalId));
+    const pending = await tx.transaction.findMany({
+      where: {
+        accountId,
+        source: 'PROVIDER',
+        status: 'PENDING',
+        ignored: false,
+        externalId: { not: null },
+        date: { gte: fromDateOnly(range.from), lte: fromDateOnly(range.to) },
+      },
+      select: { id: true, externalId: true, date: true, amountCents: true, transferPairId: true },
+    });
+    const gone = pending.filter((row) => !returned.has(row.externalId ?? ''));
+    let ignored = 0;
+    for (const row of gone) {
+      const date = toDateOnly(row.date);
+      const replacement = await tx.transaction.findFirst({
+        where: {
+          accountId,
+          id: { not: row.id },
+          status: 'POSTED',
+          ignored: false,
+          amountCents: row.amountCents,
+          date: {
+            gte: fromDateOnly(addDays(date, -STALE_PENDING_DAYS)),
+            lte: fromDateOnly(addDays(date, STALE_PENDING_DAYS)),
+          },
+        },
+        select: { id: true },
+      });
+      if (!replacement) continue;
+      await tx.transaction.update({ where: { id: row.id }, data: { ignored: true } });
+      if (row.transferPairId) {
+        await tx.transaction.updateMany({
+          where: { transferPairId: row.transferPairId },
+          data: { transferPairId: null },
+        });
+      }
+      ignored += 1;
+    }
+    return ignored;
   }
 
   /** Removes transactions the provider deleted (webhook `transactions/deleted`). */

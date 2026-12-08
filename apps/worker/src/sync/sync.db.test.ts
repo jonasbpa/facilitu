@@ -396,6 +396,71 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(rows.find((row) => row.externalId === 'recv')?.operationType).toBe('PAGAMENTO_FATURA');
   });
 
+  it('ignores a PENDING row the bank replaced with a POSTED one, and pairs the new one', async () => {
+    provider.transactions = {
+      'acc-checking': [
+        tx({
+          externalId: 'pending',
+          date: recent(2),
+          amountCents: -64152,
+          status: 'PENDING',
+          descriptionRaw: 'Débito automático fatura - Débito Automático Fatura',
+          providerCategory: 'Transfers',
+        }),
+      ],
+      'acc-card': [
+        tx({
+          externalId: 'recv',
+          date: recent(2),
+          amountCents: 64152,
+          status: 'PENDING',
+          descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+          providerCategory: 'Transfer - Internal',
+        }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    expect(
+      (await transactions()).find((row) => row.externalId === 'pending')?.transferPairId,
+    ).toBeTruthy();
+
+    // Settled under another id: the PENDING one is no longer returned.
+    provider.transactions['acc-checking'] = [
+      tx({
+        externalId: 'posted',
+        date: recent(2),
+        amountCents: -64152,
+        descriptionRaw: 'Pagamento efetuado - Pagamento Fatura - TITULAR',
+        providerCategory: 'Transfers',
+      }),
+    ];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    const rows = await transactions();
+    const byId = (id: string) => rows.find((row) => row.externalId === id);
+    expect(byId('pending')).toMatchObject({ ignored: true, transferPairId: null });
+    expect(byId('posted')?.transferPairId).toBeTruthy();
+    expect(byId('posted')?.transferPairId).toBe(byId('recv')?.transferPairId);
+  });
+
+  it('keeps a PENDING row the provider still returns, or that nothing replaced', async () => {
+    provider.transactions = {
+      'acc-checking': [
+        tx({ externalId: 'still', date: recent(1), status: 'PENDING', amountCents: -1000 }),
+        tx({ externalId: 'gone', date: recent(1), status: 'PENDING', amountCents: -2000 }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    provider.transactions['acc-checking'] = [
+      tx({ externalId: 'still', date: recent(1), status: 'PENDING', amountCents: -1000 }),
+    ];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    const rows = await transactions();
+    expect(rows.map((row) => [row.externalId, row.ignored])).toEqual([
+      ['gone', false],
+      ['still', false],
+    ]);
+  });
+
   it('deletes what the provider deleted', async () => {
     provider.transactions = {
       'acc-checking': [tx({ externalId: 't1' }), tx({ externalId: 't2' })],
