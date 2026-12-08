@@ -247,7 +247,7 @@ export class AuthService {
       throw new ApiException('UNAUTHORIZED');
     }
 
-    const next = this.tokens.newRefreshSecret(session.id);
+    const next = this.tokens.newRefreshToken(session.id);
     const sessionExpiresAt = new Date(now.getTime() + this.config.SESSION_TTL_DAYS * DAY_MS);
     // Compare-and-swap: a concurrent refresh with the same token loses and gets a 401.
     const rotated = await this.prisma.session.updateMany({
@@ -564,7 +564,7 @@ export class AuthService {
     const me = await this.buildMe(userId, preferredWorkspaceId);
     const sessionExpiresAt = new Date(Date.now() + this.config.SESSION_TTL_DAYS * DAY_MS);
     const id = randomUUID();
-    const refresh = this.tokens.newRefreshSecret(id);
+    const refresh = this.tokens.newRefreshToken(id);
     await this.prisma.session.create({
       data: {
         id,

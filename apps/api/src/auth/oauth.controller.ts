@@ -50,7 +50,7 @@ const providerPipe = new ZodValidationPipe(oauthProviderSchema);
 @Controller('auth/oauth')
 export class OAuthController {
   constructor(
-    private readonly oauth: OAuthService,
+    private readonly socialSignIn: OAuthService,
     private readonly auth: AuthService,
     private readonly cookies: SessionCookies,
     @Inject(APP_CONFIG) private readonly config: Env,
@@ -64,7 +64,7 @@ export class OAuthController {
   @Public()
   @Get('providers')
   providers(): { providers: OAuthProviderName[] } {
-    return { providers: this.oauth.configured() };
+    return { providers: this.socialSignIn.configured() };
   }
 
   /** Answered like a login: a session, or a second-step challenge. */
@@ -78,7 +78,7 @@ export class OAuthController {
     @Client() client: ClientMeta,
     @Res({ passthrough: true }) response: CookieResponse,
   ): Promise<LoginResponse> {
-    const result = await this.oauth.exchange(body.code, client);
+    const result = await this.socialSignIn.exchange(body.code, client);
     if ('mfaRequired' in result) return result;
     return this.cookies.setSession(response, result, client);
   }
@@ -95,7 +95,7 @@ export class OAuthController {
     @Req() request: ApiRequest,
     @Client() client: ClientMeta,
   ): Promise<{ url: string }> {
-    return { url: await this.oauth.startUrl(provider, body, request.auth, client) };
+    return { url: await this.socialSignIn.startUrl(provider, body, request.auth, client) };
   }
 
   @Public()
@@ -105,7 +105,7 @@ export class OAuthController {
     @Query('state') state: string | undefined,
     @Res() response: RedirectResponse,
   ): Promise<void> {
-    const { redirect, nonce } = await this.oauth.begin(provider, state ?? '');
+    const { redirect, nonce } = await this.socialSignIn.begin(provider, state ?? '');
     response.cookie(OAUTH_NONCE_COOKIE, nonce, {
       httpOnly: true,
       secure: this.secure,
@@ -129,7 +129,7 @@ export class OAuthController {
     @Res() response: RedirectResponse,
   ): Promise<void> {
     const nonce = readCookie(request.headers.cookie, OAUTH_NONCE_COOKIE);
-    const target = await this.oauth.callback(provider, { code, state, error }, nonce);
+    const target = await this.socialSignIn.callback(provider, { code, state, error }, nonce);
     response.clearCookie(OAUTH_NONCE_COOKIE, {
       httpOnly: true,
       secure: this.secure,
@@ -145,7 +145,7 @@ export class OAuthController {
     @CurrentAuth() auth: AuthContext,
     @Param('provider', providerPipe) provider: OAuthProviderName,
   ): Promise<MeResponse> {
-    await this.oauth.unlink(auth.userId, provider);
+    await this.socialSignIn.unlink(auth.userId, provider);
     return this.auth.me(auth);
   }
 }
