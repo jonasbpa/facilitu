@@ -1,6 +1,7 @@
 # Production stack. The SSH deployment loads images as facilitu-<service>:<sha> and deploy.sh
-# promotes them to :current. Self-hosters build them with compose.self-host.yml. Compose reads
-# settings and secrets from .env (template: .env.example) for interpolation only.
+# promotes them to :current. Self-hosters build them with compose.self-host.yml or pull released
+# GHCR images with compose.release.yml. Compose reads settings and secrets from .env (template:
+# .env.example) for interpolation only.
 #
 # The host nginx (deploy/host/nginx/facilitu.conf) is the only way in: the api and web ports bind
 # to loopback, because Docker-published ports bypass the host firewall. PostgreSQL and Redis are
