@@ -18,6 +18,23 @@ allowBuilds:
   # Optional native speed-up for bullmq's msgpackr; the pure JS fallback is fine.
   msgpackr-extract: false
 
+# Security floors for transitive dependencies whose parents pin a vulnerable range.
+# Drop an entry once every parent allows the patched version on its own.
+overrides:
+  # prisma (@prisma/config) pins effect 3.20.0: GHSA-7589-6fvf-x4pw.
+  'effect@<3.22.1': ^3.22.1
+  # exceljs (archiver, unzipper) and expo (@expo/cli, @expo/fingerprint):
+  # GHSA-c6wh-w8c3-cv3g, GHSA-qxr8-q827-836c, GHSA-3g3m-2fjr-6pw4.
+  'glob@<14.0.6': ^14.0.6
+  # eslint, typescript-eslint, @expo/fingerprint, glob: GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249.
+  'minimatch@>=7.0.0 <11.0.8': ^11.0.8
+  # exceljs: GHSA-2756-j7rr-9464.
+  'unzipper@<0.12.4': ~0.12.4
+  # exceljs: GHSA-w5hq-g745-h8pq.
+  'uuid@<11.1.1': ~11.1.1
+  # engine.io-client pins ws ~8.21.0: GHSA-37g9-w4hg-h9qr.
+  'ws@>=8.0.0 <8.23.0': ^8.23.0
+
 # Shared versions for dependencies used by more than one workspace package.
 catalog:
   '@eslint/js': ^10.0.1
