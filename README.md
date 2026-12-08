@@ -77,7 +77,7 @@ Build the Android APK with Expo EAS for your own server. Set up your Expo projec
 
 - [Ask a question](https://github.com/jonasbpa/facilitu/discussions/categories/q-a) or [suggest an idea](https://github.com/jonasbpa/facilitu/discussions/categories/ideas).
 - [Report a bug](https://github.com/jonasbpa/facilitu/issues/new/choose), browse [open work](https://github.com/jonasbpa/facilitu/issues), or start with the [contributor guide](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md).
-- [Architecture and repository layout](docs/architecture.md) · [Architecture decisions](docs/adr/) · [Design system](docs/design-system.md)
+- [Architecture and repository layout](docs/architecture.md) · [Bank connectors](docs/connectors.md) · [Architecture decisions](docs/adr/) · [Design system](docs/design-system.md)
 - [Releases](https://github.com/jonasbpa/facilitu/releases) · [Changelog](CHANGELOG.md)
 
 Report vulnerabilities through the [private reporting process](SECURITY.md). Facilitu is licensed under [AGPL-3.0-or-later](LICENSE).

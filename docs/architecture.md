@@ -49,6 +49,8 @@ fetch from Pluggy ─► upsert by external id (bulk INSERT … ON CONFLICT) ─
 + daily reconcile job for missed webhooks, within the rate limits
 ```
 
+The worker reads each connection through the connector registered for its provider ([connectors.md](connectors.md)).
+
 Transfer matching is critical: without it, a card bill is counted twice (the purchases on the card and the payment from checking).
 
 ## Security and privacy baseline

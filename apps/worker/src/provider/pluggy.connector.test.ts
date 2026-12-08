@@ -1,20 +1,30 @@
-import type { Redis } from 'ioredis';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ProviderError } from './financial-data-provider.js';
-import { pluggyMappers, PluggyProvider } from './pluggy.provider.js';
+import { ProviderError, type SyncPage, type ProviderTransaction } from './connector.js';
+import { pluggyAmountCents, pluggyMappers, PluggyConnector } from './pluggy.connector.js';
+import { describeConnectorContract } from './testing/connector-contract.js';
+import {
+  memoryRedis,
+  PLUGGY_BASE_URL,
+  PLUGGY_ITEM_ID,
+  pluggyExpected,
+  pluggyFixtureFetch,
+} from './testing/pluggy-fixtures.js';
 
-function memoryRedis() {
-  const store = new Map<string, string>();
-  return {
-    get: vi.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
-    set: vi.fn((key: string, value: string) => {
-      store.set(key, value);
-      return Promise.resolve('OK');
-    }),
-    del: vi.fn((key: string) => Promise.resolve(store.delete(key) ? 1 : 0)),
-  } as unknown as Redis;
-}
+const connection = { id: 'conn-1', provider: 'pluggy', externalId: PLUGGY_ITEM_ID };
+
+describeConnectorContract('pluggy', () => ({
+  connector: new PluggyConnector({
+    clientId: 'id',
+    clientSecret: 'secret',
+    baseUrl: PLUGGY_BASE_URL,
+    redis: memoryRedis(),
+    fetch: pluggyFixtureFetch(),
+  }),
+  connection,
+  window: { from: '2026-10-01', to: '2026-11-06' },
+  expected: pluggyExpected,
+}));
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -73,27 +83,31 @@ describe('pluggyMappers', () => {
   });
 
   it('maps a card: negative balance, last digits, closing and due days', () => {
+    const observedAt = new Date('2026-11-05T12:00:00Z');
     expect(
-      pluggyMappers.account({
-        id: 'a',
-        type: 'CREDIT',
-        subtype: 'CREDIT_CARD',
-        name: 'Mastercard Black',
-        number: '5162-xxxx-xxxx-9876',
-        balance: 1500.5,
-        creditData: {
-          creditLimit: 10000,
-          availableCreditLimit: 8499.5,
-          balanceCloseDate: '2026-11-03T03:00:00.000Z',
-          balanceDueDate: '2026-11-10T03:00:00.000Z',
+      pluggyMappers.account(
+        {
+          id: 'a',
+          type: 'CREDIT',
+          subtype: 'CREDIT_CARD',
+          name: 'Mastercard Black',
+          number: '5162-xxxx-xxxx-9876',
+          balance: 1500.5,
+          creditData: {
+            creditLimit: 10000,
+            availableCreditLimit: 8499.5,
+            balanceCloseDate: '2026-11-03T03:00:00.000Z',
+            balanceDueDate: '2026-11-10T03:00:00.000Z',
+          },
         },
-      }),
+        observedAt,
+      ),
     ).toEqual({
       externalId: 'a',
       type: 'CREDIT_CARD',
       name: 'Mastercard Black',
       number: '9876',
-      balanceCents: -150050,
+      balance: { cents: -150050, currency: 'BRL', observedAt },
       creditLimitCents: 1000000,
       availableCreditCents: 849950,
       closingDay: 3,
@@ -122,9 +136,28 @@ describe('pluggyMappers', () => {
       totalInstallments: 10,
     });
   });
+
+  it('reports a missing balance as null, never zero', () => {
+    expect(pluggyMappers.account({ id: 'a', type: 'BANK', balance: null }).balance).toBeNull();
+    expect(pluggyMappers.account({ id: 'a', type: 'BANK' }).balance).toBeNull();
+    expect(pluggyMappers.account({ id: 'a', type: 'BANK', balance: 0 }).balance?.cents).toBe(0);
+  });
 });
 
-describe('PluggyProvider', () => {
+describe('pluggyAmountCents', () => {
+  it('uses the transaction type on bank accounts', () => {
+    expect(pluggyAmountCents(-212.45, 'DEBIT', 'CHECKING')).toBe(-21245);
+    expect(pluggyAmountCents(212.45, 'DEBIT', 'CHECKING')).toBe(-21245);
+    expect(pluggyAmountCents(2482.26, 'CREDIT', 'SAVINGS')).toBe(248226);
+  });
+
+  it('flips card amounts: purchases are positive at the provider', () => {
+    expect(pluggyAmountCents(159.2, 'CREDIT', 'CREDIT_CARD')).toBe(-15920);
+    expect(pluggyAmountCents(-500, undefined, 'CREDIT_CARD')).toBe(50000);
+  });
+});
+
+describe('PluggyConnector', () => {
   it('authenticates once, caches the API key and follows transaction cursors', async () => {
     const redis = memoryRedis();
     const calls: string[] = [];
@@ -148,32 +181,40 @@ describe('PluggyProvider', () => {
         }),
       );
     });
-    const provider = new PluggyProvider({
+    const provider = new PluggyConnector({
       clientId: 'id',
       clientSecret: 'secret',
       baseUrl: 'https://api.pluggy.test',
       redis,
       fetch: fetch,
     });
-    const rows = await provider.listTransactions(
-      { externalId: 'a', type: 'CHECKING' },
-      { from: '2026-10-01', to: '2026-11-05' },
-    );
-    expect(rows.map((row) => row.externalId)).toEqual(['t1', 't2']);
+    const reader = provider.reader({ id: 'c', provider: 'pluggy', externalId: 'i' });
+    const account = { externalId: 'a', type: 'CHECKING' as const };
+    const window = { from: '2026-10-01', to: '2026-11-05' };
+    const first: SyncPage<ProviderTransaction> = await reader.listTransactions(account, window);
+    expect(first.nextPageToken).toBeDefined();
+    const second = await reader.listTransactions(account, {
+      ...window,
+      pageToken: first.nextPageToken,
+    });
+    expect(second.nextPageToken).toBeUndefined();
+    expect([...first.items, ...second.items].map((row) => row.externalId)).toEqual(['t1', 't2']);
     expect(calls.filter((call) => call.startsWith('POST /auth'))).toHaveLength(1);
     expect(calls[1]).toBe('GET /v2/transactions?accountId=a&dateFrom=2026-10-01&dateTo=2026-11-05');
   });
 
   it('fails without credentials, before any request', async () => {
     const fetch = vi.fn();
-    const provider = new PluggyProvider({
+    const provider = new PluggyConnector({
       clientId: undefined,
       clientSecret: undefined,
       baseUrl: 'https://api.pluggy.test',
       redis: memoryRedis(),
       fetch: fetch,
     });
-    await expect(provider.getItem('x')).rejects.toMatchObject({
+    await expect(
+      provider.reader({ id: 'c', provider: 'pluggy', externalId: 'x' }).getItem(),
+    ).rejects.toMatchObject({
       code: 'PROVIDER_NOT_CONFIGURED',
       retryable: false,
     });
@@ -183,14 +224,17 @@ describe('PluggyProvider', () => {
   it('marks rate limits as retryable', async () => {
     const redis = memoryRedis();
     await redis.set('facilitu:pluggy:api-key', 'cached');
-    const provider = new PluggyProvider({
+    const provider = new PluggyConnector({
       clientId: 'id',
       clientSecret: 'secret',
       baseUrl: 'https://api.pluggy.test',
       redis,
       fetch: () => Promise.resolve(json({}, 429)),
     });
-    const error = await provider.getItem('x').catch((caught: unknown) => caught);
+    const error = await provider
+      .reader({ id: 'c', provider: 'pluggy', externalId: 'x' })
+      .getItem()
+      .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ProviderError);
     expect(error).toMatchObject({ code: 'PROVIDER_RATE_LIMITED', retryable: true });
   });
