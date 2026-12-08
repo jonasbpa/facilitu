@@ -22,6 +22,7 @@ export const workspaceNameSchema = z.string().trim().min(1).max(80);
 
 /** Opaque one-time token from an email link or an invite URL. */
 export const linkTokenSchema = z.string().min(20).max(200);
+export const bootstrapTokenSchema = z.string().trim().min(32).max(128);
 
 export const signupRequestSchema = z.object({
   name: personNameSchema,
@@ -30,8 +31,16 @@ export const signupRequestSchema = z.object({
   /** Required unless joining through an invite. */
   workspaceName: workspaceNameSchema.optional(),
   inviteToken: linkTokenSchema.optional(),
+  bootstrapToken: bootstrapTokenSchema.optional(),
 });
 export type SignupRequest = z.infer<typeof signupRequestSchema>;
+
+export const signupStatusSchema = z.object({
+  bootstrapRequired: z.boolean(),
+  /** Whether the instance can currently accept signups without an invite. */
+  signupOpen: z.boolean(),
+});
+export type SignupStatus = z.infer<typeof signupStatusSchema>;
 
 export const loginRequestSchema = z.object({
   email: emailSchema,

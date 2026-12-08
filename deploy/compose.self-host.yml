@@ -1,0 +1,26 @@
+# Compose override for building from a checkout. Paths are relative to deploy/compose.yml.
+services:
+  api:
+    # Inherits the invite-only signup default from compose.yml.
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: api
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: worker
+  migrate:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: migrate
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+      args:
+        ANDROID_PACKAGE: ${ANDROID_PACKAGE:-}
+        ANDROID_CERT_SHA256: ${ANDROID_CERT_SHA256:-}

@@ -3,8 +3,8 @@ name: Deploy
 # Push to main: run CI, build the four arm64 images natively, stream them to the server over SSH
 # (no registry) and roll out with deploy/deploy.sh. The deploy job is skipped until the repository
 # variable DEPLOY_ENABLED is set to "true" (see deploy/README.md for the secrets it needs).
-# A push that only touches docs runs nothing. One that only touches the mobile app or the workflows
-# runs CI but no rollout, since the server would get the same images. A manual run always deploys.
+# A push that only touches docs runs nothing. Mobile-only and workflow-only changes run CI without
+# a rollout, except apps/mobile/eas.json, which affects the web image. A manual run always deploys.
 on:
   push:
     branches: [main]
@@ -31,9 +31,10 @@ jobs:
     outputs:
       server: ${{ steps.diff.outputs.server }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - id: diff
         env:
@@ -43,26 +44,36 @@ jobs:
           server=true
           # A manual run, or a base that no longer exists (new branch, force push), always deploys.
           if [ "$EVENT" = push ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            affected=$(git diff --name-only "$BEFORE" "$GITHUB_SHA"               | grep -vE '^(apps/mobile/|docs/|\.github/)|\.md$' || true)
+            affected=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" | awk '
+              $0 == "apps/mobile/eas.json" || $0 !~ /^(apps\/mobile\/|docs\/|\.github\/)|\.md$/'
+            )
             if [ -z "$affected" ]; then server=false; fi
           fi
           echo "server=$server" >> "$GITHUB_OUTPUT"
 
   deploy:
     needs: [ci, changes]
-    if: vars.DEPLOY_ENABLED == 'true' && needs.changes.outputs.server == 'true'
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true' && needs.changes.outputs.server == 'true'
+    environment: production
     # The server is arm64; building on an arm64 runner avoids QEMU emulation.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
+    env:
+      DEPLOY_USER: ${{ vars.DEPLOY_USER || 'deploy' }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/srv/facilitu' }}
+      ANDROID_PACKAGE: ${{ vars.ANDROID_PACKAGE }}
+      ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       # One build per target; the shared build stage comes from the same gha cache scope, so it
       # is computed once. Images are exported as tarballs and never pushed to a registry.
       - name: Build api
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: deploy/Dockerfile
@@ -74,7 +85,7 @@ jobs:
           cache-to: type=gha,scope=facilitu,mode=max
 
       - name: Build worker
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: deploy/Dockerfile
@@ -85,7 +96,7 @@ jobs:
           cache-from: type=gha,scope=facilitu
 
       - name: Build migrate
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: deploy/Dockerfile
@@ -95,13 +106,26 @@ jobs:
           outputs: type=docker,dest=${{ runner.temp }}/migrate.tar
           cache-from: type=gha,scope=facilitu
 
+      # Preserve verification for the official Android build during the config move.
+      - name: Load official Android signing defaults
+        if: github.repository == 'jonasbpa/facilitu' && env.ANDROID_PACKAGE == '' && env.ANDROID_CERT_SHA256 == ''
+        run: |
+          node -e '
+            const { build } = require("./apps/mobile/eas.json");
+            console.log(`ANDROID_PACKAGE=${build.base.env.ANDROID_PACKAGE}`);
+            console.log(`ANDROID_CERT_SHA256=${build.production.env.ANDROID_CERT_SHA256}`);
+          ' >> "$GITHUB_ENV"
+
       - name: Build web
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: deploy/Dockerfile
           target: web
           platforms: linux/arm64
+          build-args: |
+            ANDROID_PACKAGE=${{ env.ANDROID_PACKAGE }}
+            ANDROID_CERT_SHA256=${{ env.ANDROID_CERT_SHA256 }}
           tags: facilitu-web:${{ github.sha }}
           outputs: type=docker,dest=${{ runner.temp }}/web.tar
           cache-from: type=gha,scope=facilitu
@@ -112,6 +136,10 @@ jobs:
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
+          if ! [[ "$DEPLOY_USER" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ && "$DEPLOY_PATH" =~ ^/[a-zA-Z0-9_./-]+$ ]]; then
+            echo 'Check DEPLOY_USER and DEPLOY_PATH. Use an SSH user and an absolute path without spaces.' >&2
+            exit 1
+          fi
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
           chmod 600 ~/.ssh/deploy
@@ -119,7 +147,7 @@ jobs:
           cat >> ~/.ssh/config <<EOF
           Host prod
             HostName ${DEPLOY_HOST}
-            User deploy
+            User ${DEPLOY_USER}
             IdentityFile ~/.ssh/deploy
             IdentitiesOnly yes
             StrictHostKeyChecking yes
@@ -130,7 +158,7 @@ jobs:
           for image in api worker migrate web; do
             gzip -c "${{ runner.temp }}/${image}.tar" | ssh prod 'gunzip | docker load'
           done
-          scp deploy/compose.yml deploy/deploy.sh prod:/srv/facilitu/
+          scp deploy/compose.yml deploy/deploy.sh "prod:${DEPLOY_PATH}/"
 
       - name: Roll out
-        run: ssh prod "bash /srv/facilitu/deploy.sh ${{ github.sha }}"
+        run: ssh prod "bash ${DEPLOY_PATH}/deploy.sh ${GITHUB_SHA}"

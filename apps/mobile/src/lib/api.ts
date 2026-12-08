@@ -8,9 +8,10 @@ import { readItem, writeItem } from './storage';
 const TOKENS_KEY = 'facilitu.tokens';
 
 const extra = Constants.expoConfig?.extra as { apiUrl?: string } | undefined;
+if (!extra?.apiUrl) throw new Error('Missing API origin in Expo config');
 
 /** Origin of the API, without the `/api` prefix. Sockets connect to it too. */
-export const apiOrigin = (extra?.apiUrl ?? 'https://facilitu.jonasbpa.dev').replace(/\/+$/, '');
+export const apiOrigin = extra.apiUrl;
 
 let current: NativeTokens | null = null;
 const listeners = new Set<() => void>();

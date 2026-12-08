@@ -1,7 +1,6 @@
-# Production stack in /srv/facilitu on the shared arm64 host, rolled out by
-# .github/workflows/deploy.yml through deploy.sh. Images arrive by `docker load` (no registry) as
-# facilitu-<service>:<sha> and run as :current. Settings and secrets come from /srv/facilitu/.env
-# (template: deploy/env.production.example), used here for interpolation only.
+# Production stack. The SSH deployment loads images as facilitu-<service>:<sha> and deploy.sh
+# promotes them to :current. Self-hosters build them with compose.self-host.yml. Compose reads
+# settings and secrets from .env (template: .env.example) for interpolation only.
 #
 # The host nginx (deploy/host/nginx/facilitu.conf) is the only way in: the api and web ports bind
 # to loopback, because Docker-published ports bypass the host firewall. PostgreSQL and Redis are
@@ -80,10 +79,12 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-log}
       LOG_FORMAT: json
       AUTH_SECRET: ${AUTH_SECRET:?}
+      # Require invitations after setup unless open signup is explicitly enabled.
       SIGNUP_MODE: ${SIGNUP_MODE:-invite}
-      # log until RESEND_API_KEY is set (then resend); invites can always be shared by link.
+      BOOTSTRAP_TOKEN: ${BOOTSTRAP_TOKEN:-}
+      # Use resend with a verified domain to send mail. Invites can also be shared by link.
       MAIL_TRANSPORT: ${MAIL_TRANSPORT:-log}
-      MAIL_FROM: ${MAIL_FROM:-nao-responda@facilitu.jonasbpa.dev}
+      MAIL_FROM: ${MAIL_FROM:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       PLUGGY_WEBHOOK_SECRET: ${PLUGGY_WEBHOOK_SECRET:-}
       PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
@@ -121,13 +122,14 @@ services:
       # Optional until the MeuPluggy application exists; syncs fail with a code without them.
       PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
       PLUGGY_CLIENT_SECRET: ${PLUGGY_CLIENT_SECRET:-}
+      PLUGGY_API_URL: ${PLUGGY_API_URL:-https://api.pluggy.ai}
       LOG_LEVEL: ${LOG_LEVEL:-log}
       LOG_FORMAT: json
       HEARTBEAT_INTERVAL_MS: ${HEARTBEAT_INTERVAL_MS:-60000}
       # Alert digests and monthly reports: links point at the app, mail goes like the api's.
       APP_ORIGIN: ${APP_ORIGIN:?}
       MAIL_TRANSPORT: ${MAIL_TRANSPORT:-log}
-      MAIL_FROM: ${MAIL_FROM:-nao-responda@facilitu.jonasbpa.dev}
+      MAIL_FROM: ${MAIL_FROM:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       AI_KEY_SECRET: ${AI_KEY_SECRET:-}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}

@@ -1,5 +1,6 @@
 import type { AddressInfo } from 'node:net';
 
+import type { SignupRequest } from '@facilitu/contracts';
 import { truncateAll } from '@facilitu/db/testing';
 import type { LlmChatRequest, LlmChatResult, LlmClient } from '@facilitu/llm';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -21,6 +22,7 @@ export const TEST_REDIS_URL = process.env.TEST_REDIS_URL;
 export const hasServices = Boolean(TEST_DATABASE_URL && TEST_REDIS_URL);
 
 export const APP_ORIGIN = 'http://localhost:5173';
+export const TEST_BOOTSTRAP_TOKEN = 'bootstrap-token-for-test-fixtures';
 
 /** Stands in for every LLM provider: no test ever calls one. */
 export interface FakeLlm {
@@ -47,7 +49,9 @@ export interface TestApp {
 }
 
 /** The real application on a random port, wired to the test PostgreSQL and Redis. */
-export async function createTestApp(overrides: Record<string, string> = {}): Promise<TestApp> {
+export async function createTestApp(
+  overrides: Record<string, string | undefined> = {},
+): Promise<TestApp> {
   const env = parseEnv({
     NODE_ENV: 'test',
     DATABASE_URL: TEST_DATABASE_URL,
@@ -56,6 +60,7 @@ export async function createTestApp(overrides: Record<string, string> = {}): Pro
     AUTH_SECRET: 'test-secret-'.padEnd(48, 'x'),
     AI_KEY_SECRET: 'test-ai-secret-'.padEnd(48, 'x'),
     SIGNUP_MODE: 'open',
+    BOOTSTRAP_TOKEN: TEST_BOOTSTRAP_TOKEN,
     PLUGGY_WEBHOOK_SECRET: 'webhook-secret',
     ...overrides,
   });
@@ -209,6 +214,8 @@ export class TestClient {
   get = (path: string) => this.request('GET', path);
   post = (path: string, body?: unknown, headers?: Record<string, string>) =>
     this.request('POST', path, body ?? {}, headers);
+  signup = (body: SignupRequest, headers?: Record<string, string>) =>
+    this.post('/api/auth/signup', { bootstrapToken: TEST_BOOTSTRAP_TOKEN, ...body }, headers);
   patch = (path: string, body?: unknown) => this.request('PATCH', path, body ?? {});
   delete = (path: string) => this.request('DELETE', path);
   upload = (path: string, form: FormData) => this.request('POST', path, undefined, {}, form);

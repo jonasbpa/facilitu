@@ -41,7 +41,7 @@ describe.skipIf(!hasServices)('assistant api (PostgreSQL + Redis)', () => {
       (await ana.post('/api/workspace/invites', { email, role })).body,
     );
     const client = new TestClient(t.baseUrl);
-    await client.post('/api/auth/signup', {
+    await client.signup({
       name: email,
       email,
       password: 'senha-forte-123',
@@ -85,7 +85,7 @@ describe.skipIf(!hasServices)('assistant api (PostgreSQL + Redis)', () => {
     ana = new TestClient(t.baseUrl);
     const me = meResponseSchema.parse(
       (
-        await ana.post('/api/auth/signup', {
+        await ana.signup({
           name: 'Ana',
           email: 'ana@example.com',
           password: 'senha-forte-123',

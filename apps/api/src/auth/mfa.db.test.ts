@@ -43,7 +43,7 @@ describe.skipIf(!hasServices)('second sign-in step (PostgreSQL + Redis)', () => 
 
   async function signedIn(): Promise<TestClient> {
     const c = client();
-    await c.post('/api/auth/signup', { name: 'Ana', email, password, workspaceName: 'Casa' });
+    await c.signup({ name: 'Ana', email, password, workspaceName: 'Casa' });
     return c;
   }
 

@@ -33,7 +33,7 @@ describe.skipIf(!hasServices)('insights api (PostgreSQL + Redis)', () => {
     ana = new TestClient(t.baseUrl);
     const me = meResponseSchema.parse(
       (
-        await ana.post('/api/auth/signup', {
+        await ana.signup({
           name: 'Ana',
           email: 'ana@example.com',
           password: 'senha-forte-123',

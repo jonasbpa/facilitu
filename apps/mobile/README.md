@@ -1,27 +1,32 @@
 # Facilitu mobile
 
-Expo (SDK 58) app with Expo Router, on the same `contracts`, `domain`, `api-client`, `tokens` and `i18n` packages as the web. Decisions: [ADR 0014](../../docs/adr/0014-mobile-app-and-push.md).
+The Android app is built for a specific Facilitu instance. Build your own APK to use your own server. The Expo app shares its API client, contracts, and translations with the web. See [ADR 0014](../../docs/adr/0014-mobile-app-and-push.md).
 
-## Run
+## Build for your instance
 
-`pnpm --filter @facilitu/mobile start` starts Metro. Expo Go cannot load this app (push needs a development build), so install the development APK below on the phone. `EXPO_PUBLIC_API_URL` selects the API; the default is production.
+1. [Deploy Facilitu](../../SELF_HOSTING.md) first.
+2. From `apps/mobile`, remove the official project values from `build.base.env` and `build.production.env` in `eas.json`. Sign in with `pnpm dlx eas-cli login`, then create or link your own Expo project for the `facilitu` slug with `pnpm dlx eas-cli project:init`. Use the new project ID in `EAS_PROJECT_ID` when EAS asks you to update the dynamic config.
+3. Set these variables in your EAS build environment or your own profile's `env` in `eas.json`:
 
-For a look at the screens without a phone, `expo export --platform web` gives a browser build. It only serves development checks: secure storage falls back to localStorage and push is off.
+   | Variable | Example or purpose |
+   | --- | --- |
+   | `APP_HOST` | `app.example.com`. Sets the Android App Links host and the default HTTPS API origin. |
+   | `EXPO_PUBLIC_API_URL` | Optional API origin override, without `/api`. Use the same host as `APP_HOST` for a release. |
+   | `ANDROID_PACKAGE` | `com.example.facilitu`. Choose a package unique to your app. |
+   | `EAS_PROJECT_ID` | Your Expo project's ID. |
+   | `IOS_BUNDLE_IDENTIFIER` | Optional iOS bundle ID override. Defaults to `ANDROID_PACKAGE`. |
 
-## First Android build
+4. For push, create a Firebase project with an Android app matching `ANDROID_PACKAGE`. Set `GOOGLE_SERVICES_JSON` to the path of your `google-services.json` file locally or provide it as an EAS file variable for cloud builds. Upload the FCM V1 service account key with `pnpm dlx eas-cli credentials`. Keep these files private.
+5. From `apps/mobile`, run `pnpm dlx eas-cli build --platform android --profile preview` for an installable APK. Use `development` for an APK that connects to Metro.
 
-Run these once, from `apps/mobile`:
+With the development APK installed, set `EXPO_PUBLIC_API_URL` to an origin your emulator or phone can reach and set `EAS_PROJECT_ID` to the Expo project ID used to build that APK. Set both in your shell or in `apps/mobile/.env.local` before starting Metro with `pnpm --filter @facilitu/mobile start`. Push registration needs the project ID in the Metro manifest. The Expo config uses `http://localhost:5173` when both API URL and host are unset. The app's native modules require a development build.
 
-1. `pnpm dlx eas-cli login`. The project already exists on EAS, and its id is in `app.config.ts`.
-2. Create a Firebase project with an Android app for `dev.jonasbpa.facilitu`. Upload its `google-services.json` as an EAS file variable named `GOOGLE_SERVICES_JSON`, and its FCM V1 service account key with `pnpm dlx eas-cli credentials`.
-3. `pnpm dlx eas-cli build --platform android --profile development` builds an installable APK. Use the `preview` profile for a build that needs no Metro.
+## Android App Links and passkeys
 
-## Links from emails
+1. Get the SHA-256 fingerprint of the certificate signing the APK from EAS credentials or your keystore. For a Play-distributed app, use the Play App Signing certificate.
+2. Set `ANDROID_PACKAGE` and `ANDROID_CERT_SHA256` in the server `.env` for self-host Compose or the GitHub environment variables for SSH deploys. Use colon-delimited SHA-256 fingerprints, separated by commas if needed. Rebuild the web image and check the published file at `https://app.example.com/.well-known/assetlinks.json`.
+3. For Android passkeys, set `PASSKEY_ANDROID_ORIGINS` in the server `.env`. Each origin is `android:apk-key-hash:` followed by the signing certificate SHA-256 as base64url. Decode the hex fingerprint to bytes, then encode those bytes. Use commas between origins, then recreate the API.
 
-Invites, password resets and email confirmations point to `https://facilitu.jonasbpa.dev`. Android opens them in the app after verifying the domain against `https://facilitu.jonasbpa.dev/.well-known/assetlinks.json` (`apps/web/public/.well-known/`), which lists the EAS signing certificate SHA-256. A new keystore needs a new fingerprint there and in `PASSKEY_ANDROID_ORIGINS`.
+The generated App Links file grants the Android app permission to open invite, reset, verification, and confirmation links, and to use the site's passkeys. Update the fingerprints and Android origins when your signing certificate changes.
 
-## Passkeys and sign-in with Google or GitHub
-
-- Passkeys use Android's Credential Manager (`react-native-passkey`), which only hands out passkeys for `facilitu.jonasbpa.dev` to an app the site vouches for. The same `assetlinks.json` must list both relations, `delegate_permission/common.handle_all_urls` and `delegate_permission/common.get_login_creds`, for `dev.jonasbpa.facilitu` with the signing certificate SHA-256. The API also needs the app's origin in `PASSKEY_ANDROID_ORIGINS`: `android:apk-key-hash:` followed by that SHA-256 as base64url (convert the colon-separated hex to bytes, then to base64url).
-- Google and GitHub open in the system browser (`expo-web-browser`) and come back through `facilitu://oauth-callback`; no extra setup beyond the server's OAuth clients.
-- `expo-image-picker`, `expo-web-browser` and `react-native-passkey` are native modules: install a new EAS build before using these features.
+Google and GitHub sign-in use the system browser and return through `facilitu://oauth-callback`. Configure the OAuth clients on the server with the callback URLs in [the environment template](../../.env.example).

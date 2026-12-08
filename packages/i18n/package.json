@@ -2,6 +2,7 @@
   "name": "@facilitu/i18n",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "description": "Translation catalogs and Intl formatting for web, mobile and server.",
   "type": "module",
   "sideEffects": false,

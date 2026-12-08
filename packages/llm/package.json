@@ -2,6 +2,7 @@
   "name": "@facilitu/llm",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "description": "Server-side LLM access: the household's provider (OpenAI, Anthropic or DeepSeek) behind one interface, and sealing of the stored API keys.",
   "type": "module",
   "sideEffects": false,

@@ -39,6 +39,8 @@ import {
   apiErrorSchema,
   type AuthResponse,
   authResponseSchema,
+  type SignupRequest,
+  signupStatusSchema,
   type Irpf,
   irpfSchema,
   type MonthlyReport,
@@ -376,13 +378,10 @@ export function createApiClient({
     },
 
     // --- Auth --------------------------------------------------------------------------------
-    signup(body: {
-      name: string;
-      email: string;
-      password: string;
-      workspaceName?: string;
-      inviteToken?: string;
-    }): Promise<AuthResponse> {
+    getSignupStatus(signal?: AbortSignal) {
+      return get('/auth/signup/status', signupStatusSchema, signal);
+    },
+    signup(body: SignupRequest): Promise<AuthResponse> {
       return post('/auth/signup', body, authResponseSchema).then(keepTokens);
     },
     /** A session, or a challenge to finish with `verifyMfa` when the account has 2FA on. */

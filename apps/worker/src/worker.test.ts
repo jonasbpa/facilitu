@@ -37,7 +37,7 @@ describe('parseEnv', () => {
       APP_ORIGIN: 'http://localhost:5173',
       MAIL_TRANSPORT: 'log',
       MAILPIT_URL: 'http://127.0.0.1:8025',
-      MAIL_FROM: 'nao-responda@facilitu.jonasbpa.dev',
+      MAIL_FROM: 'nao-responda@localhost',
     });
     expect(env.HEARTBEAT_INTERVAL_MS).toBe(5000);
   });
@@ -46,6 +46,17 @@ describe('parseEnv', () => {
     expect(() => parseEnv({})).toThrow(/REDIS_URL/);
     expect(() => parseEnv({ REDIS_URL: 'http://user:secret@host' })).toThrow(/REDIS_URL/);
     expect(() => parseEnv({ REDIS_URL: 'http://user:secret@host' })).not.toThrow(/secret/);
+  });
+
+  it('derives the sender from the public host when MAIL_FROM is empty', () => {
+    expect(
+      parseEnv({
+        REDIS_URL: 'redis://localhost:6379',
+        DATABASE_URL: 'postgresql://user:secret@localhost:5432/facilitu',
+        APP_ORIGIN: 'https://app.example.com',
+        MAIL_FROM: '',
+      }).MAIL_FROM,
+    ).toBe('nao-responda@app.example.com');
   });
 });
 

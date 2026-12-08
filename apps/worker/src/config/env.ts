@@ -1,3 +1,4 @@
+import { defaultMailFrom } from '@facilitu/mail';
 import { z } from 'zod';
 
 const logLevels = ['fatal', 'error', 'warn', 'log', 'debug', 'verbose'] as const;
@@ -41,12 +42,15 @@ export const envSchema = z
     /** Public origin of the web app, for links in alert and report emails. */
     APP_ORIGIN: z
       .url()
+      .refine((value) => /^https?:\/\//.test(value), {
+        message: 'must start with http:// or https://',
+      })
       .default('http://localhost:5173')
       .transform((value) => new URL(value).origin),
     /** Same email settings as the api: log, mailpit or resend (needs RESEND_API_KEY). */
     MAIL_TRANSPORT: z.enum(['log', 'mailpit', 'resend']).default('log'),
     MAILPIT_URL: z.url().default('http://127.0.0.1:8025'),
-    MAIL_FROM: z.email().default('nao-responda@facilitu.jonasbpa.dev'),
+    MAIL_FROM: z.preprocess((value) => (value === '' ? undefined : value), z.email().optional()),
     RESEND_API_KEY: optionalSecret,
     /** The api's AI_KEY_SECRET: opens the households' LLM keys. Without it nothing is categorized. */
     AI_KEY_SECRET: optionalSecret,
@@ -69,7 +73,8 @@ export const envSchema = z
         message: 'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY go together',
       });
     }
-  });
+  })
+  .transform((env) => ({ ...env, MAIL_FROM: env.MAIL_FROM ?? defaultMailFrom(env.APP_ORIGIN) }));
 
 export type Env = z.infer<typeof envSchema>;
 

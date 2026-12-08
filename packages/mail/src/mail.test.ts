@@ -12,10 +12,10 @@ describe('mail', () => {
       to: 'bia@example.com',
       inviter: 'Ana & Leo',
       workspace: 'Casa',
-      url: 'https://facilitu.jonasbpa.dev/invite/abc',
+      url: 'https://app.example.com/invite/abc',
     });
     expect(rendered.subject).toContain('Ana & Leo');
-    expect(rendered.text).toContain('https://facilitu.jonasbpa.dev/invite/abc');
+    expect(rendered.text).toContain('https://app.example.com/invite/abc');
   });
 
   it('only logs with the log transport', async () => {
@@ -29,7 +29,7 @@ describe('mail', () => {
     const fetch = vi.fn(() => Promise.resolve(new Response('{"id":"1"}', { status: 200 })));
     const mailer = createMailer({
       transport: 'resend',
-      from: 'nao-responda@facilitu.jonasbpa.dev',
+      from: 'nao-responda@app.example.com',
       resendApiKey: 're_test',
       fetch,
       logger: quiet,
@@ -39,7 +39,7 @@ describe('mail', () => {
     expect(url.toString()).toBe('https://api.resend.com/emails');
     expect((init.headers as Record<string, string>).authorization).toBe('Bearer re_test');
     expect(JSON.parse(init.body as string)).toEqual({
-      from: 'Facilitu <nao-responda@facilitu.jonasbpa.dev>',
+      from: 'Facilitu <nao-responda@app.example.com>',
       to: ['ana@example.com'],
       subject: 'Assunto',
       text: 'Corpo',

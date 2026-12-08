@@ -2,7 +2,7 @@
 
 Household finance planner for Brazilian families. It aggregates bank accounts and credit cards through Open Finance (Pluggy), reads every card bill, categorizes transactions and adds the usual planning tools: budgets, goals, cash flow forecast, net worth and monthly reports, shared inside a household.
 
-It starts as a personal tool for one household and is built as a multi-tenant SaaS from day one.
+Facilitu is open source and self-hosted. Run your own instance with your own Pluggy development application and MeuPluggy account for bank sync. MeuPluggy is for personal, non-commercial use. To enable the assistant, bring your own LLM API key.
 
 ## Status
 
@@ -12,10 +12,14 @@ The project was called Facilitoo until November 2026.
 
 ## Documentation
 
+- [Self-hosting guide](SELF_HOSTING.md)
+- [Build the Android app for your instance](apps/mobile/README.md)
 - [Product and technical plan](docs/PLAN.md)
 - [Architecture decision records](docs/adr/)
 - [Design system](docs/design-system.md)
-- [Deploy runbook](deploy/README.md)
+- [Example CI deployment](deploy/README.md)
+- [Contributing](CONTRIBUTING.md)
+- [Private vulnerability reporting](SECURITY.md)
 
 ## Stack
 
@@ -29,7 +33,7 @@ The project was called Facilitoo until November 2026.
 | Mobile | Expo SDK 58 (React Native) + Expo Router |
 | Localization | i18next, pt-BR catalogs in `packages/i18n` |
 | Tests | Vitest everywhere (SWC transform for NestJS) |
-| Hosting | Shared Oracle Cloud ARM VM (Vinhedo) behind Cloudflare and the host nginx; images built by GitHub Actions |
+| Hosting | Docker Compose behind a reverse proxy with HTTPS |
 
 ## Layout
 
@@ -74,6 +78,10 @@ Open <http://localhost:5173>. The Vite dev server proxies `/api` and `/socket.io
 
 Emails (verification, password reset, invites) land in Mailpit at <http://localhost:8025>.
 
+Before creating the first account, set `BOOTSTRAP_TOKEN` in `apps/api/.env` to a value generated with `openssl rand -hex 32`. Restart the API if it is running. Enter the token in **Código de configuração** on the sign-up page.
+
+After the first account, new accounts require an invitation by default, including when signing up through Google or GitHub. Set `SIGNUP_MODE=open` explicitly to allow public registration.
+
 The tests that need real services (row-level security, auth, sync) run when `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set, as CI does. Locally, put them in a gitignored `.env.test` in `apps/api`, `apps/worker` and `packages/db`, pointing at a database you do not mind truncating (the db and worker tests append their own suffix to the database name):
 
 ```sh
@@ -116,3 +124,11 @@ find . -name node_modules -type d -prune -exec rm -rf {} +
 rm -f package-lock.json yarn.lock
 corepack pnpm install
 ```
+
+## License
+
+Facilitu is licensed under the [GNU Affero General Public License, version 3 or later](LICENSE).
+
+## Support the project
+
+[Sponsor Facilitu on GitHub Sponsors](https://github.com/sponsors).

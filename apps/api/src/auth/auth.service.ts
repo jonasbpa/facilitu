@@ -7,6 +7,7 @@ import type {
   Role,
   SessionInfo,
   SignupRequest,
+  SignupStatus,
   WorkspaceSummary,
   PushDeviceRequest,
   WebPushSubscriptionRequest,
@@ -73,55 +74,91 @@ export class AuthService {
 
   // --- Sign-up and sign-in ---------------------------------------------------------------------
 
+  async signupStatus(
+    db: Pick<Prisma.TransactionClient, 'workspace' | 'user'> = this.prisma,
+  ): Promise<SignupStatus> {
+    const bootstrapRequired =
+      !(await db.workspace.findFirst({ select: { id: true } })) &&
+      !(await db.user.findFirst({ select: { id: true } }));
+    return {
+      bootstrapRequired,
+      signupOpen: bootstrapRequired
+        ? Boolean(this.config.BOOTSTRAP_TOKEN)
+        : this.config.SIGNUP_MODE === 'open',
+    };
+  }
+
+  async assertSignupAllowed(tx: Prisma.TransactionClient, bootstrapToken?: string): Promise<void> {
+    // With ReadCommitted, the check sees the household created by the previous lock holder.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('facilitu:signup'))`;
+    this.checkSignupPolicy(await this.signupStatus(tx), bootstrapToken);
+  }
+
+  private checkSignupPolicy(
+    { bootstrapRequired, signupOpen }: SignupStatus,
+    bootstrapToken?: string,
+  ) {
+    if (bootstrapRequired) {
+      const expected = this.config.BOOTSTRAP_TOKEN;
+      if (!expected || !bootstrapToken || !safeEqual(bootstrapToken, expected)) {
+        throw new ApiException('BOOTSTRAP_TOKEN_REQUIRED');
+      }
+    } else if (!signupOpen) {
+      throw new ApiException('SIGNUP_CLOSED');
+    }
+  }
+
   async signup(input: SignupRequest, client: ClientMeta): Promise<IssuedSession> {
     await this.limiter.consume(`signup:ip:${client.ip}`, 10, 3600);
 
     const invite = input.inviteToken ? await this.findPendingInvite(input.inviteToken) : null;
     if (input.inviteToken && !invite) throw new ApiException('INVALID_TOKEN');
     if (invite && invite.email !== input.email) throw new ApiException('INVITE_EMAIL_MISMATCH');
-    if (!invite) {
-      if (this.config.SIGNUP_MODE === 'invite' && (await this.prisma.user.count()) > 0) {
-        throw new ApiException('SIGNUP_CLOSED');
-      }
-      if (!input.workspaceName) {
-        throw new ApiException('VALIDATION_FAILED', undefined, [
-          { path: ['workspaceName'], code: 'REQUIRED' },
-        ]);
-      }
-    }
-
+    if (!invite) this.checkSignupPolicy(await this.signupStatus(), input.bootstrapToken);
     const passwordHash = await hashPassword(input.password);
     let created: { userId: string; workspaceId: string };
     try {
-      created = await this.prisma.$transaction(async (tx) => {
-        const user = await tx.user.create({
-          data: {
-            email: input.email,
-            name: input.name,
-            passwordHash,
-            // Opening the invite link proves the address.
-            emailVerifiedAt: invite ? new Date() : null,
-          },
-        });
-        if (invite) {
-          const accepted = await tx.invite.updateMany({
-            where: { id: invite.id, acceptedAt: null, revokedAt: null },
-            data: { acceptedAt: new Date() },
+      created = await this.prisma.$transaction(
+        async (tx) => {
+          if (!invite) {
+            await this.assertSignupAllowed(tx, input.bootstrapToken);
+            if (!input.workspaceName) {
+              throw new ApiException('VALIDATION_FAILED', undefined, [
+                { path: ['workspaceName'], code: 'REQUIRED' },
+              ]);
+            }
+          }
+          const user = await tx.user.create({
+            data: {
+              email: input.email,
+              name: input.name,
+              passwordHash,
+              // Opening the invite link proves the address.
+              emailVerifiedAt: invite ? new Date() : null,
+            },
           });
-          if (accepted.count === 0) throw new ApiException('INVALID_TOKEN');
-          await tx.membership.create({
-            data: { workspaceId: invite.workspaceId, userId: user.id, role: invite.role },
+          if (invite) {
+            const now = new Date();
+            const accepted = await tx.invite.updateMany({
+              where: { id: invite.id, acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
+              data: { acceptedAt: now },
+            });
+            if (accepted.count === 0) throw new ApiException('INVALID_TOKEN');
+            await tx.membership.create({
+              data: { workspaceId: invite.workspaceId, userId: user.id, role: invite.role },
+            });
+            return { userId: user.id, workspaceId: invite.workspaceId };
+          }
+          const workspace = await tx.workspace.create({
+            data: {
+              name: input.workspaceName ?? '',
+              memberships: { create: { userId: user.id, role: 'OWNER' } },
+            },
           });
-          return { userId: user.id, workspaceId: invite.workspaceId };
-        }
-        const workspace = await tx.workspace.create({
-          data: {
-            name: input.workspaceName ?? '',
-            memberships: { create: { userId: user.id, role: 'OWNER' } },
-          },
-        });
-        return { userId: user.id, workspaceId: workspace.id };
-      });
+          return { userId: user.id, workspaceId: workspace.id };
+        },
+        { isolationLevel: 'ReadCommitted' },
+      );
     } catch (error) {
       if (isUniqueViolation(error)) throw new ApiException('EMAIL_TAKEN');
       throw error;

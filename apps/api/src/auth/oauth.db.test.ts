@@ -84,9 +84,10 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
    */
   async function browserTrip(
     startUrl: string,
-    options: { dropCookie?: boolean } = {},
+    options: { dropCookie?: boolean; baseUrl?: string } = {},
   ): Promise<URL> {
-    const start = await fetch(startUrl.replace('http://localhost:5173', t.baseUrl), {
+    const baseUrl = options.baseUrl ?? t.baseUrl;
+    const start = await fetch(startUrl.replace('http://localhost:5173', baseUrl), {
       redirect: 'manual',
     });
     expect(start.status).toBe(302);
@@ -94,7 +95,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
     lastChallenge = provider.searchParams.get('code_challenge') ?? '';
     const cookie = (start.headers.getSetCookie()[0] ?? '').split(';')[0] ?? '';
     const callback = await fetch(
-      `${t.baseUrl}/api/auth/oauth/${provider.hostname.includes('github') ? 'github' : 'google'}/callback?code=abc&state=${encodeURIComponent(provider.searchParams.get('state') ?? '')}`,
+      `${baseUrl}/api/auth/oauth/${provider.hostname.includes('github') ? 'github' : 'google'}/callback?code=abc&state=${encodeURIComponent(provider.searchParams.get('state') ?? '')}`,
       { redirect: 'manual', headers: options.dropCookie ? {} : { cookie } },
     );
     expect(callback.status).toBe(302);
@@ -118,6 +119,16 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
     return { c, response: await c.post('/api/auth/oauth/exchange', { code }) };
   }
 
+  async function createOwner() {
+    const response = await new TestClient(t.baseUrl).signup({
+      name: 'Dono',
+      email: 'owner@example.com',
+      password,
+      workspaceName: 'Casa do Dono',
+    });
+    expect(response.status).toBe(201);
+  }
+
   it('lists only the configured providers and asks the provider with PKCE', async () => {
     const providers = await new TestClient(t.baseUrl).get('/api/auth/oauth/providers');
     expect(providers.body).toEqual({ providers: ['google', 'github'] });
@@ -139,7 +150,18 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
     expect(start.headers.getSetCookie()[0]).toMatch(/^fc_oauth=.+HttpOnly/i);
   });
 
-  it('creates a password-less account with its own household on first sign-in', async () => {
+  it('refuses to create the first household through OAuth', async () => {
+    const landing = await browserTrip(await startUrl(new TestClient(t.baseUrl), 'google'));
+    expect(landing.searchParams.get('error')).toBe('BOOTSTRAP_TOKEN_REQUIRED');
+    expect(await t.prisma.workspace.count()).toBe(0);
+  });
+
+  it('creates a password-less account with its own household after setup in open mode', async () => {
+    await createOwner();
+    expect((await new TestClient(t.baseUrl).get('/api/auth/signup/status')).body).toEqual({
+      bootstrapRequired: false,
+      signupOpen: true,
+    });
     const { c, response } = await signInWith('google');
     const body = authResponseSchema.parse(response.body);
     expect(body.user).toMatchObject({
@@ -162,7 +184,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
 
   it('links to the existing account with the same verified email, and asks for 2FA', async () => {
     const ana = new TestClient(t.baseUrl);
-    await ana.post('/api/auth/signup', {
+    await ana.signup({
       name: 'Ana',
       email: 'ana@example.com',
       password,
@@ -187,6 +209,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
   });
 
   it('refuses unverified emails, replayed links and answers from another browser', async () => {
+    await createOwner();
     account.emailVerified = false;
     const unverified = await browserTrip(await startUrl(new TestClient(t.baseUrl), 'google'));
     expect(unverified.searchParams.get('error')).toBe('OAUTH_EMAIL_UNVERIFIED');
@@ -213,6 +236,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
   });
 
   it('exchanges each callback code once', async () => {
+    await createOwner();
     const c = new TestClient(t.baseUrl);
     const landing = await browserTrip(await startUrl(c, 'google'));
     const code = landing.searchParams.get('code');
@@ -224,7 +248,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
 
   it('links from settings, refuses an identity used elsewhere, and keeps one way in', async () => {
     const ana = new TestClient(t.baseUrl);
-    await ana.post('/api/auth/signup', {
+    await ana.signup({
       name: 'Ana',
       email: 'ana@example.com',
       password,
@@ -239,7 +263,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
       ).status,
     ).toBe(401);
 
-    account = { id: '2002', email: 'ana.pessoal@gmail.com', emailVerified: true, name: 'Ana' };
+    account = { id: '2002', email: 'ana.pessoal@example.com', emailVerified: true, name: 'Ana' };
     const linked = await browserTrip(
       await startUrl(ana, 'google', { client: 'native', intent: 'link' }),
     );
@@ -252,7 +276,7 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
 
     // Bia cannot link the same Google account.
     const bia = new TestClient(t.baseUrl);
-    await bia.post('/api/auth/signup', {
+    await bia.signup({
       name: 'Bia',
       email: 'bia@example.com',
       password,
@@ -273,48 +297,44 @@ describe.skipIf(!hasServices)('sign-in with Google and GitHub (PostgreSQL + Redi
     expect(me.user.signIn.oauth).toEqual([]);
   });
 
-  it('follows invite-only sign-up, joining a pending invite for the same email', async () => {
+  it('defaults to invite-only, joining a pending invite for the same verified email', async () => {
     const closed = await createTestApp({
-      SIGNUP_MODE: 'invite',
+      SIGNUP_MODE: undefined,
       GOOGLE_CLIENT_ID: 'google-id',
       GOOGLE_CLIENT_SECRET: 'google-secret',
+      GITHUB_CLIENT_ID: 'github-id',
+      GITHUB_CLIENT_SECRET: 'github-secret',
     });
     try {
       closed.app.get(OAuthService).http = t.app.get(OAuthService).http;
+      const c = new TestClient(closed.baseUrl);
+      const trip = async (provider: 'google' | 'github') =>
+        browserTrip(await startUrl(c, provider), { baseUrl: closed.baseUrl });
+      expect((await trip('google')).searchParams.get('error')).toBe('BOOTSTRAP_TOKEN_REQUIRED');
+
       const owner = new TestClient(closed.baseUrl);
-      await owner.post('/api/auth/signup', {
+      const created = await owner.signup({
         name: 'Dono',
         email: 'dono@example.com',
         password,
         workspaceName: 'Casa do Dono',
       });
-      const trip = async () => {
-        const c = new TestClient(closed.baseUrl);
-        const url = oauthStartResponseSchema.parse(
-          (await c.post('/api/auth/oauth/google/url', { client: 'web', intent: 'login' })).body,
-        ).url;
-        const start = await fetch(url.replace('http://localhost:5173', closed.baseUrl), {
-          redirect: 'manual',
-        });
-        const provider = new URL(start.headers.get('location') ?? '');
-        lastChallenge = provider.searchParams.get('code_challenge') ?? '';
-        const callback = await fetch(
-          `${closed.baseUrl}/api/auth/oauth/google/callback?code=abc&state=${encodeURIComponent(provider.searchParams.get('state') ?? '')}`,
-          {
-            redirect: 'manual',
-            headers: { cookie: (start.headers.getSetCookie()[0] ?? '').split(';')[0] ?? '' },
-          },
-        );
-        return { c, landing: new URL(callback.headers.get('location') ?? '') };
-      };
-      expect((await trip()).landing.searchParams.get('error')).toBe('SIGNUP_CLOSED');
+      expect(created.status).toBe(201);
+      expect((await trip('google')).searchParams.get('error')).toBe('SIGNUP_CLOSED');
+      expect((await trip('github')).searchParams.get('error')).toBe('SIGNUP_CLOSED');
+      expect(await closed.prisma.user.count()).toBe(1);
 
       await owner.post('/api/workspace/invites', { email: 'ana@example.com', role: 'MEMBER' });
-      const { c, landing } = await trip();
+      const landing = await trip('google');
       const joined = authResponseSchema.parse(
         (await c.post('/api/auth/oauth/exchange', { code: landing.searchParams.get('code') })).body,
       );
       expect(joined.workspace).toMatchObject({ name: 'Casa do Dono', role: 'MEMBER' });
+      const returning = await trip('google');
+      const login = await c.post('/api/auth/oauth/exchange', {
+        code: returning.searchParams.get('code'),
+      });
+      expect(authResponseSchema.parse(login.body).user.id).toBe(joined.user.id);
     } finally {
       await closed.close();
     }

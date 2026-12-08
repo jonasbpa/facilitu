@@ -434,40 +434,46 @@ export class OAuthService {
       where: { email, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
     });
-    if (!invite && this.config.SIGNUP_MODE === 'invite' && (await this.prisma.user.count()) > 0) {
-      throw new ApiException('SIGNUP_CLOSED');
-    }
     const name = (profile.name ?? email.split('@')[0] ?? email).trim().slice(0, 80);
     try {
-      return await this.prisma.$transaction(async (tx) => {
-        const user = await tx.user.create({
-          data: {
-            email,
-            name,
-            passwordHash: null,
-            emailVerifiedAt: new Date(),
-            oauthAccounts: {
-              create: { provider: dbProvider[provider], providerUserId: profile.id, email },
-            },
-          },
-        });
-        if (invite) {
-          await tx.invite.update({ where: { id: invite.id }, data: { acceptedAt: new Date() } });
-          await tx.membership.create({
-            data: { workspaceId: invite.workspaceId, userId: user.id, role: invite.role },
-          });
-        } else {
-          await tx.workspace.create({
+      return await this.prisma.$transaction(
+        async (tx) => {
+          if (!invite) await this.auth.assertSignupAllowed(tx);
+          const user = await tx.user.create({
             data: {
-              name: householdName('auth.oauth.defaultHousehold', {
-                name: name.split(/\s+/)[0] ?? name,
-              }),
-              memberships: { create: { userId: user.id, role: 'OWNER' } },
+              email,
+              name,
+              passwordHash: null,
+              emailVerifiedAt: new Date(),
+              oauthAccounts: {
+                create: { provider: dbProvider[provider], providerUserId: profile.id, email },
+              },
             },
           });
-        }
-        return user.id;
-      });
+          if (invite) {
+            const now = new Date();
+            const accepted = await tx.invite.updateMany({
+              where: { id: invite.id, acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
+              data: { acceptedAt: now },
+            });
+            if (accepted.count === 0) throw new ApiException('INVALID_TOKEN');
+            await tx.membership.create({
+              data: { workspaceId: invite.workspaceId, userId: user.id, role: invite.role },
+            });
+          } else {
+            await tx.workspace.create({
+              data: {
+                name: householdName('auth.oauth.defaultHousehold', {
+                  name: name.split(/\s+/)[0] ?? name,
+                }),
+                memberships: { create: { userId: user.id, role: 'OWNER' } },
+              },
+            });
+          }
+          return user.id;
+        },
+        { isolationLevel: 'ReadCommitted' },
+      );
     } catch (error) {
       if (isUniqueViolation(error)) throw new ApiException('EMAIL_TAKEN');
       throw error;

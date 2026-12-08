@@ -19,7 +19,7 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
   beforeEach(async () => {
     await t.reset();
     ana = new TestClient(t.baseUrl);
-    await ana.post('/api/auth/signup', {
+    await ana.signup({
       name: 'Ana',
       email: 'ana@example.com',
       password: 'senha-forte-123',

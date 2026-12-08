@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Facilitu: household finance planner for Brazilian families (Open Finance via Pluggy), multi-tenant from day one. Formerly "Facilitoo" (renamed Nov 2026). Product/tech plan: `docs/PLAN.md`; decisions: `docs/adr/`; design system: `docs/design-system.md`; deploy: `deploy/README.md`.
+Facilitu is a self-hosted household finance planner for Brazilian families (Open Finance via Pluggy). Formerly "Facilitoo" (renamed Nov 2026). Product/tech plan: `docs/PLAN.md`; decisions: `docs/adr/`; design system: `docs/design-system.md`; self-hosting: `SELF_HOSTING.md`.
 
 ## Commands
 
@@ -67,4 +67,4 @@ Shared packages must stay platform-neutral (no DOM or Node APIs) so mobile can u
 
 ## Deploy
 
-Push to `main` → `deploy.yml` runs CI, builds arm64 images (`deploy/Dockerfile` targets `api`, `worker`, `migrate`, `web`), loads them over SSH onto a shared Oracle VM behind host nginx + Cloudflare, runs `deploy/deploy.sh <sha>` (migrations run as a compose service before rollout). Gated by repo variable `DEPLOY_ENABLED`.
+The example `deploy.yml` runs CI, builds arm64 images (`api`, `worker`, `migrate`, `web`), and ships them over SSH when `DEPLOY_ENABLED` is true on `main`. The `production` environment contains the deploy secrets. `deploy/deploy.sh <sha>` applies migrations through Compose and rolls out the images. See `deploy/README.md`.

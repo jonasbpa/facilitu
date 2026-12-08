@@ -1,4 +1,8 @@
-import { invitePreviewQueryOptions, queryKeys } from '@facilitu/api-client';
+import {
+  invitePreviewQueryOptions,
+  queryKeys,
+  signupStatusQueryOptions,
+} from '@facilitu/api-client';
 import { PASSWORD_MIN_LENGTH } from '@facilitu/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
@@ -8,7 +12,7 @@ import { z } from 'zod';
 
 import { apiClient } from '../../api';
 import { OAuthButtons } from '../../components/oauth-buttons';
-import { Button, Notice, TextField } from '../../components/ui';
+import { Button, Loading, Notice, TextField } from '../../components/ui';
 import { focusRing } from '../../lib/cx';
 import { errorMessage, fieldErrors } from '../../lib/errors';
 
@@ -26,10 +30,14 @@ function Signup() {
     ...invitePreviewQueryOptions(apiClient, invite ?? ''),
     enabled: Boolean(invite),
   });
+  const status = useQuery({ ...signupStatusQueryOptions(apiClient), enabled: !invite });
+  const availability = invite ? preview : status;
+  const bootstrapRequired = !invite && status.data?.bootstrapRequired;
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [workspaceName, setWorkspaceName] = useState('');
+  const [bootstrapToken, setBootstrapToken] = useState('');
 
   const signup = useMutation({
     mutationFn: () =>
@@ -38,9 +46,11 @@ function Signup() {
         email: invite ? (preview.data?.email ?? email) : email,
         password,
         ...(invite ? { inviteToken: invite } : { workspaceName }),
+        ...(bootstrapRequired && bootstrapToken.trim() ? { bootstrapToken } : {}),
       }),
     onSuccess: async (me) => {
       queryClient.setQueryData(queryKeys.me(), me);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.signupStatus() });
       await navigate({ to: '/' });
     },
   });
@@ -49,6 +59,34 @@ function Signup() {
   function submit(event: FormEvent) {
     event.preventDefault();
     signup.mutate();
+  }
+
+  const loginLink = (
+    <Link to="/login" className={`rounded-sm text-link underline underline-offset-4 ${focusRing}`}>
+      {t('auth.signup.login')}
+    </Link>
+  );
+
+  if (availability.isPending) return <Loading />;
+
+  let signupNotice: string | undefined;
+  if (availability.isError) {
+    signupNotice = errorMessage(t, availability.error);
+  } else if (preview.data && preview.data.status !== 'PENDING') {
+    signupNotice = t(`auth.invite.status.${preview.data.status}`);
+  } else if (!invite && status.data?.signupOpen === false) {
+    signupNotice = bootstrapRequired
+      ? t('auth.signup.setupUnavailable')
+      : t('errors:SIGNUP_CLOSED');
+  }
+  if (signupNotice) {
+    return (
+      <>
+        <h1 className="text-heading">{t('auth.signup.title')}</h1>
+        <Notice tone={availability.isError ? 'danger' : 'warning'}>{signupNotice}</Notice>
+        {loginLink}
+      </>
+    );
   }
 
   return (
@@ -108,20 +146,25 @@ function Signup() {
             onChange={(event) => setWorkspaceName(event.target.value)}
           />
         )}
+        {bootstrapRequired ? (
+          <TextField
+            label={t('auth.signup.bootstrapToken')}
+            type="password"
+            autoComplete="off"
+            required
+            value={bootstrapToken}
+            error={fields.bootstrapToken}
+            onChange={(event) => setBootstrapToken(event.target.value)}
+          />
+        ) : null}
         {signup.isError ? <Notice tone="danger">{errorMessage(t, signup.error)}</Notice> : null}
         <Button type="submit" loading={signup.isPending}>
           {t('auth.signup.submit')}
         </Button>
       </form>
-      <OAuthButtons />
+      {bootstrapRequired ? null : <OAuthButtons />}
       <p className="text-ink-muted">
-        {t('auth.signup.haveAccount')}{' '}
-        <Link
-          to="/login"
-          className={`rounded-sm text-link underline underline-offset-4 ${focusRing}`}
-        >
-          {t('auth.signup.login')}
-        </Link>
+        {t('auth.signup.haveAccount')} {loginLink}
       </p>
     </>
   );

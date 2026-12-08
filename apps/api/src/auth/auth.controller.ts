@@ -18,6 +18,7 @@ import {
   refreshRequestSchema,
   resetPasswordRequestSchema,
   type SessionInfo,
+  type SignupStatus,
   signupRequestSchema,
   switchWorkspaceRequestSchema,
   updatePreferencesRequestSchema,
@@ -68,6 +69,13 @@ export class AuthController {
     private readonly cookies: SessionCookies,
     private readonly mfa: MfaService,
   ) {}
+
+  @Public()
+  @Get('signup/status')
+  @Header('Cache-Control', 'no-store')
+  signupStatus(): Promise<SignupStatus> {
+    return this.auth.signupStatus();
+  }
 
   @Public()
   @Post('signup')

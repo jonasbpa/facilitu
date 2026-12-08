@@ -41,7 +41,7 @@ describe.skipIf(!hasServices)('photos of people and households', () => {
 
   async function signup(email: string, extra: object = {}) {
     const c = new TestClient(t.baseUrl);
-    await c.post('/api/auth/signup', {
+    await c.signup({
       name: 'Ana',
       email,
       password,

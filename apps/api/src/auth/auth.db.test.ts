@@ -1,14 +1,20 @@
-import { authResponseSchema, meResponseSchema } from '@facilitu/contracts';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  authResponseSchema,
+  createInviteResponseSchema,
+  meResponseSchema,
+} from '@facilitu/contracts';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createTestApp,
   hasServices,
+  TEST_BOOTSTRAP_TOKEN,
   type TestApp,
   TestClient,
   tokenFromUrl,
 } from '../testing/test-app.js';
 import { ACCESS_COOKIE, REFRESH_COOKIE } from './cookies.js';
+import * as crypto from './crypto.js';
 
 const password = 'senha-forte-123';
 
@@ -17,7 +23,7 @@ describe.skipIf(!hasServices)('auth (PostgreSQL + Redis)', () => {
   const client = () => new TestClient(t.baseUrl);
 
   async function signup(c: TestClient, email = 'ana@example.com', extra: object = {}) {
-    return c.post('/api/auth/signup', {
+    return c.signup({
       name: 'Ana',
       email,
       password,
@@ -64,7 +70,7 @@ describe.skipIf(!hasServices)('auth (PostgreSQL + Redis)', () => {
   it('rejects a taken email and weak passwords', async () => {
     await signup(client());
     expect((await signup(client())).body).toMatchObject({ code: 'EMAIL_TAKEN' });
-    const weak = await client().post('/api/auth/signup', {
+    const weak = await client().signup({
       name: 'Bia',
       email: 'bia@example.com',
       password: 'curta',
@@ -82,8 +88,7 @@ describe.skipIf(!hasServices)('auth (PostgreSQL + Redis)', () => {
 
   it('accepts a bearer token and returns tokens to native clients', async () => {
     const native = new TestClient(t.baseUrl, null);
-    const response = await native.post(
-      '/api/auth/signup',
+    const response = await native.signup(
       { name: 'Ana', email: 'ana@example.com', password, workspaceName: 'Casa' },
       { 'x-facilitu-client': 'native' },
     );
@@ -356,11 +361,11 @@ describe.skipIf(!hasServices)('auth (PostgreSQL + Redis)', () => {
   });
 });
 
-describe.skipIf(!hasServices)('signup in invite mode', () => {
+describe.skipIf(!hasServices)('signup with the default invite-only policy', () => {
   let t: TestApp;
 
   beforeAll(async () => {
-    t = await createTestApp({ SIGNUP_MODE: 'invite' });
+    t = await createTestApp({ SIGNUP_MODE: undefined });
   });
   afterAll(async () => {
     await t.close();
@@ -368,14 +373,143 @@ describe.skipIf(!hasServices)('signup in invite mode', () => {
   beforeEach(async () => {
     await t.reset();
   });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
-  it('lets the first user in, then requires an invite', async () => {
+  it('requires the setup code and lets only one request create the first household', async () => {
+    const realHashPassword = crypto.hashPassword;
+    const hashPassword = vi.spyOn(crypto, 'hashPassword');
+    const c = new TestClient(t.baseUrl);
     const body = { name: 'Ana', email: 'ana@example.com', password, workspaceName: 'Casa' };
-    expect((await new TestClient(t.baseUrl).post('/api/auth/signup', body)).status).toBe(201);
-    const second = await new TestClient(t.baseUrl).post('/api/auth/signup', {
-      ...body,
-      email: 'bia@example.com',
+    const status = await c.get('/api/auth/signup/status');
+    expect(status.headers.get('cache-control')).toBe('no-store');
+    expect(status.body).toEqual({ bootstrapRequired: true, signupOpen: true });
+    for (const bootstrapToken of [undefined, 'invalid-bootstrap-token-for-tests']) {
+      const blocked = await c.post('/api/auth/signup', { ...body, bootstrapToken });
+      expect(blocked.body).toMatchObject({ statusCode: 403, code: 'BOOTSTRAP_TOKEN_REQUIRED' });
+    }
+    expect(hashPassword).not.toHaveBeenCalled();
+
+    // Both requests get through the early policy check before either can start its transaction.
+    let releaseBoth: (() => void) | undefined;
+    const ready = new Promise<void>((resolve) => {
+      releaseBoth = resolve;
     });
-    expect(second.body).toMatchObject({ statusCode: 403, code: 'SIGNUP_CLOSED' });
+    hashPassword.mockImplementation(async (input) => {
+      if (hashPassword.mock.calls.length === 2) releaseBoth?.();
+      await ready;
+      return realHashPassword(input);
+    });
+    const results = await Promise.all([
+      c.post('/api/auth/signup', { ...body, bootstrapToken: TEST_BOOTSTRAP_TOKEN }),
+      new TestClient(t.baseUrl).signup({ ...body, email: 'bia@example.com' }),
+    ]);
+    expect(results.map(({ status }) => status).sort()).toEqual([201, 403]);
+    expect(results.find(({ status }) => status === 403)?.body).toMatchObject({
+      code: 'SIGNUP_CLOSED',
+    });
+    expect(await t.prisma.workspace.count()).toBe(1);
+    expect(await t.prisma.user.count()).toBe(1);
+    expect((await c.get('/api/auth/signup/status')).body).toEqual({
+      bootstrapRequired: false,
+      signupOpen: false,
+    });
+  });
+
+  it('rejects a second password signup without an invite and accepts it with an invite', async () => {
+    const owner = new TestClient(t.baseUrl);
+    expect(
+      (
+        await owner.signup({
+          name: 'Ana',
+          email: 'ana@example.com',
+          password,
+          workspaceName: 'Casa',
+        })
+      ).status,
+    ).toBe(201);
+
+    const guest = new TestClient(t.baseUrl);
+    const body = { name: 'Bia', email: 'bia@example.com', password };
+    const hashPassword = vi.spyOn(crypto, 'hashPassword');
+    const denied = await guest.post('/api/auth/signup', { ...body, workspaceName: 'Outra casa' });
+    expect(denied.body).toMatchObject({ statusCode: 403, code: 'SIGNUP_CLOSED' });
+    const invalid = await guest.post('/api/auth/signup', {
+      ...body,
+      inviteToken: 'invalid-invite-token-for-tests',
+    });
+    expect(invalid.body).toMatchObject({ statusCode: 400, code: 'INVALID_TOKEN' });
+    expect(hashPassword).not.toHaveBeenCalled();
+    expect(await t.prisma.user.count()).toBe(1);
+
+    const created = await owner.post('/api/workspace/invites', {
+      email: body.email,
+      role: 'MEMBER',
+    });
+    const { url } = createInviteResponseSchema.parse(created.body);
+    const joined = await guest.post('/api/auth/signup', {
+      ...body,
+      inviteToken: tokenFromUrl(url),
+    });
+    expect(joined.status).toBe(201);
+    expect(hashPassword).toHaveBeenCalledOnce();
+    expect(authResponseSchema.parse(joined.body).workspace).toMatchObject({
+      name: 'Casa',
+      role: 'MEMBER',
+    });
+  });
+
+  it('accepts the trimmed request code when the configured code has surrounding whitespace', async () => {
+    const padded = await createTestApp({ BOOTSTRAP_TOKEN: `  ${TEST_BOOTSTRAP_TOKEN}\t` });
+    try {
+      const response = await new TestClient(padded.baseUrl).signup({
+        name: 'Ana',
+        email: 'ana@example.com',
+        password,
+        workspaceName: 'Casa',
+        bootstrapToken: ` ${TEST_BOOTSTRAP_TOKEN} `,
+      });
+      expect(response.status).toBe(201);
+    } finally {
+      await padded.close();
+    }
+  });
+
+  it('keeps signup closed when a user exists without a household', async () => {
+    await t.prisma.user.create({ data: { name: 'Ana', email: 'ana@example.com' } });
+    const guest = new TestClient(t.baseUrl);
+    expect((await guest.get('/api/auth/signup/status')).body).toEqual({
+      bootstrapRequired: false,
+      signupOpen: false,
+    });
+    const response = await guest.signup({
+      name: 'Bia',
+      email: 'bia@example.com',
+      password,
+      workspaceName: 'Casa',
+    });
+    expect(response.body).toMatchObject({ statusCode: 403, code: 'SIGNUP_CLOSED' });
+  });
+
+  it('blocks setup without a configured token even in open mode', async () => {
+    const unconfigured = await createTestApp({ BOOTSTRAP_TOKEN: '', SIGNUP_MODE: 'open' });
+    try {
+      const c = new TestClient(unconfigured.baseUrl);
+      expect((await c.get('/api/auth/signup/status')).body).toEqual({
+        bootstrapRequired: true,
+        signupOpen: false,
+      });
+      const response = await c.signup({
+        name: 'Ana',
+        email: 'ana@example.com',
+        password,
+        workspaceName: 'Casa',
+      });
+      expect(response.body).toMatchObject({ statusCode: 403, code: 'BOOTSTRAP_TOKEN_REQUIRED' });
+      expect(await unconfigured.prisma.workspace.count()).toBe(0);
+    } finally {
+      await unconfigured.close();
+    }
   });
 });

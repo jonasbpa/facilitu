@@ -8,6 +8,7 @@ export const queryKeys = {
   health: () => ['health'] as const,
   readiness: () => ['health', 'ready'] as const,
   me: () => ['me'] as const,
+  signupStatus: () => ['signup-status'] as const,
   sessions: () => ['sessions'] as const,
   workspace: () => ['workspace'] as const,
   invitePreview: (token: string) => ['invite', token] as const,
@@ -84,6 +85,14 @@ export function invitePreviewQueryOptions(client: ApiClient, token: string) {
     queryKey: queryKeys.invitePreview(token),
     queryFn: ({ signal }) => client.previewInvite(token, signal),
     retry: false,
+  });
+}
+
+export function signupStatusQueryOptions(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.signupStatus(),
+    queryFn: ({ signal }) => client.getSignupStatus(signal),
+    staleTime: 0,
   });
 }
 

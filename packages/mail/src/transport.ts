@@ -11,7 +11,7 @@ export type MailTransportName = 'log' | 'mailpit' | 'resend';
 
 export interface MailerOptions {
   transport: MailTransportName;
-  /** Sender address, e.g. nao-responda@facilitu.jonasbpa.dev. */
+  /** Sender address, e.g. nao-responda@app.example.com. */
   from: string;
   fromName?: string;
   mailpitUrl?: string;
@@ -28,6 +28,10 @@ export interface Mailer {
    * logs, which never carry addresses, links or contents.
    */
   send(mail: RenderedMail, tag: string): Promise<boolean>;
+}
+
+export function defaultMailFrom(appOrigin: string): string {
+  return `nao-responda@${new URL(appOrigin).hostname}`;
 }
 
 /**

@@ -2,6 +2,7 @@
   "name": "@facilitu/web",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "description": "Facilitu web app: React, TanStack Router and Query, Tailwind CSS.",
   "type": "module",
   "scripts": {
