@@ -11,10 +11,12 @@ import {
 } from '@facilitu/db';
 import {
   addDays,
+  cardCreditKind,
   type CategorizationContext,
   categoryFitsAmount,
   cleanDescription,
   type DateOnly,
+  type PaymentSignals,
   fromDateOnly,
   todayIn,
   toDateOnly,
@@ -470,13 +472,10 @@ export class SyncService {
       if (current.replacedById !== null) {
         // A row the sync took for replaced came back: the bank still has it. Only the mark this
         // read saw is undone, so a person who hid the row meanwhile keeps it hidden.
+        // A row a person showed again keeps its mark, so no later sync hides it a second time.
         await tx.transaction.updateMany({
           where: { id: current.id, replacedById: current.replacedById, ignored: true },
           data: { ignored: false, replacedById: null },
-        });
-        await tx.transaction.updateMany({
-          where: { id: current.id, replacedById: current.replacedById },
-          data: { replacedById: null },
         });
       }
       changed += 1;
@@ -521,6 +520,9 @@ export class SyncService {
         transferPairId: true,
         categoryId: true,
         categorySource: true,
+        descriptionRaw: true,
+        providerCategory: true,
+        operationType: true,
       },
       orderBy: [{ date: 'asc' }, { id: 'asc' }],
     });
@@ -543,16 +545,29 @@ export class SyncService {
             lte: fromDateOnly(addDays(date, STALE_PENDING_DAYS)),
           },
         },
-        select: { id: true, transferPairId: true, categorySource: true },
+        select: {
+          id: true,
+          transferPairId: true,
+          categorySource: true,
+          descriptionRaw: true,
+          providerCategory: true,
+          operationType: true,
+        },
         orderBy: [{ date: 'asc' }, { id: 'asc' }],
       });
-      if (candidates.length === 0) continue;
+      // Money in must keep its nature: a refund (ESTORNO, "Estorno …") never replaces a payment,
+      // nor a payment a refund.
+      const refund = (signals: PaymentSignals) => cardCreditKind(signals) === 'NOT_PAYMENT';
+      const compatible = candidates.filter(
+        (candidate) => row.amountCents < 0n || refund(candidate) === refund(row),
+      );
+      if (compatible.length === 0) continue;
       const taken = await tx.transaction.findMany({
-        where: { replacedById: { in: candidates.map((candidate) => candidate.id) } },
+        where: { replacedById: { in: compatible.map((candidate) => candidate.id) } },
         select: { replacedById: true },
       });
       const takenIds = new Set(taken.map((other) => other.replacedById));
-      const replacement = candidates.find((candidate) => !takenIds.has(candidate.id));
+      const replacement = compatible.find((candidate) => !takenIds.has(candidate.id));
       if (!replacement) continue;
       // Conditional: a person who hid or showed the row since it was read keeps their choice.
       const { count } = await tx.transaction.updateMany({

@@ -568,6 +568,46 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(pair('pix-out')).toBe(pair('pix-in'));
   });
 
+  it('never takes a refund for the replacement of a card payment', async () => {
+    provider.transactions = {
+      'acc-checking': [
+        tx({
+          externalId: 'debit',
+          date: recent(3),
+          amountCents: -25000,
+          descriptionRaw: 'Pagamento de fatura',
+          providerCategory: 'Transfers',
+        }),
+      ],
+      'acc-card': [
+        tx({
+          externalId: 'payment',
+          date: recent(3),
+          amountCents: 25000,
+          status: 'PENDING',
+          descriptionRaw: 'Pagamento recebido',
+          providerCategory: 'Credit card payment',
+        }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    provider.transactions['acc-card'] = [
+      tx({
+        externalId: 'refund',
+        date: recent(1),
+        amountCents: 25000,
+        descriptionRaw: 'Estorno compra',
+        providerCategory: 'Shopping',
+        operationType: 'ESTORNO',
+      }),
+    ];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    const rows = await transactions();
+    const byId = (id: string) => rows.find((row) => row.externalId === id);
+    expect(byId('payment')).toMatchObject({ ignored: false });
+    expect(byId('refund')?.transferPairId).toBeNull();
+  });
+
   it('never takes a split part for a replacement', async () => {
     provider.transactions = {
       'acc-checking': [
@@ -675,8 +715,14 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
         t.transaction.updateMany({ where: { externalId: 'p' }, data }),
       );
 
-    // Shown again (the API keeps the mark): later syncs never hide it a second time.
+    // Shown again (the API keeps the mark): later syncs never hide it a second time, even
+    // after the provider returns it once and omits it again.
     await update({ ignored: false });
+    await sync.syncConnection(connectionId, 'MANUAL');
+    expect(await byId('p')).toMatchObject({ ignored: false });
+    provider.transactions['acc-checking'] = [pending, posted];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    provider.transactions['acc-checking'] = [posted];
     await sync.syncConnection(connectionId, 'MANUAL');
     expect(await byId('p')).toMatchObject({ ignored: false });
 
