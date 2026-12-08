@@ -66,13 +66,14 @@ jobs:
 
   # With the app token, the published release starts images.yml through its release event. A
   # release created with GITHUB_TOKEN starts nothing, so the fallback calls the image workflow
-  # directly. Never both, or every image would be built twice.
+  # directly. Never both, or every image would be built twice. contents: write lets its last job
+  # list the images in the release notes.
   images:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true' && needs.release-please.outputs.app_token != 'true'
     permissions:
       attestations: write
-      contents: read
+      contents: write
       id-token: write
       packages: write
     uses: ./.github/workflows/images.yml
