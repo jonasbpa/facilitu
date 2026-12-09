@@ -49,6 +49,12 @@ export interface ProviderAccount {
 /** What a reader needs to address one of the connection's accounts. */
 export type ProviderAccountRef = Pick<ProviderAccount, 'externalId' | 'type'>;
 
+/**
+ * `descriptionRaw` when the provider sent no description at all: the row needs one, but it says
+ * nothing about the transaction, so sync keeps a description it already knows.
+ */
+export const MISSING_DESCRIPTION = '-';
+
 export interface ProviderTransaction {
   /** Stable across repeated reads and PENDING → POSTED. */
   externalId: string;

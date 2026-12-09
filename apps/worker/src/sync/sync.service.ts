@@ -32,6 +32,7 @@ import { DB } from '../db/db.module.js';
 import {
   type ConnectionReader,
   type ConnectorCapabilities,
+  MISSING_DESCRIPTION,
   ProviderError,
   type ProviderAccountRef,
   type ProviderTransaction,
@@ -430,6 +431,7 @@ export class SyncService {
         categoryId: true,
         categorySource: true,
         transferPairId: true,
+        providerBillId: true,
       },
     });
     const known = new Map(existing.map((row) => [row.externalId ?? '', row]));
@@ -473,9 +475,25 @@ export class SyncService {
     }
 
     let changed = 0;
-    for (const row of transactions) {
-      const current = known.get(row.externalId);
+    for (const read of transactions) {
+      const current = known.get(read.externalId);
       if (!current) continue;
+      // Optional provider metadata (institution id, operation, category, description, merchant,
+      // bill) is evidence the matcher and the bill's vetoes read: a read that leaves a field out
+      // says nothing new about it, so the stored value stays (a refund never turns into a payment
+      // because one read was partial). A new value the bank sends still replaces it.
+      const row: ProviderTransaction = {
+        ...read,
+        descriptionRaw:
+          read.descriptionRaw === MISSING_DESCRIPTION
+            ? current.descriptionRaw
+            : read.descriptionRaw,
+        merchantName: read.merchantName ?? current.merchantName,
+        providerCategory: read.providerCategory ?? current.providerCategory,
+        operationType: read.operationType ?? current.operationType,
+        providerId: read.providerId ?? current.providerId,
+        providerBillId: read.providerBillId ?? current.providerBillId,
+      };
       const amount = centsToDb(row.amountCents);
       const textChanged =
         current.descriptionRaw !== row.descriptionRaw ||
@@ -484,17 +502,13 @@ export class SyncService {
       // Money that changed direction may no longer fit its category (an income category on money
       // out): the category is derived again, and a person's choice that no longer fits goes.
       const flipped = Math.sign(Number(current.amountCents)) !== Math.sign(row.amountCents);
-      // The institution id is optional metadata: a read that leaves it out says nothing about
-      // the row's identity, so a known id stays (two copies of one payment never become two
-      // payments). A new id the bank sends still replaces it.
-      const providerId = row.providerId ?? current.providerId;
       if (
         !textChanged &&
         current.amountCents === amount &&
         toDateOnly(current.date) === row.date &&
         current.status === row.status &&
         current.operationType === row.operationType &&
-        current.providerId === providerId &&
+        current.providerId === row.providerId &&
         current.replacedById === null
       ) {
         continue;
@@ -506,7 +520,7 @@ export class SyncService {
           date: fromDateOnly(row.date),
           status: row.status,
           operationType: row.operationType,
-          providerId,
+          providerId: row.providerId,
           providerBillId: row.providerBillId,
           ...(textChanged || flipped ? refreshedText(current, row, accountId, context) : {}),
         },

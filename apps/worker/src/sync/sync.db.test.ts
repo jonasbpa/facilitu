@@ -1117,7 +1117,10 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
 
       provider.transactions = {
         'acc-checking': debits.map((row) => ({ ...row, providerId: 'pid-debit' })),
-        'acc-card': credits,
+        // The card feed names the R$150 credit's operation again: a bill payment, no longer a refund.
+        'acc-card': credits.map((row) =>
+          row.externalId === 'credit-2' ? { ...row, operationType: 'PAGAMENTO_FATURA' } : row,
+        ),
       };
       expect(await sync.syncConnection(connectionId, 'MANUAL')).toMatchObject({
         status: 'SUCCEEDED',
@@ -1269,6 +1272,82 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
       expect(rows.find((row) => row.externalId === 'debit-1')?.providerId).toBe('pid-debit');
       expect(await paired()).toBe(0);
     }
+  });
+
+  const omissions: {
+    name: string;
+    full: Partial<ProviderTransaction>;
+    omit: Partial<ProviderTransaction>;
+    kept: Record<string, unknown>;
+  }[] = [
+    {
+      name: 'operation',
+      full: { operationType: 'ESTORNO', providerCategory: 'Transfer - Internal' },
+      omit: { operationType: null },
+      kept: { operationType: 'ESTORNO' },
+    },
+    {
+      name: 'category',
+      full: { operationType: 'PAGAMENTO_FATURA', providerCategory: 'Credit card fees' },
+      omit: { providerCategory: null },
+      kept: { providerCategory: 'Credit card fees' },
+    },
+    {
+      name: 'description',
+      full: { descriptionRaw: 'Estorno tarifa', providerCategory: 'Transfer - Internal' },
+      // The Pluggy mapper writes "-" when both description fields are missing.
+      omit: { descriptionRaw: '-' },
+      kept: { descriptionRaw: 'Estorno tarifa' },
+    },
+  ];
+  for (const { name, full, omit, kept } of omissions) {
+    it(`keeps a card credit's known ${name} when a later read omits it`, async () => {
+      // A R$100 POSTED card credit whose ${name} vetoes it as a payment: a read that leaves the
+      // ${name} out says nothing new, so the veto stays and nothing pays the bill.
+      const row = (extra: Partial<ProviderTransaction>) =>
+        tx({
+          externalId: 'card-credit',
+          providerId: 'pid-credit',
+          date: recent(2),
+          amountCents: 10000,
+          merchantName: 'Banco',
+          providerBillId: 'bill-1',
+          ...full,
+          ...extra,
+        });
+      const paid = async () => {
+        const { states } = await withTenant(db, { workspaceId, userId: null }, (t) =>
+          loadCardStates(t, workspaceId, todayIn()),
+        );
+        return states
+          .flatMap((state) => state.bills)
+          .reduce((sum, bill) => sum + bill.paidCents, 0);
+      };
+      for (const extra of [{}, omit, {}]) {
+        provider.transactions = { 'acc-card': [row(extra)] };
+        expect(await sync.syncConnection(connectionId, 'MANUAL')).toMatchObject({
+          status: 'SUCCEEDED',
+        });
+        const stored = await db.transaction.findFirstOrThrow({
+          where: { externalId: 'card-credit' },
+        });
+        expect(stored).toMatchObject({ ...kept, merchantName: 'Banco', providerBillId: 'bill-1' });
+        expect(await paid()).toBe(0);
+      }
+    });
+  }
+
+  it('lets a read replace an optional field with a new value', async () => {
+    const row = (operationType: string | null) =>
+      tx({ externalId: 'card-credit', date: recent(2), amountCents: 10000, operationType });
+    provider.transactions = { 'acc-card': [row('ESTORNO')] };
+    await sync.syncConnection(connectionId, 'MANUAL');
+    provider.transactions = { 'acc-card': [row('CASHBACK')] };
+    await sync.syncConnection(connectionId, 'MANUAL');
+    expect(
+      (await db.transaction.findFirstOrThrow({ where: { externalId: 'card-credit' } }))
+        .operationType,
+    ).toBe('CASHBACK');
   });
 
   it('restores an ignored PENDING row the provider returns again', async () => {

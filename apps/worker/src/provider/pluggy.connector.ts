@@ -15,6 +15,7 @@ import {
   type ProviderTransaction,
   type SyncPage,
   type SyncRequest,
+  MISSING_DESCRIPTION,
 } from './connector.js';
 
 /** Fields of the Pluggy API this provider reads (docs.pluggy.ai, API reference). */
@@ -201,7 +202,8 @@ export const pluggyMappers = {
       date: todayIn(HOUSEHOLD_TIME_ZONE, new Date(transaction.date)),
       amountCents: pluggyAmountCents(transaction.amount, transaction.type, type),
       status: transaction.status === 'PENDING' ? 'PENDING' : 'POSTED',
-      descriptionRaw: (transaction.descriptionRaw || transaction.description || '').trim() || '-',
+      descriptionRaw:
+        (transaction.descriptionRaw || transaction.description || '').trim() || MISSING_DESCRIPTION,
       merchantName: transaction.merchant?.name || transaction.merchant?.businessName || null,
       providerCategory: transaction.category ?? null,
       operationType: transaction.operationType || null,
