@@ -94,6 +94,7 @@ function fakeTx(bills: ReturnType<typeof providerBill>[], extra: typeof rows = [
         Promise.resolve(args.where.account || args.where.transferPairId ? [] : [...rows, ...extra]),
     },
     creditCardBill: { findMany: () => Promise.resolve(bills) },
+    $queryRaw: () => Promise.resolve([]),
   } as unknown as Tx;
 }
 

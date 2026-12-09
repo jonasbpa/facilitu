@@ -27,12 +27,9 @@ export interface TransferCandidate extends PaymentSignals {
   merchantKey?: string | null;
 }
 
-/** A card credit already paired with a debit, as `matchTransfers` needs to know it. */
-export interface PairedCardCredit {
+/** A row already in a pair, by the institution id it carries on its account. */
+export interface PairedIdentity {
   accountId: string;
-  date: DateOnly;
-  amountCents: Cents;
-  status?: 'PENDING' | 'POSTED';
   providerId?: string | null;
 }
 
@@ -41,8 +38,8 @@ export interface TransferMatchOptions {
   maxDays?: number;
   /** Days allowed when one leg is on a credit card (bill payment). */
   maxCardPaymentDays?: number;
-  /** Card credits already paired: their PENDING/POSTED twin is the same payment, not another. */
-  pairedCardCredits?: readonly PairedCardCredit[];
+  /** Rows already paired: any other row with the same identity is that payment, never another. */
+  pairedIdentities?: readonly PairedIdentity[];
   /** Rows dated after this day (scheduled money) never pair. */
   today?: DateOnly;
   /**
@@ -92,35 +89,44 @@ export function isCardPaymentPair(
   return isQualifiedBillPaymentDebit(debit) && isQualifiedCardPaymentCredit(credit);
 }
 
-/** Two rows of one account that share the institution's id: one payment returned twice. */
-const sameIdentity = (
-  a: { accountId: string; providerId?: string | null },
-  b: { accountId: string; providerId?: string | null },
-) => a.accountId === b.accountId && !!a.providerId && a.providerId === b.providerId;
+const identityOf = (row: { accountId: string; providerId?: string | null }) =>
+  row.providerId ? `${row.accountId}|${row.providerId}` : null;
 
 /**
- * Card credits that are a copy of one payment the bank returns twice, known only by a shared
- * institution id: a credit whose copy already paired is that same payment, and a PENDING credit
- * gives way to its POSTED copy. Amount and date alone never make a copy, so a second payment of
- * the same amount stays eligible; a copy a person showed again is never suppressed.
+ * Rows that may not take part in a card payment pair because another row is the same payment
+ * (docs/architecture.md): one institution id on one account is one unit of evidence. A row whose
+ * identity is already paired never pairs again; of a PENDING and a POSTED copy only the POSTED one
+ * may pair; and two POSTED (or two PENDING, with no POSTED) rows of one identity are a conflict
+ * left unresolved. Amount and date alone never make a copy, and a row a person showed again
+ * counts on its own.
  */
-function replacedCardCredits(
-  credits: readonly TransferCandidate[],
-  paired: readonly PairedCardCredit[],
+function unresolvedAliases(
+  rows: readonly TransferCandidate[],
+  paired: readonly PairedIdentity[],
 ): Set<string> {
-  const replaced = new Set<string>();
-  for (const credit of credits) {
-    if (credit.userShown) continue;
-    const pairedCopy = paired.some((other) => sameIdentity(other, credit));
-    const postedCopy =
-      credit.status === 'PENDING' &&
-      credits.some(
-        (other) =>
-          other.id !== credit.id && other.status === 'POSTED' && sameIdentity(other, credit),
-      );
-    if (pairedCopy || postedCopy) replaced.add(credit.id);
+  const pairedKeys = new Set(paired.map(identityOf).filter((key) => key !== null));
+  const groups = new Map<string, TransferCandidate[]>();
+  for (const row of rows) {
+    const key = row.userShown ? null : identityOf(row);
+    if (key === null) continue;
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
   }
-  return replaced;
+  const excluded = new Set<string>();
+  for (const [key, group] of groups) {
+    const posted = group.filter((row) => row.status !== 'PENDING');
+    const pending = group.filter((row) => row.status === 'PENDING');
+    const blocked = pairedKeys.has(key)
+      ? group
+      : posted.length > 1 || (posted.length === 0 && pending.length > 1)
+        ? group
+        : posted.length === 1
+          ? pending
+          : [];
+    for (const row of blocked) excluded.add(row.id);
+  }
+  return excluded;
 }
 
 /**
@@ -131,8 +137,8 @@ function replacedCardCredits(
  * 1. Card bill payments, on strong evidence only: a qualified card payment credit pairs with a
  *    qualified bill payment of the exact amount from the card's own bank login
  *    (`isCardPaymentPair`; never on a login with more than one card), as a minimum-cost maximum
- *    matching (closest dates first). Copies of one payment (same institution id) pair once, and
- *    a PENDING debit whose POSTED copy is there never pays: the copy does.
+ *    matching (closest dates first). One institution id on one account is one payment: it pairs
+ *    once, through its POSTED copy, and conflicting copies stay unpaired (`unresolvedAliases`).
  * 2. Transfers between bank accounts: outflows in date order take the closest unpaired inflow of
  *    the exact opposite amount on another non-card account. A bill payment never takes part: it
  *    waits for its card credit instead of pairing with an unrelated transfer of the same amount
@@ -148,7 +154,7 @@ export function matchTransfers(
   {
     maxDays = 3,
     maxCardPaymentDays = 5,
-    pairedCardCredits = [],
+    pairedIdentities = [],
     today,
     ambiguousLogins,
   }: TransferMatchOptions = {},
@@ -165,24 +171,13 @@ export function matchTransfers(
     (candidate) =>
       isCard(candidate) && candidate.amountCents > 0 && isQualifiedCardPaymentCredit(candidate),
   );
-  const replaced = replacedCardCredits(payable, pairedCardCredits);
-  const cardCredits = payable.filter((credit) => !replaced.has(credit.id));
-  // A PENDING debit whose POSTED copy (same institution id) is here never pays: the copy does.
-  const settledCopies = new Set(
-    outflows
-      .filter(
-        (outflow) =>
-          outflow.status === 'PENDING' &&
-          !outflow.userShown &&
-          outflows.some((other) => other.status === 'POSTED' && sameIdentity(other, outflow)),
-      )
-      .map((outflow) => outflow.id),
-  );
+  const aliases = unresolvedAliases(current, pairedIdentities);
+  const cardCredits = payable.filter((credit) => !aliases.has(credit.id));
   const edges = cardCredits.flatMap((card) =>
     outflows
       .filter(
         (outflow) =>
-          !settledCopies.has(outflow.id) &&
+          !aliases.has(outflow.id) &&
           isCardPaymentPair(outflow, card, { today, maxDays: maxCardPaymentDays, ambiguousLogins }),
       )
       .map((outflow) => ({

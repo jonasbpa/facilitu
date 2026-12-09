@@ -48,9 +48,13 @@ const CARD_PAYMENT_CATEGORIES = new Set([EXPLICIT_PAYMENT_CATEGORY, 'transfer - 
 /** Provider categories of fees and their refunds: never a payment. */
 const FEE_CATEGORIES = new Set(['credit card fees', 'bank fees', 'account fees']);
 
-/** Refunds, cashback, credits of trust, debt renegotiation ("Encerramento de dívida"). */
-const NOT_PAYMENT_TEXT =
-  /estorno|refund|reembolso|devolucao|cashback|chargeback|encerramento de divida|credito de|limite convertido/;
+/** Refunds, cashback, debt renegotiation ("Encerramento de dívida"), a converted limit. */
+const REFUND_TEXT =
+  /estorno|refund|reembolso|devolucao|cashback|chargeback|encerramento de divida|limite convertido/;
+/** Generic credit wording ("Crédito de confiança", "Crédito de atraso"): not a payment unless an
+ * explicit payment operation says it is. */
+const CREDIT_TEXT = /credito de/;
+const NOT_PAYMENT_TEXT = new RegExp(`${REFUND_TEXT.source}|${CREDIT_TEXT.source}`);
 const CARD_PAYMENT_TEXT =
   /pagamento|pagto|pgto|deb(ito)? aut|inclusao de pag|pag(to)? fatura|pagamento recebido/;
 /** Text of money leaving a bank account to pay a card bill. */
@@ -66,8 +70,11 @@ const chosenAsPayment = (signals: PaymentSignals) =>
  * operation, refund-like text, or a fee category. It beats every category, a person's too.
  */
 function vetoesPayment(signals: PaymentSignals): boolean {
-  if (CARD_NOT_PAYMENT_OPERATIONS.has(signals.operationType?.toUpperCase() ?? '')) return true;
-  if (NOT_PAYMENT_TEXT.test(fold(signals.descriptionRaw))) return true;
+  const operation = signals.operationType?.toUpperCase() ?? '';
+  if (CARD_NOT_PAYMENT_OPERATIONS.has(operation)) return true;
+  const text = fold(signals.descriptionRaw);
+  if (REFUND_TEXT.test(text)) return true;
+  if (CREDIT_TEXT.test(text) && !CARD_PAYMENT_OPERATIONS.has(operation)) return true;
   return FEE_CATEGORIES.has(fold(signals.providerCategory));
 }
 

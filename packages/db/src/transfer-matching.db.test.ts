@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { loadCardStates } from './cards.js';
 import { createDbClient } from './client.js';
 import { applyTransferMatching } from './finance.js';
 import type { PrismaClient } from './generated/prisma/client.js';
@@ -123,5 +124,93 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
     );
     expect(created).toBe(0);
     expect((await rows()).every((each) => each.transferPairId === null)).toBe(true);
+  });
+
+  it('never pairs a second row of a debit already paired', async () => {
+    const scope = { workspaceId, userId: null };
+    await withTenant(db, scope, (tx) =>
+      applyTransferMatching(tx, workspaceId, '2026-12-01', '2026-12-10', '2026-12-10'),
+    );
+    // Only the paired debit remains as a candidate for the new credit.
+    await db.transaction.delete({ where: { id: ids.late ?? '' } });
+    // The paired debit (Dec 4) comes back as another row with the same institution id.
+    const [early] = await db.transaction.findMany({ where: { id: ids.early ?? '' } });
+    await db.transaction.update({
+      where: { id: ids.early ?? '' },
+      data: { providerId: 'debit-1' },
+    });
+    const card = (await db.transaction.findFirst({ where: { id: ids.credit ?? '' } }))?.accountId;
+    await db.transaction.create({
+      data: {
+        workspaceId,
+        accountId: early?.accountId ?? '',
+        source: 'MANUAL',
+        date: new Date('2026-12-04T00:00:00.000Z'),
+        amountCents: -10_000n,
+        descriptionRaw: 'Pagamento de fatura',
+        description: 'Pagamento de fatura',
+        providerId: 'debit-1',
+      },
+    });
+    await db.transaction.create({
+      data: {
+        workspaceId,
+        accountId: card ?? '',
+        source: 'MANUAL',
+        date: new Date('2026-12-04T00:00:00.000Z'),
+        amountCents: 10_000n,
+        status: 'PENDING',
+        descriptionRaw: 'Pagamento recebido',
+        description: 'Pagamento recebido',
+      },
+    });
+    const created = await withTenant(db, scope, (tx) =>
+      applyTransferMatching(tx, workspaceId, '2026-12-01', '2026-12-10', '2026-12-10'),
+    );
+    expect(created).toBe(0);
+  });
+
+  it('decides a login with a private second card the same way for every member', async () => {
+    const scope = { workspaceId, userId: null };
+    await withTenant(db, scope, (tx) =>
+      applyTransferMatching(tx, workspaceId, '2026-12-01', '2026-12-10', '2026-12-10'),
+    );
+    const card = (await db.transaction.findFirst({ where: { id: ids.credit ?? '' } }))?.accountId;
+    await db.account.update({ where: { id: card ?? '' }, data: { closingDay: 1, dueDay: 7 } });
+    await db.transaction.create({
+      data: {
+        workspaceId,
+        accountId: card ?? '',
+        source: 'MANUAL',
+        date: new Date('2026-11-20T00:00:00.000Z'),
+        amountCents: -10_000n,
+        descriptionRaw: 'COMPRA',
+        description: 'Compra',
+      },
+    });
+    // The owner's second card on the same login, private: other members never see it.
+    const other = await account('Card 2', 'CREDIT_CARD');
+    await db.account.update({ where: { id: other }, data: { visibility: 'PRIVATE' } });
+    const viewer = await db.user.create({
+      data: { email: 'b@example.com', name: 'B', passwordHash: 'x' },
+    });
+    const owner = (await db.account.findFirst({ where: { id: other } }))?.ownerId ?? '';
+    const december = async (userId: string | null) => {
+      const { states } = await withTenant(db, { workspaceId, userId }, (tx) =>
+        loadCardStates(tx, workspaceId, '2026-12-10', [card ?? '']),
+      );
+      return states[0]?.bills.find((bill) => bill.month === '2026-12');
+    };
+    const members: [string, string | null][] = [
+      ['system', null],
+      ['owner', owner],
+      ['viewer', viewer.id],
+    ];
+    for (const [who, userId] of members) {
+      expect(await december(userId), who).toMatchObject({
+        status: 'UNCONFIRMED',
+        paidCents: 0,
+      });
+    }
   });
 });

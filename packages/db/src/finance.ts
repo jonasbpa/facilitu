@@ -168,19 +168,17 @@ export async function applyTransferMatching(
       account: { select: { type: true, connectionId: true } },
     },
   });
-  const ambiguousLogins = await loadAmbiguousCardLogins(tx, workspaceId);
+  const ambiguousLogins = await loadAmbiguousCardLogins(tx);
 
-  // Card credits already paired: their copy (same institution id) is that payment, not another.
-  const pairedCardCredits = await tx.transaction.findMany({
+  // Rows already paired, by institution id: another row with that id is the same payment.
+  const pairedIdentities = await tx.transaction.findMany({
     where: {
       workspaceId,
       transferPairId: { not: null },
-      ignored: false,
-      amountCents: { gt: 0 },
-      account: { type: 'CREDIT_CARD' },
+      providerId: { not: null },
       date: { gte: fromDateOnly(addDays(from, -10)), lte: fromDateOnly(addDays(to, 10)) },
     },
-    select: { accountId: true, date: true, amountCents: true, status: true, providerId: true },
+    select: { accountId: true, providerId: true },
   });
   const byId = new Map(candidates.map((row) => [row.id, row]));
   const pairs = matchTransfers(
@@ -205,13 +203,7 @@ export async function applyTransferMatching(
     {
       today,
       ambiguousLogins,
-      pairedCardCredits: pairedCardCredits.map((row) => ({
-        accountId: row.accountId,
-        date: toDateOnly(row.date),
-        amountCents: Number(row.amountCents),
-        status: row.status,
-        providerId: row.providerId,
-      })),
+      pairedIdentities,
     },
   );
   if (pairs.length === 0) return 0;

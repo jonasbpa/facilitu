@@ -359,15 +359,7 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
     // The PENDING copy already paired in an earlier sync: the POSTED copy is that payment.
     expect(
       matchTransfers([bill, posted], {
-        pairedCardCredits: [
-          {
-            accountId: 'card-inter',
-            date: '2026-12-07',
-            amountCents: 20_000,
-            status: 'PENDING',
-            providerId: 'pid-1',
-          },
-        ],
+        pairedIdentities: [{ accountId: 'card-inter', providerId: 'pid-1' }],
       }),
     ).toEqual([]);
   });
@@ -382,16 +374,10 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
       providerId: 'b',
     });
     const debit = row('checking-inter', '2026-12-06', -10_000, interOut ?? {});
-    const paired = (providerId: string, date: string) => ({
-      accountId: 'card-inter',
-      date,
-      amountCents: 10_000,
-      status: 'POSTED' as const,
-      providerId,
-    });
+    const paired = (providerId: string) => ({ accountId: 'card-inter', providerId });
     expect(
       matchTransfers([first, second, debit], {
-        pairedCardCredits: [paired('a', '2026-12-01'), paired('b', '2026-11-26')],
+        pairedIdentities: [paired('a'), paired('b')],
       }),
     ).toEqual([]);
     const shown = row('card-inter', '2026-12-06', 10_000, interAuto ?? {}, {
@@ -399,9 +385,9 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
       userShown: true,
       providerId: 'c',
     });
-    expect(
-      matchTransfers([shown, debit], { pairedCardCredits: [paired('c', '2026-12-05')] }),
-    ).toEqual([[debit.id, shown.id]]);
+    expect(matchTransfers([shown, debit], { pairedIdentities: [paired('c')] })).toEqual([
+      [debit.id, shown.id],
+    ]);
   });
 
   it('never takes a distinct payment of the same amount for a copy', () => {
@@ -418,15 +404,7 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
     expect(matchTransfers([first, second, debit])).toEqual([[debit.id, second.id]]);
     expect(
       matchTransfers([second, debit], {
-        pairedCardCredits: [
-          {
-            accountId: 'card-inter',
-            date: '2026-12-04',
-            amountCents: 10_000,
-            status: 'POSTED',
-            providerId: 'pid-1',
-          },
-        ],
+        pairedIdentities: [{ accountId: 'card-inter', providerId: 'pid-1' }],
       }),
     ).toEqual([[debit.id, second.id]]);
   });
@@ -673,5 +651,59 @@ describe('strong evidence: ambiguous destinations and bounded descriptors', () =
       status: 'PENDING',
     });
     expect(matchTransfers([out, card])).toEqual([]);
+  });
+});
+
+describe('evidence identity: one real payment is one unit of evidence', () => {
+  it('never pairs aliases of one debit twice, nor any alias of a conflicting identity', () => {
+    // Two POSTED rows of one checking account with one institution id: one R$100 debit.
+    const a = row('checking-inter', '2026-12-07', -10_000, interOut ?? {}, {
+      providerId: 'debit-1',
+    });
+    const b = row('checking-inter', '2026-12-07', -10_000, interOut ?? {}, {
+      providerId: 'debit-1',
+    });
+    const c1 = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, {
+      status: 'PENDING',
+      providerId: 'credit-1',
+    });
+    const c2 = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, {
+      status: 'PENDING',
+      providerId: 'credit-2',
+    });
+    expect(matchTransfers([a, b, c1, c2])).toEqual([]);
+    // Two POSTED aliases of one card credit: unresolved too.
+    const debit = row('checking-inter', '2026-12-07', -10_000, interOut ?? {});
+    const p1 = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, { providerId: 'credit-3' });
+    const p2 = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, { providerId: 'credit-3' });
+    expect(matchTransfers([debit, p1, p2])).toEqual([]);
+  });
+
+  it('never pairs an alias of a debit already paired', () => {
+    const alias = row('checking-inter', '2026-12-07', -10_000, interOut ?? {}, {
+      providerId: 'debit-1',
+    });
+    const credit = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, { status: 'PENDING' });
+    expect(matchTransfers([alias, credit])).toEqual([[alias.id, credit.id]]);
+    expect(
+      matchTransfers([alias, credit], {
+        pairedIdentities: [{ accountId: 'checking-inter', providerId: 'debit-1' }],
+      }),
+    ).toEqual([]);
+  });
+
+  it('lets an explicit payment operation beat generic credit wording, never refund wording', () => {
+    const credit = {
+      descriptionRaw: 'Crédito de pagamento de fatura',
+      providerCategory: 'Credit card payment',
+      operationType: 'PAGAMENTO_FATURA',
+    };
+    expect(isConfirmedCardPayment(credit)).toBe(true);
+    expect(isQualifiedCardPaymentCredit(credit)).toBe(true);
+    expect(isConfirmedCardPayment({ ...credit, descriptionRaw: 'Estorno de pagamento' })).toBe(
+      false,
+    );
+    // Without the operation the generic wording still leaves it unconfirmed.
+    expect(isConfirmedCardPayment({ ...credit, operationType: null })).toBe(false);
   });
 });
