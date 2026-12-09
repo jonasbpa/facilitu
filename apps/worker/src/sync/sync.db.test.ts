@@ -330,7 +330,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
       });
     });
 
-    const named = { descriptionRaw: 'PANVEL FILIAL 532', providerCategory: 'Pharmacy' };
+    const named = { descriptionRaw: 'DROGARIA AZUL 100', providerCategory: 'Pharmacy' };
     provider.transactions = {
       'acc-card': ['c1', 'c2', 'c3'].map((externalId) =>
         tx({ externalId, status: 'PENDING', ...named }),
@@ -339,8 +339,8 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     await sync.syncConnection(connectionId, 'WEBHOOK');
     const [c1, c2, c3] = await transactions();
     expect(c1).toMatchObject({
-      descriptionRaw: 'PANVEL FILIAL 532',
-      description: 'Panvel Filial 532',
+      descriptionRaw: 'DROGARIA AZUL 100',
+      description: 'Drogaria Azul 100',
       providerCategory: 'Pharmacy',
       categorySource: 'PROVIDER',
     });
@@ -348,7 +348,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(c2).toMatchObject({ description: 'Presente da Ana', categorySource: 'PROVIDER' });
     expect(c2?.category?.key).toBe('pharmacy');
     expect(c3).toMatchObject({
-      description: 'Panvel Filial 532',
+      description: 'Drogaria Azul 100',
       categoryId: custom.id,
       categorySource: 'USER',
     });
@@ -360,8 +360,8 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
       providerCategory: 'Non-recurring income',
     };
     provider.transactions = {
-      'acc-card': [tx({ externalId: 'l1', amountCents: -21134, ...income })],
-      'acc-checking': [tx({ externalId: 'l2', amountCents: 21134, ...income })],
+      'acc-card': [tx({ externalId: 'l1', amountCents: -20000, ...income })],
+      'acc-checking': [tx({ externalId: 'l2', amountCents: 20000, ...income })],
     };
     await sync.syncConnection(connectionId, 'INITIAL');
     const rows = await transactions();
@@ -375,11 +375,11 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
       t.transaction.update({ where: { id: received?.id ?? '' }, data: { categorySource: 'USER' } }),
     );
     provider.transactions = {
-      'acc-checking': [tx({ externalId: 'l2', amountCents: -21134, ...income })],
+      'acc-checking': [tx({ externalId: 'l2', amountCents: -20000, ...income })],
     };
     await sync.syncConnection(connectionId, 'WEBHOOK');
     const flipped = (await transactions()).find((row) => row.externalId === 'l2');
-    expect(flipped).toMatchObject({ amountCents: -21134n, categoryId: null });
+    expect(flipped).toMatchObject({ amountCents: -20000n, categoryId: null });
   });
 
   it('pairs the card bill payment with the payment received on the card', async () => {
@@ -419,15 +419,15 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
         tx({
           externalId: 'fatura',
           date: recent(1),
-          amountCents: -105561,
+          amountCents: -120000,
           descriptionRaw: 'Pagamento efetuado - Pagamento Fatura - TITULAR',
           providerCategory: 'Transfers',
         }),
         tx({
           externalId: 'box',
           date: recent(1),
-          amountCents: 105561,
-          descriptionRaw: 'Dinheiro retirado Cofrinho da virada',
+          amountCents: 120000,
+          descriptionRaw: 'Dinheiro retirado Cofrinho reserva',
           providerCategory: 'Same person transfer',
         }),
       ],
@@ -439,7 +439,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
       tx({
         externalId: 'recv',
         date: recent(0),
-        amountCents: 105561,
+        amountCents: 120000,
         descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
         providerCategory: 'Transfer - Internal',
         operationType: 'PAGAMENTO_FATURA',
@@ -462,7 +462,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
           externalId: 'pending',
           providerId: 'pid-bill',
           date: recent(2),
-          amountCents: -64152,
+          amountCents: -70000,
           status: 'PENDING',
           descriptionRaw: 'Débito automático fatura - Débito Automático Fatura',
           providerCategory: 'Transfers',
@@ -473,7 +473,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
         tx({
           externalId: 'recv',
           date: recent(2),
-          amountCents: 64152,
+          amountCents: 70000,
           descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
           providerCategory: 'Transfer - Internal',
         }),
@@ -490,7 +490,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
         externalId: 'posted',
         providerId: 'pid-bill',
         date: recent(2),
-        amountCents: -64152,
+        amountCents: -70000,
         descriptionRaw: 'Pagamento efetuado - Pagamento Fatura - TITULAR',
         providerCategory: 'Transfers',
       }),

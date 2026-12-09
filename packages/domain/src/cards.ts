@@ -271,12 +271,12 @@ export interface InstallmentPlan {
  * two different installments of a candidate share a date, they are read as purchase-dated;
  * otherwise each row's date is taken as the cycle it was billed in.
  *
- * The first installment often carries the rounding cents (R$ 777,19 then R$ 777,14), so amounts
+ * The first installment often carries the rounding cents (R$ 100,04 then R$ 100,00), so amounts
  * up to one cent per installment apart are the same purchase. Two identical purchases (same
  * merchant, amount and first bill) are told apart by how many rows share an installment number.
  *
  * Installments with interest (Pix parcelado, "JUROS PARCELADO") follow the Price table: the
- * principal grows and the interest shrinks every month (R$ 42,41 + 8,09, then 44,95 + 5,55), so
+ * principal grows and the interest shrinks every month (R$ 50,40 + 9,60, then 53,40 + 6,60), so
  * amounts alone split one purchase. A plan that continues another one installment later (same
  * account, merchant and count) is read as the same purchase, priced by its latest installment;
  * see mergeAmortized.

@@ -24,7 +24,7 @@ export interface PaymentSignals {
   /** Provider category name (Pluggy's English taxonomy). */
   providerCategory?: string | null;
   /**
-   * Name of the row's account ("BANCO INTER JONAS", "C6 BANK"): it names the bank, so a bank's
+   * Name of the row's account ("BANCO INTER TITULAR", "C6 BANK"): it names the bank, so a bank's
    * own bill payment text counts only there. Pluggy's institution name cannot, since MeuPluggy
    * reports every account as "MeuPluggy".
    */

@@ -17,7 +17,7 @@ import {
 
 /**
  * How each bank's bill payments and card credits look through Pluggy (MeuPluggy, Open Finance),
- * taken from real rows with names and amounts replaced. "out" = the outflow from the bank
+ * with invented names, dates and amounts. "out" = the outflow from the bank
  * account, "card" = the credit on the card, "noise" = credits on the card that are not payments.
  */
 const banks = {
@@ -201,7 +201,7 @@ function row(
     accountId,
     accountType: accountId.startsWith('card') ? 'CREDIT_CARD' : 'CHECKING',
     connectionId: accountId.split('-')[1] ?? null,
-    // The account's name: in these fixtures, its login's bank ("interj" and "interb" are two
+    // The account's name: in these fixtures, its login's bank ("inter1" and "inter2" are two
     // Inter logins).
     accountName: /^(inter|nu|c6|mp|bb)/.exec(accountId.split('-')[1] ?? '')?.[1] ?? null,
     date,
@@ -222,33 +222,33 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
   it('inter: pairs the bill payment with its card credit, not the savings box redemption', () => {
     // The bug: money from a savings box (two legs on Mercado Pago) went by Pix to Inter, which
     // paid the bill; the card side arrived a day later.
-    const fatura = row('checking-inter', '2026-12-07', -105_561, interOut ?? {});
-    const pixFromMp = row('checking-mp', '2026-12-07', -105_561, pixOut);
-    const pixAtInter = row('checking-inter', '2026-12-07', 105_561, pixIn);
-    const boxOut = row('checking-mp', '2026-12-07', -105_561, {
+    const fatura = row('checking-inter', '2015-12-07', -120_000, interOut ?? {});
+    const pixFromMp = row('checking-mp', '2015-12-07', -120_000, pixOut);
+    const pixAtInter = row('checking-inter', '2015-12-07', 120_000, pixIn);
+    const boxOut = row('checking-mp', '2015-12-07', -120_000, {
       descriptionRaw: 'Dinheiro retirado',
       providerCategory: 'Same person transfer - CASH',
     });
-    const boxIn = row('checking-mp', '2026-12-07', 105_561, {
-      descriptionRaw: 'Dinheiro retirado Cofrinho da virada',
+    const boxIn = row('checking-mp', '2015-12-07', 120_000, {
+      descriptionRaw: 'Dinheiro retirado Cofrinho reserva',
       providerCategory: 'Same person transfer',
     });
     expect(matchTransfers([fatura, pixFromMp, pixAtInter, boxOut, boxIn])).toEqual([
       [pixFromMp.id, pixAtInter.id],
     ]);
-    const card = row('card-inter', '2026-12-08', 105_561, interAuto ?? {});
+    const card = row('card-inter', '2015-12-08', 120_000, interAuto ?? {});
     // Only the same-login bill payment pays it; the Mercado Pago legs never do.
     expect(matchTransfers([fatura, boxOut, boxIn, card])).toEqual([[fatura.id, card.id]]);
     expect(matchTransfers([boxOut, card])).toEqual([]);
   });
 
   it('inter: pays on the due date, partially and online', () => {
-    const due = row('checking-inter', '2026-11-09', -64_152, interAutoDebit ?? {});
-    const dueCard = row('card-inter', '2026-11-09', 64_152, interAuto ?? {});
-    const partial = row('checking-inter', '2026-08-07', -729, interOut ?? {});
-    const partialCard = row('card-inter', '2026-08-07', 729, interPartial ?? {});
-    const online = row('checking-inter', '2026-08-07', -177_651, interOut ?? {});
-    const onlineCard = row('card-inter', '2026-08-07', 177_651, interOnline ?? {});
+    const due = row('checking-inter', '2015-11-09', -70_000, interAutoDebit ?? {});
+    const dueCard = row('card-inter', '2015-11-09', 70_000, interAuto ?? {});
+    const partial = row('checking-inter', '2015-08-07', -1_000, interOut ?? {});
+    const partialCard = row('card-inter', '2015-08-07', 1_000, interPartial ?? {});
+    const online = row('checking-inter', '2015-08-07', -180_000, interOut ?? {});
+    const onlineCard = row('card-inter', '2015-08-07', 180_000, interOnline ?? {});
     expect(matchTransfers([due, dueCard, partial, partialCard, online, onlineCard])).toEqual(
       expect.arrayContaining([
         [due.id, dueCard.id],
@@ -259,10 +259,10 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
   });
 
   it('c6 and nubank: pair the payment from their own bank login', () => {
-    const c6Out = row('checking-c6', '2026-11-05', -880_024, c6Bank);
-    const c6Card = row('card-c6', '2026-11-05', 880_024, banks.c6.card[1] ?? {});
-    const nuOut = row('checking-nu', '2026-11-14', -150_723, banks.nubank.out[0] ?? {});
-    const nuCard = row('card-nu', '2026-11-14', 150_723, banks.nubank.card[0] ?? {});
+    const c6Out = row('checking-c6', '2015-11-05', -500_000, c6Bank);
+    const c6Card = row('card-c6', '2015-11-05', 500_000, banks.c6.card[1] ?? {});
+    const nuOut = row('checking-nu', '2015-11-14', -150_000, banks.nubank.out[0] ?? {});
+    const nuCard = row('card-nu', '2015-11-14', 150_000, banks.nubank.card[0] ?? {});
     expect(matchTransfers([c6Out, c6Card, nuOut, nuCard])).toEqual(
       expect.arrayContaining([
         [c6Out.id, c6Card.id],
@@ -272,20 +272,20 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
   });
 
   it('never pairs a card credit with money from another bank login, whatever its kind', () => {
-    const card = row('card-nu', '2026-12-07', 27_799, banks.nubank.card[0] ?? {});
+    const card = row('card-nu', '2015-12-07', 30_000, banks.nubank.card[0] ?? {});
     const cases = [
-      row('checking-bb', '2026-12-07', -27_799, banks.bb.out[0] ?? {}),
-      row('checking-a', '2026-12-07', -27_799, {
+      row('checking-bb', '2015-12-07', -30_000, banks.bb.out[0] ?? {}),
+      row('checking-a', '2015-12-07', -30_000, {
         descriptionRaw: 'Pix pagamento de fatura',
         providerCategory: 'Credit card payment',
         operationType: 'PIX',
       }),
-      row('checking-a', '2026-12-07', -27_799, {
+      row('checking-a', '2015-12-07', -30_000, {
         descriptionRaw: 'Pagamento de Boleto',
         providerCategory: 'Credit card payment',
         operationType: 'BOLETO',
       }),
-      row('checking-mp', '2026-12-07', -27_799, pixOut),
+      row('checking-mp', '2015-12-07', -30_000, pixOut),
     ];
     for (const debit of cases) {
       expect(matchTransfers([debit, card]), debit.descriptionRaw ?? undefined).toEqual([]);
@@ -293,17 +293,17 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
   });
 
   it('never pairs an untagged debit, spending or a loan installment, even from the same login', () => {
-    const card = row('card-c6', '2026-12-07', 10_000, banks.c6.card[0] ?? {});
+    const card = row('card-c6', '2015-12-07', 10_000, banks.c6.card[0] ?? {});
     const cases = [
-      row('checking-c6', '2026-12-07', -10_000, {
+      row('checking-c6', '2015-12-07', -10_000, {
         descriptionRaw: 'Pix enviado',
         providerCategory: 'Transfer - PIX',
       }),
-      row('checking-c6', '2026-12-07', -10_000, {
+      row('checking-c6', '2015-12-07', -10_000, {
         descriptionRaw: 'SUPERMERCADO',
         providerCategory: 'Groceries',
       }),
-      row('checking-c6', '2026-12-07', -10_000, {
+      row('checking-c6', '2015-12-07', -10_000, {
         descriptionRaw: 'PARCELA EMPRESTIMO 03/12',
         providerCategory: 'Loans',
       }),
@@ -314,40 +314,40 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
   });
 
   it('never pairs refunds, debt renegotiation credits or manual rows without a login', () => {
-    const out = row('checking-c6', '2025-12-23', -9_800, c6Bank);
+    const out = row('checking-c6', '2014-12-23', -9_000, c6Bank);
     expect(
-      matchTransfers([out, row('card-c6', '2025-12-23', 9_800, banks.c6.noise[0] ?? {})]),
+      matchTransfers([out, row('card-c6', '2014-12-23', 9_000, banks.c6.noise[0] ?? {})]),
     ).toEqual([]);
-    const nuOut = row('checking-nu', '2026-05-09', -40_000, banks.nubank.out[0] ?? {});
-    const closing = row('card-nu', '2026-05-09', 40_000, banks.nubank.noise[0] ?? {});
+    const nuOut = row('checking-nu', '2015-05-09', -40_000, banks.nubank.out[0] ?? {});
+    const closing = row('card-nu', '2015-05-09', 40_000, banks.nubank.noise[0] ?? {});
     expect(matchTransfers([nuOut, closing])).toEqual([]);
-    const manualOut = row('checking-x', '2026-11-10', -150_000, interOut ?? {}, {
+    const manualOut = row('checking-x', '2015-11-10', -150_000, interOut ?? {}, {
       connectionId: null,
     });
-    const manualCard = row('card-x', '2026-11-13', 150_000, interAuto ?? {}, {
+    const manualCard = row('card-x', '2015-11-13', 150_000, interAuto ?? {}, {
       connectionId: null,
     });
     expect(matchTransfers([manualOut, manualCard])).toEqual([]);
   });
 
   it('gives two cards of two logins with the same amount their own payment', () => {
-    const outJ = row('checking-interj', '2026-12-07', -22_318, interOut ?? {});
-    const outB = row('checking-interb', '2026-12-07', -22_318, interOut ?? {});
-    const cardB = row('card-interb', '2026-12-08', 22_318, interAuto ?? {});
-    const cardJ = row('card-interj', '2026-12-08', 22_318, interAuto ?? {});
-    expect(matchTransfers([outJ, outB, cardB, cardJ])).toEqual(
+    const out1 = row('checking-inter1', '2015-12-07', -25_000, interOut ?? {});
+    const out2 = row('checking-inter2', '2015-12-07', -25_000, interOut ?? {});
+    const card2 = row('card-inter2', '2015-12-08', 25_000, interAuto ?? {});
+    const card1 = row('card-inter1', '2015-12-08', 25_000, interAuto ?? {});
+    expect(matchTransfers([out1, out2, card2, card1])).toEqual(
       expect.arrayContaining([
-        [outJ.id, cardJ.id],
-        [outB.id, cardB.id],
+        [out1.id, card1.id],
+        [out2.id, card2.id],
       ]),
     );
   });
 
   it('pairs every payment when the closest pair would block another', () => {
-    const early = row('checking-inter', '2026-12-01', -10_000, interOut ?? {});
-    const late = row('checking-inter', '2026-12-05', -10_000, interOut ?? {});
-    const first = row('card-inter', '2026-12-05', 10_000, interAuto ?? {});
-    const second = row('card-inter', '2026-12-10', 10_000, interAuto ?? {});
+    const early = row('checking-inter', '2015-12-01', -10_000, interOut ?? {});
+    const late = row('checking-inter', '2015-12-05', -10_000, interOut ?? {});
+    const first = row('card-inter', '2015-12-05', 10_000, interAuto ?? {});
+    const second = row('card-inter', '2015-12-10', 10_000, interAuto ?? {});
     const pairs = matchTransfers([early, late, first, second]);
     expect(pairs).toEqual(
       expect.arrayContaining([
@@ -359,12 +359,12 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
   });
 
   it('pairs a PENDING/POSTED copy of one card payment once', () => {
-    const bill = row('checking-inter', '2026-12-07', -20_000, interOut ?? {});
-    const pending = row('card-inter', '2026-12-07', 20_000, interAuto ?? {}, {
+    const bill = row('checking-inter', '2015-12-07', -20_000, interOut ?? {});
+    const pending = row('card-inter', '2015-12-07', 20_000, interAuto ?? {}, {
       status: 'PENDING',
       providerId: 'pid-1',
     });
-    const posted = row('card-inter', '2026-12-08', 20_000, interAuto ?? {}, {
+    const posted = row('card-inter', '2015-12-08', 20_000, interAuto ?? {}, {
       status: 'POSTED',
       providerId: 'pid-1',
     });
@@ -378,22 +378,22 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
   });
 
   it('takes a credit for a copy only by a shared institution id, and keeps a shown copy', () => {
-    const first = row('card-inter', '2026-12-01', 10_000, interAuto ?? {}, {
+    const first = row('card-inter', '2015-12-01', 10_000, interAuto ?? {}, {
       status: 'PENDING',
       providerId: 'a',
     });
-    const second = row('card-inter', '2026-12-06', 10_000, interAuto ?? {}, {
+    const second = row('card-inter', '2015-12-06', 10_000, interAuto ?? {}, {
       status: 'PENDING',
       providerId: 'b',
     });
-    const debit = row('checking-inter', '2026-12-06', -10_000, interOut ?? {});
+    const debit = row('checking-inter', '2015-12-06', -10_000, interOut ?? {});
     const paired = (providerId: string) => ({ accountId: 'card-inter', providerId });
     expect(
       matchTransfers([first, second, debit], {
         pairedIdentities: [paired('a'), paired('b')],
       }),
     ).toEqual([]);
-    const shown = row('card-inter', '2026-12-06', 10_000, interAuto ?? {}, {
+    const shown = row('card-inter', '2015-12-06', 10_000, interAuto ?? {}, {
       status: 'PENDING',
       userShown: true,
       providerId: 'c',
@@ -405,15 +405,15 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
 
   it('never takes a distinct payment of the same amount for a copy', () => {
     // Two payments a few days apart, each with its own institution id.
-    const first = row('card-inter', '2026-12-04', 10_000, interAuto ?? {}, {
+    const first = row('card-inter', '2015-12-04', 10_000, interAuto ?? {}, {
       status: 'POSTED',
       providerId: 'pid-1',
     });
-    const second = row('card-inter', '2026-12-08', 10_000, interAuto ?? {}, {
+    const second = row('card-inter', '2015-12-08', 10_000, interAuto ?? {}, {
       status: 'PENDING',
       providerId: 'pid-2',
     });
-    const debit = row('checking-inter', '2026-12-08', -10_000, interOut ?? {});
+    const debit = row('checking-inter', '2015-12-08', -10_000, interOut ?? {});
     expect(matchTransfers([first, second, debit])).toEqual([[debit.id, second.id]]);
     expect(
       matchTransfers([second, debit], {
@@ -423,21 +423,21 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
   });
 
   it('pays with the settled copy of a debit, never an unrelated one', () => {
-    const scheduled = row('checking-inter', '2026-12-06', -10_000, interOut ?? {}, {
+    const scheduled = row('checking-inter', '2015-12-06', -10_000, interOut ?? {}, {
       status: 'PENDING',
       providerId: 'pid-debit',
     });
-    const settled = row('checking-inter', '2026-12-08', -10_000, interOut ?? {}, {
+    const settled = row('checking-inter', '2015-12-08', -10_000, interOut ?? {}, {
       status: 'POSTED',
       providerId: 'pid-debit',
     });
-    const card = row('card-inter', '2026-12-06', 10_000, interAuto ?? {});
+    const card = row('card-inter', '2015-12-06', 10_000, interAuto ?? {});
     expect(matchTransfers([scheduled, settled, card])).toEqual([[settled.id, card.id]]);
     // Inter: the bill debit is PENDING for a day and has no settled copy yet.
     expect(matchTransfers([scheduled, card])).toEqual([[scheduled.id, card.id]]);
     const groceries = row(
       'checking-inter',
-      '2026-12-05',
+      '2015-12-05',
       -10_000,
       { descriptionRaw: 'SUPERMERCADO', providerCategory: 'Groceries' },
       { status: 'POSTED' },
@@ -470,21 +470,21 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
   });
 
   it('never pairs money dated after today', () => {
-    const debit = row('checking-inter', '2026-12-09', -10_000, interOut ?? {}, {
+    const debit = row('checking-inter', '2015-12-09', -10_000, interOut ?? {}, {
       status: 'PENDING',
     });
-    const credit = row('card-inter', '2026-12-09', 10_000, interAuto ?? {});
-    expect(matchTransfers([debit, credit], { today: '2026-12-08' })).toEqual([]);
-    expect(matchTransfers([debit, credit], { today: '2026-12-09' })).toEqual([
+    const credit = row('card-inter', '2015-12-09', 10_000, interAuto ?? {});
+    expect(matchTransfers([debit, credit], { today: '2015-12-08' })).toEqual([]);
+    expect(matchTransfers([debit, credit], { today: '2015-12-09' })).toEqual([
       [debit.id, credit.id],
     ]);
   });
 
   it('keeps a real transfer of the same amount a transfer', () => {
-    const transfer = row('checking-mp', '2026-12-07', -22_318, pixOut);
-    const arrives = row('checking-interb', '2026-12-07', 22_318, pixIn);
-    const bill = row('checking-interb', '2026-12-07', -22_318, interOut ?? {});
-    const card = row('card-interb', '2026-12-07', 22_318, interAuto ?? {});
+    const transfer = row('checking-mp', '2015-12-07', -25_000, pixOut);
+    const arrives = row('checking-inter2', '2015-12-07', 25_000, pixIn);
+    const bill = row('checking-inter2', '2015-12-07', -25_000, interOut ?? {});
+    const card = row('card-inter2', '2015-12-07', 25_000, interAuto ?? {});
     expect(matchTransfers([transfer, arrives, bill, card])).toEqual(
       expect.arrayContaining([
         [bill.id, card.id],
@@ -494,11 +494,11 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
   });
 
   it('never pairs a converted limit or other card outflows', () => {
-    const converted = row('card-nu', '2026-09-08', -30_157, {
+    const converted = row('card-nu', '2015-09-08', -30_000, {
       descriptionRaw: 'Limite convertido em saldo na sua conta do Nu',
       providerCategory: 'Non-recurring income',
     });
-    const credited = row('checking-nu', '2026-09-08', 30_157, {
+    const credited = row('checking-nu', '2015-09-08', 30_000, {
       descriptionRaw: 'Transferência recebida',
       providerCategory: 'Transfers',
     });
@@ -583,18 +583,18 @@ describe('strong evidence: both legs carry a qualified bill payment descriptor',
   });
 
   it('checks a pair on both legs: kinds, amounts, window, login, dates and settlement', () => {
-    const debit = row('checking-inter', '2026-12-07', -10_000, interOut ?? {});
-    const credit = row('card-inter', '2026-12-08', 10_000, interAuto ?? {}, { status: 'PENDING' });
-    const today = '2026-12-09';
+    const debit = row('checking-inter', '2015-12-07', -10_000, interOut ?? {});
+    const credit = row('card-inter', '2015-12-08', 10_000, interAuto ?? {}, { status: 'PENDING' });
+    const today = '2015-12-09';
     expect(isCardPaymentPair(debit, credit, { today })).toBe(true);
     const broken: [TransferCandidate, TransferCandidate][] = [
       [{ ...debit, amountCents: -9_999 }, credit],
       [{ ...debit, connectionId: 'other' }, credit],
-      [{ ...debit, date: '2026-12-01' }, credit],
+      [{ ...debit, date: '2015-12-01' }, credit],
       [{ ...debit, accountType: 'CREDIT_CARD' }, credit],
       [{ ...debit, descriptionRaw: 'SUPERMERCADO', providerCategory: 'Groceries' }, credit],
       [debit, { ...credit, descriptionRaw: 'AJUSTE', providerCategory: null }],
-      [debit, { ...credit, date: '2026-12-10' }],
+      [debit, { ...credit, date: '2015-12-10' }],
       // Neither leg settled: no proof the money left the account.
       [{ ...debit, status: 'PENDING' }, credit],
     ];
@@ -604,13 +604,13 @@ describe('strong evidence: both legs carry a qualified bill payment descriptor',
   });
 
   it('never pairs an uncategorised utility boleto with an unknown card adjustment', () => {
-    const utility = row('checking-inter', '2026-12-07', -10_000, {
+    const utility = row('checking-inter', '2015-12-07', -10_000, {
       descriptionRaw: 'Pagamento de fatura de energia',
       providerCategory: null,
     });
     const adjustment = row(
       'card-inter',
-      '2026-12-07',
+      '2015-12-07',
       10_000,
       { descriptionRaw: 'AJUSTE', providerCategory: null },
       { status: 'PENDING' },
@@ -619,20 +619,20 @@ describe('strong evidence: both legs carry a qualified bill payment descriptor',
   });
 
   it('gives the debit to the genuine payment, not a closer unknown credit', () => {
-    const debit = row('checking-inter', '2026-12-07', -10_000, interOut ?? {});
-    const unknown = row('card-inter', '2026-12-07', 10_000, {
+    const debit = row('checking-inter', '2015-12-07', -10_000, interOut ?? {});
+    const unknown = row('card-inter', '2015-12-07', 10_000, {
       descriptionRaw: 'CREDITO',
       providerCategory: null,
     });
-    const payment = row('card-inter', '2026-12-08', 10_000, interAuto ?? {});
+    const payment = row('card-inter', '2015-12-08', 10_000, interAuto ?? {});
     expect(matchTransfers([debit, unknown, payment])).toEqual([[debit.id, payment.id]]);
   });
 
   it('never pairs two PENDING legs', () => {
-    const debit = row('checking-inter', '2026-12-07', -10_000, interOut ?? {}, {
+    const debit = row('checking-inter', '2015-12-07', -10_000, interOut ?? {}, {
       status: 'PENDING',
     });
-    const credit = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, { status: 'PENDING' });
+    const credit = row('card-inter', '2015-12-07', 10_000, interAuto ?? {}, { status: 'PENDING' });
     expect(matchTransfers([debit, credit])).toEqual([]);
     expect(matchTransfers([{ ...debit, status: 'POSTED' }, credit])).toEqual([
       [debit.id, credit.id],
@@ -642,8 +642,8 @@ describe('strong evidence: both legs carry a qualified bill payment descriptor',
 
 describe('strong evidence: ambiguous destinations and bounded descriptors', () => {
   it('never pairs when the login has more than one card', () => {
-    const debit = row('checking-inter', '2026-12-07', -10_000, interOut ?? {});
-    const gold = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, { status: 'PENDING' });
+    const debit = row('checking-inter', '2015-12-07', -10_000, interOut ?? {});
+    const gold = row('card-inter', '2015-12-07', 10_000, interAuto ?? {}, { status: 'PENDING' });
     expect(matchTransfers([debit, gold])).toEqual([[debit.id, gold.id]]);
     expect(matchTransfers([debit, gold], { ambiguousLogins: new Set(['inter']) })).toEqual([]);
     expect(isCardPaymentPair(debit, gold, { ambiguousLogins: new Set(['inter']) })).toBe(false);
@@ -679,8 +679,8 @@ describe('strong evidence: ambiguous destinations and bounded descriptors', () =
     for (const credit of credits) {
       expect(isQualifiedCardPaymentCredit(credit), JSON.stringify(credit)).toBe(false);
     }
-    const out = row('checking-c6', '2026-12-07', -10_000, utility);
-    const card = row('card-c6', '2026-12-07', 10_000, banks.c6.card[1] ?? {}, {
+    const out = row('checking-c6', '2015-12-07', -10_000, utility);
+    const card = row('card-c6', '2015-12-07', 10_000, banks.c6.card[1] ?? {}, {
       status: 'PENDING',
     });
     expect(matchTransfers([out, card])).toEqual([]);
@@ -701,8 +701,8 @@ describe('a debit names the card it paid only by its bank descriptor', () => {
     expect(isQualifiedBillPaymentDebit({ ...boleto, operationType: 'PAGAMENTO_FATURA' })).toBe(
       false,
     );
-    const out = row('checking-inter', '2026-12-03', -10_000, boleto);
-    const credit = row('card-inter', '2026-12-03', 10_000, interAuto ?? {}, { status: 'PENDING' });
+    const out = row('checking-inter', '2015-12-03', -10_000, boleto);
+    const credit = row('card-inter', '2015-12-03', 10_000, interAuto ?? {}, { status: 'PENDING' });
     expect(matchTransfers([out, credit])).toEqual([]);
     // The bank's own descriptor under that category still qualifies.
     expect(
@@ -727,18 +727,18 @@ describe('a bank descriptor counts only on that bank (round 11)', () => {
     expect(isQualifiedBillPaymentDebit({ ...c6Text, accountName: null })).toBe(false);
     expect(isQualifiedBillPaymentDebit({ ...c6Text, accountName: 'Conta' })).toBe(false);
     // MeuPluggy names every institution "MeuPluggy": the account name carries the bank.
-    expect(isQualifiedBillPaymentDebit({ ...c6Text, accountName: 'BANCO INTER JONAS' })).toBe(
+    expect(isQualifiedBillPaymentDebit({ ...c6Text, accountName: 'BANCO INTER TITULAR' })).toBe(
       false,
     );
     expect(
       isQualifiedBillPaymentDebit({
-        descriptionRaw: 'Pagamento efetuado - Pagamento Fatura - JONAS',
+        descriptionRaw: 'Pagamento efetuado - Pagamento Fatura - TITULAR',
         providerCategory: 'Transfers',
-        accountName: 'BANCO INTER JONAS',
+        accountName: 'BANCO INTER TITULAR',
       }),
     ).toBe(true);
-    const out = row('checking-inter', '2026-12-03', -10_000, c6Text);
-    const credit = row('card-inter', '2026-12-03', 10_000, interAuto ?? {}, { status: 'PENDING' });
+    const out = row('checking-inter', '2015-12-03', -10_000, c6Text);
+    const credit = row('card-inter', '2015-12-03', 10_000, interAuto ?? {}, { status: 'PENDING' });
     expect(matchTransfers([out, credit])).toEqual([]);
   });
 });
@@ -775,33 +775,33 @@ describe('a refund needs explicit evidence (round 12)', () => {
 describe('evidence identity: one real payment is one unit of evidence', () => {
   it('never pairs aliases of one debit twice, nor any alias of a conflicting identity', () => {
     // Two POSTED rows of one checking account with one institution id: one R$100 debit.
-    const a = row('checking-inter', '2026-12-07', -10_000, interOut ?? {}, {
+    const a = row('checking-inter', '2015-12-07', -10_000, interOut ?? {}, {
       providerId: 'debit-1',
     });
-    const b = row('checking-inter', '2026-12-07', -10_000, interOut ?? {}, {
+    const b = row('checking-inter', '2015-12-07', -10_000, interOut ?? {}, {
       providerId: 'debit-1',
     });
-    const c1 = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, {
+    const c1 = row('card-inter', '2015-12-07', 10_000, interAuto ?? {}, {
       status: 'PENDING',
       providerId: 'credit-1',
     });
-    const c2 = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, {
+    const c2 = row('card-inter', '2015-12-07', 10_000, interAuto ?? {}, {
       status: 'PENDING',
       providerId: 'credit-2',
     });
     expect(matchTransfers([a, b, c1, c2])).toEqual([]);
     // Two POSTED aliases of one card credit: unresolved too.
-    const debit = row('checking-inter', '2026-12-07', -10_000, interOut ?? {});
-    const p1 = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, { providerId: 'credit-3' });
-    const p2 = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, { providerId: 'credit-3' });
+    const debit = row('checking-inter', '2015-12-07', -10_000, interOut ?? {});
+    const p1 = row('card-inter', '2015-12-07', 10_000, interAuto ?? {}, { providerId: 'credit-3' });
+    const p2 = row('card-inter', '2015-12-07', 10_000, interAuto ?? {}, { providerId: 'credit-3' });
     expect(matchTransfers([debit, p1, p2])).toEqual([]);
   });
 
   it('never pairs an alias of a debit already paired', () => {
-    const alias = row('checking-inter', '2026-12-07', -10_000, interOut ?? {}, {
+    const alias = row('checking-inter', '2015-12-07', -10_000, interOut ?? {}, {
       providerId: 'debit-1',
     });
-    const credit = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, { status: 'PENDING' });
+    const credit = row('card-inter', '2015-12-07', 10_000, interAuto ?? {}, { status: 'PENDING' });
     expect(matchTransfers([alias, credit])).toEqual([[alias.id, credit.id]]);
     expect(
       matchTransfers([alias, credit], {
@@ -828,17 +828,17 @@ describe('evidence identity: one real payment is one unit of evidence', () => {
 
 describe('a qualified bill payment debit never pairs between bank accounts (round 16)', () => {
   it('never pairs C6’s own bill payment with an unrelated bank credit', () => {
-    const c6Out = row('checking-c6', '2026-12-07', -10_000, {
+    const c6Out = row('checking-c6', '2015-12-07', -10_000, {
       descriptionRaw: 'C6 BANK',
       providerCategory: 'Loans',
     });
-    const redemption = row('savings-mp', '2026-12-07', 10_000, {
-      descriptionRaw: 'Dinheiro retirado Cofrinho da virada',
+    const redemption = row('savings-mp', '2015-12-07', 10_000, {
+      descriptionRaw: 'Dinheiro retirado Cofrinho reserva',
       providerCategory: 'Same person transfer',
     });
     expect(matchTransfers([c6Out, redemption])).toEqual([]);
     // Its card credit, a day later, still pairs with it.
-    const card = row('card-c6', '2026-12-08', 10_000, banks.c6.card[0] ?? {}, {
+    const card = row('card-c6', '2015-12-08', 10_000, banks.c6.card[0] ?? {}, {
       status: 'PENDING',
     });
     expect(matchTransfers([c6Out, redemption, card])).toEqual([[c6Out.id, card.id]]);
@@ -847,13 +847,13 @@ describe('a qualified bill payment debit never pairs between bank accounts (roun
 
 describe('a debit the bank marks as a bill payment never pairs between bank accounts (round 17)', () => {
   it('never pairs a PAGAMENTO_FATURA debit with an unrelated bank credit', () => {
-    const debit = row('checking-a', '2026-12-07', -10_000, {
+    const debit = row('checking-a', '2015-12-07', -10_000, {
       descriptionRaw: 'Movimentação',
       providerCategory: null,
       operationType: 'PAGAMENTO_FATURA',
     });
-    const redemption = row('savings-mp', '2026-12-07', 10_000, {
-      descriptionRaw: 'Dinheiro retirado Cofrinho da virada',
+    const redemption = row('savings-mp', '2015-12-07', 10_000, {
+      descriptionRaw: 'Dinheiro retirado Cofrinho reserva',
       providerCategory: 'Same person transfer',
     });
     expect(isBillPaymentOutflow(debit)).toBe(true);
@@ -862,12 +862,12 @@ describe('a debit the bank marks as a bill payment never pairs between bank acco
 });
 
 describe('a card identity whose copies disagree never pairs (round 17)', () => {
-  const debit = () => row('checking-inter', '2026-12-07', -10_000, interOut ?? {});
+  const debit = () => row('checking-inter', '2015-12-07', -10_000, interOut ?? {});
   const credit = () =>
-    row('card-inter', '2026-12-07', 10_000, interOnline ?? {}, { providerId: 'credit-1' });
+    row('card-inter', '2015-12-07', 10_000, interOnline ?? {}, { providerId: 'credit-1' });
 
   it('never pairs a POSTED card credit whose PENDING copy has another amount', () => {
-    const copy = row('card-inter', '2026-12-07', 6_000, interOnline ?? {}, {
+    const copy = row('card-inter', '2015-12-07', 6_000, interOnline ?? {}, {
       status: 'PENDING',
       providerId: 'credit-1',
     });
@@ -875,15 +875,15 @@ describe('a card identity whose copies disagree never pairs (round 17)', () => {
   });
 
   it('never pairs a card credit whose copy is too far from the debit', () => {
-    const early = row('card-inter', '2026-12-01', 10_000, interOnline ?? {}, {
+    const early = row('card-inter', '2015-12-01', 10_000, interOnline ?? {}, {
       status: 'PENDING',
       providerId: 'credit-1',
     });
-    expect(matchTransfers([debit(), credit(), early], { today: '2026-12-09' })).toEqual([]);
+    expect(matchTransfers([debit(), credit(), early], { today: '2015-12-09' })).toEqual([]);
   });
 
   it('never pairs a card credit whose identity is also money out', () => {
-    const out = row('card-inter', '2026-12-07', -10_000, interOnline ?? {}, {
+    const out = row('card-inter', '2015-12-07', -10_000, interOnline ?? {}, {
       providerId: 'credit-1',
     });
     expect(matchTransfers([debit(), credit(), out])).toEqual([]);
@@ -892,7 +892,7 @@ describe('a card identity whose copies disagree never pairs (round 17)', () => {
   it('still pairs a card credit whose PENDING copy agrees', () => {
     const d = debit();
     const c = credit();
-    const copy = row('card-inter', '2026-12-06', 10_000, interOnline ?? {}, {
+    const copy = row('card-inter', '2015-12-06', 10_000, interOnline ?? {}, {
       status: 'PENDING',
       providerId: 'credit-1',
     });
@@ -914,8 +914,8 @@ describe('raw and cleaned descriptions are both evidence (round 28)', () => {
   });
 
   it('never pairs a card credit whose cleaned text is a refund', () => {
-    const debit = row('checking-inter', '2026-12-07', -10_000, interOut ?? {});
-    const credit = row('card-inter', '2026-12-07', 10_000, interAuto ?? {});
+    const debit = row('checking-inter', '2015-12-07', -10_000, interOut ?? {});
+    const credit = row('card-inter', '2015-12-07', 10_000, interAuto ?? {});
     expect(matchTransfers([debit, credit])).toEqual([[debit.id, credit.id]]);
     expect(matchTransfers([debit, { ...credit, descriptionClean: 'Estorno tarifa' }])).toEqual([]);
   });
@@ -1004,8 +1004,8 @@ describe('a refund category a person chose is explicit evidence (round 29)', () 
   });
 
   it('never pairs a card credit whose POSTED copy a person categorised as a refund', () => {
-    const debit = row('checking-inter', '2026-12-07', -10_000, interOut ?? {});
-    const credit = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, {
+    const debit = row('checking-inter', '2015-12-07', -10_000, interOut ?? {});
+    const credit = row('card-inter', '2015-12-07', 10_000, interAuto ?? {}, {
       status: 'PENDING',
       providerId: 'credit-1',
     });
@@ -1013,7 +1013,7 @@ describe('a refund category a person chose is explicit evidence (round 29)', () 
       id: 'copy',
       accountId: 'card-inter',
       providerId: 'credit-1',
-      date: '2026-12-07',
+      date: '2015-12-07',
       amountCents: 10_000,
       status: 'POSTED' as const,
       descriptionRaw: 'AJUSTE',

@@ -446,8 +446,8 @@ describe.skipIf(!hasServices)('finance api (PostgreSQL + Redis)', () => {
     const categories = z.array(categorySchema).parse((await ana.get('/api/categories')).body);
     const otherIncome = categories.find((c) => c.key === 'other_income');
     const fees = categories.find((c) => c.key === 'bank_fees');
-    const row = await transaction(ana, { accountId: conta.id, amountCents: -21134 });
-    // As the 18 provider rows in prod: money out with an income category, set before the rule.
+    const row = await transaction(ana, { accountId: conta.id, amountCents: -20000 });
+    // Like provider rows stored earlier: money out with an income category, set before the rule.
     await t.prisma.transaction.update({
       where: { id: row.id },
       data: { categoryId: otherIncome?.id ?? null, categorySource: 'PROVIDER' },
