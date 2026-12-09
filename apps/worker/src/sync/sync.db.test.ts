@@ -1017,6 +1017,57 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(byId('debit')?.transferPairId).toBeNull();
   });
 
+  it('releases two card pairs whose debits the bank gives one institution id', async () => {
+    // Inter: two bill payments pair with their card credits. A later read gives both debits the
+    // same institution id: the bill counts neither pair, so no row may keep one.
+    provider.checkingName = 'BANCO INTER TITULAR';
+    const debit = (externalId: string, daysAgo: number, amountCents: number) =>
+      tx({
+        externalId,
+        date: recent(daysAgo),
+        amountCents: -amountCents,
+        descriptionRaw: 'Pagamento efetuado - Pagamento Fatura',
+        providerCategory: 'Transfers',
+      });
+    const credit = (externalId: string, daysAgo: number, amountCents: number, providerId: string) =>
+      tx({
+        externalId,
+        providerId,
+        date: recent(daysAgo),
+        amountCents,
+        status: 'PENDING',
+        descriptionRaw: 'Pagamento on line',
+        providerCategory: null,
+      });
+    const firstCredit = credit('credit-1', 6, 10000, 'pid-c1');
+    provider.transactions = {
+      'acc-checking': [debit('debit-1', 7, 10000), debit('debit-2', 6, 15000)],
+      'acc-card': [firstCredit, credit('credit-2', 5, 15000, 'pid-c2')],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    const paired = (await transactions()).filter((row) => row.transferPairId !== null);
+    expect(paired).toHaveLength(4);
+
+    provider.transactions = {
+      'acc-checking': [
+        { ...debit('debit-1', 7, 10000), providerId: 'pid-debit' },
+        { ...debit('debit-2', 6, 15000), providerId: 'pid-debit' },
+      ],
+      'acc-card': [
+        { ...firstCredit, externalId: 'credit-1-posted', date: recent(4), status: 'POSTED' },
+        credit('credit-2', 5, 15000, 'pid-c2'),
+      ],
+    };
+    expect(await sync.syncConnection(connectionId, 'MANUAL')).toMatchObject({
+      status: 'SUCCEEDED',
+    });
+    const rows = await transactions();
+    const byId = (id: string) => rows.find((row) => row.externalId === id);
+    expect(byId('debit-1')?.transferPairId).toBeNull();
+    expect(byId('debit-2')?.transferPairId).toBeNull();
+    expect(rows.filter((row) => row.transferPairId !== null)).toHaveLength(0);
+  });
+
   it('restores an ignored PENDING row the provider returns again', async () => {
     const pending = tx({
       externalId: 'p',

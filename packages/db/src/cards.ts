@@ -782,6 +782,62 @@ function pairedDebit(
 }
 
 /**
+ * Releases the card payment pairs on a bank account whose debits carry one institution id: one
+ * debit identity is one payment, so the bill counts none of two pairs resting on it (as
+ * `loadCardStates` decides) and neither may keep hiding its debit. Only pairs that pass
+ * `isCardPaymentPair`, as the loader reads them, are claims; others are left as they are. Run
+ * under the workspace's transfer-pair lock. Returns how many pairs were released.
+ */
+export async function releaseContestedDebitPairs(
+  tx: Tx,
+  workspaceId: string,
+  accountId: string,
+  today: DateOnly,
+): Promise<number> {
+  const debits = await tx.transaction.findMany({
+    where: {
+      workspaceId,
+      accountId,
+      amountCents: { lt: 0n },
+      transferPairId: { not: null },
+      providerId: { not: null },
+    },
+    select: { providerId: true, transferPairId: true },
+  });
+  const pairsById = new Map<string, Set<string>>();
+  for (const debit of debits) {
+    if (!debit.providerId || !debit.transferPairId) continue;
+    const pairs = pairsById.get(debit.providerId) ?? new Set<string>();
+    pairs.add(debit.transferPairId);
+    pairsById.set(debit.providerId, pairs);
+  }
+  const shared = [...pairsById.values()].filter((pairs) => pairs.size > 1);
+  if (shared.length === 0) return 0;
+  const legsOfPair = await loadPairLegs(
+    tx,
+    workspaceId,
+    shared.flatMap((pairs) => [...pairs]),
+  );
+  const ambiguousLogins = await loadAmbiguousCardLogins(tx);
+  const claims = (pairId: string) => {
+    const legs = legsOfPair.get(pairId) ?? [];
+    const credit = legs.find((leg) => leg.accountType === 'CREDIT_CARD' && leg.amountCents > 0);
+    const debit = credit?.usable ? pairedDebit(legs, credit.id) : undefined;
+    return !!credit && !!debit && isCardPaymentPair(debit, credit, { today, ambiguousLogins });
+  };
+  const released = shared.flatMap((pairs) => {
+    const claimed = [...pairs].filter(claims);
+    return claimed.length > 1 ? claimed : [];
+  });
+  if (released.length === 0) return 0;
+  await tx.transaction.updateMany({
+    where: { workspaceId, transferPairId: { in: released } },
+    data: { transferPairId: null },
+  });
+  return released.length;
+}
+
+/**
  * Whether a stored pair with a leg on a card is a card bill payment the bill counts, by the same
  * check as the loader (`isCardPaymentPair` on exactly two usable legs); null when no leg is on a
  * card. Sync asks it before keeping a pair it moved to another row.

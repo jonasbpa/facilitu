@@ -7,6 +7,7 @@ import {
   enrichTransaction,
   loadCategorizationContext,
   type PrismaClient,
+  releaseContestedDebitPairs,
   storedCardPairCounts,
   type Tx,
   withTenant,
@@ -173,6 +174,9 @@ export class SyncService {
                   transactions,
                 );
                 await this.ignoreStalePending(tx, account.id, transactions, { from, to: today });
+                // A read may give two paired debits one institution id: the bill then counts
+                // neither pair, so neither keeps hiding its debit.
+                await releaseContestedDebitPairs(tx, connection.workspaceId, account.id, today);
                 return upserted;
               },
               { timeout: WRITE_TIMEOUT_MS },
