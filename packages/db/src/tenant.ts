@@ -48,3 +48,19 @@ export async function withTenant<T>(
     { timeout, maxWait },
   );
 }
+
+/**
+ * Runs `run` inside a tenant transaction as the system (every account of the workspace visible),
+ * then gives the member's scope back. Only for bookkeeping a member's own change requires
+ * across accounts they cannot see (a pair with another member's private card); nothing it
+ * reads may be returned to the member.
+ */
+export async function asSystem<T>(tx: Tx, run: () => Promise<T>): Promise<T> {
+  const [setting] = await tx.$queryRaw<{ user_id: string }[]>`
+    SELECT coalesce(current_setting('app.user_id', true), '') AS user_id`;
+  await tx.$queryRaw`SELECT set_config('app.user_id', '', true)`;
+  // On a failure the transaction is aborted and rolled back as a whole, the setting with it.
+  const result = await run();
+  await tx.$queryRaw`SELECT set_config('app.user_id', ${setting?.user_id ?? ''}, true)`;
+  return result;
+}

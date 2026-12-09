@@ -308,6 +308,36 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
     expect((await rows()).every((each) => each.transferPairId === null)).toBe(true);
   });
 
+  it('releases a pair with a private card when another member renames the debit account', async () => {
+    // The card is its owner's private account: the member who renames the shared checking
+    // account cannot see it, yet the pair it leaves must not survive the rename.
+    const scope = { workspaceId, userId: null };
+    await withTenant(db, scope, (tx) =>
+      applyTransferMatching(tx, workspaceId, '2026-12-01', '2026-12-10', '2026-12-10'),
+    );
+    const paired = (await rows()).filter((each) => each.transferPairId !== null);
+    expect(paired).toHaveLength(2);
+    const [debit, credit] = await Promise.all([
+      db.transaction.findFirstOrThrow({
+        where: { id: { in: paired.map((each) => each.id) }, amountCents: { lt: 0n } },
+      }),
+      db.transaction.findFirstOrThrow({
+        where: { id: { in: paired.map((each) => each.id) }, amountCents: { gt: 0n } },
+      }),
+    ]);
+    await db.account.update({ where: { id: credit.accountId }, data: { visibility: 'PRIVATE' } });
+    const member = await db.user.create({
+      data: { email: 'b@example.com', name: 'B', passwordHash: 'x' },
+    });
+    const renamed = await withTenant(db, { workspaceId, userId: member.id }, (tx) =>
+      changeAccountKeepingPairs(tx, workspaceId, debit.accountId, '2026-12-10', () =>
+        tx.account.update({ where: { id: debit.accountId }, data: { name: 'Despesas' } }),
+      ),
+    );
+    expect(renamed.name).toBe('Despesas');
+    expect((await rows()).every((each) => each.transferPairId === null)).toBe(true);
+  });
+
   it('never pairs a card payment on a login with more than one card', async () => {
     // A second card of the same login, even archived: the debit does not say which it paid.
     const other = await account('Card 2', 'CREDIT_CARD');

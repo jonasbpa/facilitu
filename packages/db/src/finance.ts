@@ -17,7 +17,7 @@ import {
 import { loadAmbiguousCardLogins } from './card-logins.js';
 import { storedCardPairCounts } from './cards.js';
 import type { CategorySource } from './generated/prisma/enums.js';
-import type { Tx } from './tenant.js';
+import { asSystem, type Tx } from './tenant.js';
 
 /**
  * Finance helpers shared by the api (imports, manual entries) and the worker (provider sync).
@@ -143,31 +143,38 @@ export async function changeAccountKeepingPairs<T>(
   change: () => Promise<T>,
 ): Promise<T> {
   await lockTransferPairs(tx, workspaceId);
-  const onAccount = await tx.transaction.findMany({
-    where: { workspaceId, accountId, transferPairId: { not: null } },
-    select: { transferPairId: true },
-  });
-  const cardPairs = await tx.transaction.findMany({
-    where: {
-      workspaceId,
-      transferPairId: { in: onAccount.flatMap((row) => row.transferPairId ?? []) },
-      account: { is: { type: 'CREDIT_CARD' } },
-    },
-    select: { transferPairId: true },
-  });
-  const pairIds = [...new Set(cardPairs.flatMap((row) => row.transferPairId ?? []))];
-  const counted: string[] = [];
-  for (const pairId of pairIds) {
-    if (await storedCardPairCounts(tx, workspaceId, pairId, today)) counted.push(pairId);
-  }
-  const result = await change();
-  for (const pairId of counted) {
-    if (await storedCardPairCounts(tx, workspaceId, pairId, today)) continue;
-    await tx.transaction.updateMany({
-      where: { workspaceId, transferPairId: pairId },
-      data: { transferPairId: null },
+  // The pairs are checked and released as the system: a pair's other leg may be another
+  // member's private card, invisible to the member renaming the shared account.
+  const counted = await asSystem(tx, async () => {
+    const onAccount = await tx.transaction.findMany({
+      where: { workspaceId, accountId, transferPairId: { not: null } },
+      select: { transferPairId: true },
     });
-  }
+    const cardPairs = await tx.transaction.findMany({
+      where: {
+        workspaceId,
+        transferPairId: { in: onAccount.flatMap((row) => row.transferPairId ?? []) },
+        account: { is: { type: 'CREDIT_CARD' } },
+      },
+      select: { transferPairId: true },
+    });
+    const pairIds = [...new Set(cardPairs.flatMap((row) => row.transferPairId ?? []))];
+    const before: string[] = [];
+    for (const pairId of pairIds) {
+      if (await storedCardPairCounts(tx, workspaceId, pairId, today)) before.push(pairId);
+    }
+    return before;
+  });
+  const result = await change();
+  await asSystem(tx, async () => {
+    for (const pairId of counted) {
+      if (await storedCardPairCounts(tx, workspaceId, pairId, today)) continue;
+      await tx.transaction.updateMany({
+        where: { workspaceId, transferPairId: pairId },
+        data: { transferPairId: null },
+      });
+    }
+  });
   return result;
 }
 
