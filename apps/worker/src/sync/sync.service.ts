@@ -13,16 +13,11 @@ import {
 import {
   addDays,
   daysBetween,
-  cardCreditKind,
-  isBillPaymentOutflow,
-  isTransferLikeOutflow,
   type CategorizationContext,
   categoryFitsAmount,
   cleanDescription,
   type DateOnly,
-  foldText,
   fromDateOnly,
-  isMeaningfulText,
   minCostMaxMatching,
   todayIn,
   toDateOnly,
@@ -503,13 +498,11 @@ export class SyncService {
    * when all of this holds:
    *
    * - the provider no longer returns it for a range it was just read for;
-   * - a POSTED row of the same amount, a few days apart, that the provider returned in this same
-   *   read, took its place, and shows it is the same money: both are bill payments or transfers
-   *   (money out), both are card payments or both refunds (money in), or they carry the same
-   *   merchant or description. Two unrelated purchases of the same amount never stand in for
-   *   each other;
-   * - nobody edited the PENDING row (notes, tags, a category or a spender picked by hand, a
-   *   split), and no person showed it again after an earlier hide.
+   * - a POSTED row the provider returned in this same read carries the same institution id
+   *   (`providerId`) and amount, a few days apart: the bank's own statement that it is the same
+   *   transaction. Without that id nothing is hidden, whatever the text or amount;
+   * - nobody edited the PENDING row (notes, tags, a rename, a tax flag, a category or a spender
+   *   picked by hand, a split), and no person showed it again after an earlier hide.
    *
    * `replacedById` records the replacement, unique per POSTED row, so one POSTED row replaces one
    * PENDING row across syncs; the row is restored if the provider returns it again. A paired
@@ -553,9 +546,6 @@ export class SyncService {
         categoryId: true,
         categorySource: true,
         descriptionRaw: true,
-        merchantKey: true,
-        providerCategory: true,
-        operationType: true,
       },
       orderBy: [{ date: 'asc' }, { id: 'asc' }],
     });
@@ -579,6 +569,7 @@ export class SyncService {
         parentId: null,
         status: 'POSTED',
         ignored: false,
+        providerId: { in: gone.flatMap((row) => (row.providerId ? [row.providerId] : [])) },
         amountCents: { in: [...new Set(gone.map((row) => row.amountCents))] },
         date: {
           gte: fromDateOnly(addDays(dates[0] ?? range.from, -STALE_PENDING_DAYS)),
@@ -591,10 +582,6 @@ export class SyncService {
         amountCents: true,
         transferPairId: true,
         providerId: true,
-        descriptionRaw: true,
-        merchantKey: true,
-        providerCategory: true,
-        operationType: true,
       },
       orderBy: [{ date: 'asc' }, { id: 'asc' }],
     });
@@ -606,35 +593,7 @@ export class SyncService {
         })
       ).map((row) => row.replacedById),
     );
-    const sameMoney = (
-      row: (typeof gone)[number],
-      candidate: (typeof candidates)[number],
-    ): boolean => {
-      // The institution's own id settles it either way.
-      if (row.providerId && candidate.providerId) return row.providerId === candidate.providerId;
-      if (row.amountCents > 0n) {
-        const kind = cardCreditKind(row);
-        const other = cardCreditKind(candidate);
-        if (kind !== 'UNKNOWN' && kind === other) return true;
-        if (kind !== 'UNKNOWN' && other !== 'UNKNOWN') return false;
-      } else {
-        if (isBillPaymentOutflow(row) && isBillPaymentOutflow(candidate)) return true;
-        // A transfer only when both are tagged as one; no category says nothing.
-        const transfer = (each: typeof row | typeof candidate) =>
-          Boolean(each.providerCategory) && isTransferLikeOutflow(each);
-        if (transfer(row) && transfer(candidate)) return true;
-      }
-      // Anything else (purchases, unknown rows): the same merchant or the same text.
-      if (row.merchantKey && row.merchantKey === candidate.merchantKey) return true;
-      // A missing description ("-") says nothing.
-      if (!isMeaningfulText(row.descriptionRaw)) return false;
-      return foldText(row.descriptionRaw) === foldText(candidate.descriptionRaw);
-    };
     const free = candidates.filter((candidate) => !taken.has(candidate.id));
-    const near = (row: (typeof gone)[number], candidate: (typeof candidates)[number]) =>
-      Math.abs(daysBetween(toDateOnly(row.date), toDateOnly(candidate.date))) <= STALE_PENDING_DAYS;
-    // 1. The institution's own id first, and exclusively: the restated row is that one, even
-    //    when another look-alike is nearer.
     const replacements = minCostMaxMatching(
       gone.flatMap((row) =>
         free
@@ -643,33 +602,12 @@ export class SyncService {
               row.providerId !== null &&
               candidate.providerId === row.providerId &&
               candidate.amountCents === row.amountCents &&
-              near(row, candidate),
+              Math.abs(daysBetween(toDateOnly(row.date), toDateOnly(candidate.date))) <=
+                STALE_PENDING_DAYS,
           )
           .map((candidate) => ({ left: row.id, right: candidate.id, cost: 0 })),
       ),
     );
-    // 2. The rest on the other evidence, among the rows and candidates left.
-    const usedCandidates = new Set(replacements.values());
-    const fallback = minCostMaxMatching(
-      gone
-        .filter((row) => !replacements.has(row.id))
-        .flatMap((row) =>
-          free
-            .filter(
-              (candidate) =>
-                !usedCandidates.has(candidate.id) &&
-                candidate.amountCents === row.amountCents &&
-                near(row, candidate) &&
-                sameMoney(row, candidate),
-            )
-            .map((candidate) => ({
-              left: row.id,
-              right: candidate.id,
-              cost: Math.abs(daysBetween(toDateOnly(row.date), toDateOnly(candidate.date))),
-            })),
-        ),
-    );
-    for (const [rowId, candidateId] of fallback) replacements.set(rowId, candidateId);
     let hidden = 0;
     for (const [rowId, replacementId] of replacements) {
       const row = gone.find((each) => each.id === rowId);
