@@ -1229,6 +1229,48 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     });
   }
 
+  it('keeps a known institution id when a later read omits it', async () => {
+    // Two R$100 debits the bank gives one institution id are one payment's copies: neither pairs.
+    // A later read that leaves the optional id out must not make them two payments.
+    provider.checkingName = 'BANCO INTER TITULAR';
+    const debit = (externalId: string, providerId: string | null) =>
+      tx({
+        externalId,
+        providerId,
+        date: recent(6),
+        amountCents: -10000,
+        descriptionRaw: 'Pagamento efetuado - Pagamento Fatura',
+        providerCategory: 'Transfers',
+      });
+    const credit = (externalId: string) =>
+      tx({
+        externalId,
+        date: recent(5),
+        amountCents: 10000,
+        status: 'PENDING',
+        descriptionRaw: 'Pagamento on line',
+        providerCategory: null,
+      });
+    provider.transactions = {
+      'acc-checking': [debit('debit-1', 'pid-debit'), debit('debit-2', 'pid-debit')],
+      'acc-card': [credit('credit-1'), credit('credit-2')],
+    };
+    const paired = async () =>
+      (await transactions()).filter((row) => row.transferPairId !== null).length;
+    for (const providerId of ['pid-debit', null, 'pid-debit']) {
+      provider.transactions['acc-checking'] = [
+        debit('debit-1', providerId),
+        debit('debit-2', providerId),
+      ];
+      expect(await sync.syncConnection(connectionId, 'MANUAL')).toMatchObject({
+        status: 'SUCCEEDED',
+      });
+      const rows = await transactions();
+      expect(rows.find((row) => row.externalId === 'debit-1')?.providerId).toBe('pid-debit');
+      expect(await paired()).toBe(0);
+    }
+  });
+
   it('restores an ignored PENDING row the provider returns again', async () => {
     const pending = tx({
       externalId: 'p',

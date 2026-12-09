@@ -484,13 +484,17 @@ export class SyncService {
       // Money that changed direction may no longer fit its category (an income category on money
       // out): the category is derived again, and a person's choice that no longer fits goes.
       const flipped = Math.sign(Number(current.amountCents)) !== Math.sign(row.amountCents);
+      // The institution id is optional metadata: a read that leaves it out says nothing about
+      // the row's identity, so a known id stays (two copies of one payment never become two
+      // payments). A new id the bank sends still replaces it.
+      const providerId = row.providerId ?? current.providerId;
       if (
         !textChanged &&
         current.amountCents === amount &&
         toDateOnly(current.date) === row.date &&
         current.status === row.status &&
         current.operationType === row.operationType &&
-        current.providerId === row.providerId &&
+        current.providerId === providerId &&
         current.replacedById === null
       ) {
         continue;
@@ -502,7 +506,7 @@ export class SyncService {
           date: fromDateOnly(row.date),
           status: row.status,
           operationType: row.operationType,
-          providerId: row.providerId,
+          providerId,
           providerBillId: row.providerBillId,
           ...(textChanged || flipped ? refreshedText(current, row, accountId, context) : {}),
         },
