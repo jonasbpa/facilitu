@@ -208,6 +208,7 @@ describe('matchTransfers', () => {
         {
           ...tx('out', 'checking', '2026-11-10', -150000),
           ...login,
+          institutionName: 'Nubank',
           descriptionRaw: 'Pagamento de fatura',
         },
         {

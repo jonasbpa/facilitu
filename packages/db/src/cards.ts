@@ -590,7 +590,7 @@ async function loadPairLegs(
       operationType: true,
       categorySource: true,
       category: { select: { key: true } },
-      account: { select: { type: true, connectionId: true } },
+      account: { select: { type: true, connectionId: true, institutionName: true } },
     },
   });
   const byPair = new Map<string, (PairLeg & { usable: boolean })[]>();
@@ -603,6 +603,7 @@ async function loadPairLegs(
       providerId: leg.providerId,
       accountType: leg.account.type,
       connectionId: leg.account.connectionId,
+      institutionName: leg.account.institutionName,
       date: toDateOnly(leg.date),
       amountCents: centsFromDb(leg.amountCents),
       status: leg.status,

@@ -20,6 +20,11 @@ export interface PaymentSignals {
   descriptionRaw?: string | null;
   /** Provider category name (Pluggy's English taxonomy). */
   providerCategory?: string | null;
+  /**
+   * Institution of the row's account (Pluggy's connector name). A bank's own bill payment text
+   * counts only on that bank.
+   */
+  institutionName?: string | null;
   /** Pluggy `operationType`, when the connector reports it. */
   operationType?: string | null;
   /** Our category key, when the row has one. */
@@ -141,7 +146,13 @@ export function isBillPaymentOutflow(signals: PaymentSignals): boolean {
 interface Descriptor {
   text: RegExp;
   categories: readonly string[];
+  /** The bank whose text it is, matched against the account's institution name. */
+  institution?: RegExp;
 }
+
+const INTER = /\binter\b/;
+const NUBANK = /\bnu(bank)?\b|nu pagamentos/;
+const C6 = /\bc6\b/;
 
 /** Categories a bank's own bill payment debit comes under. */
 const DEBIT_CATEGORIES = ['', 'transfers', EXPLICIT_PAYMENT_CATEGORY];
@@ -150,15 +161,17 @@ const QUALIFIED_DEBITS: readonly Descriptor[] = [
   {
     text: /^pagamento efetuado - (pagamento fatura|fatura cartao inter)( - [a-z .']+)?$/,
     categories: DEBIT_CATEGORIES,
+    institution: INTER,
   },
   {
     text: /^debito automatico fatura - debito automatico fatura( cartao inter)?$/,
     categories: DEBIT_CATEGORIES,
+    institution: INTER,
   },
-  { text: /^pagamento de fatura$/, categories: DEBIT_CATEGORIES },
-  { text: /^pgto fat cartao c6$/, categories: DEBIT_CATEGORIES },
+  { text: /^pagamento de fatura$/, categories: DEBIT_CATEGORIES, institution: NUBANK },
+  { text: /^pgto fat cartao c6$/, categories: DEBIT_CATEGORIES, institution: C6 },
   // C6's own bill payment, tagged as a loan: only this bare text.
-  { text: /^c6 bank$/, categories: ['loans'] },
+  { text: /^c6 bank$/, categories: ['loans'], institution: C6 },
 ];
 /** Card payment credits: Inter (automatic debit, online), Nubank and C6, C6. */
 const QUALIFIED_CREDITS: readonly Descriptor[] = [
@@ -171,18 +184,22 @@ const QUALIFIED_CREDITS: readonly Descriptor[] = [
 const describedAs = (signals: PaymentSignals, descriptors: readonly Descriptor[]) => {
   const text = fold(signals.descriptionRaw);
   const category = fold(signals.providerCategory);
+  const institution = fold(signals.institutionName);
   return descriptors.some(
-    (descriptor) => descriptor.categories.includes(category) && descriptor.text.test(text),
+    (descriptor) =>
+      descriptor.categories.includes(category) &&
+      descriptor.text.test(text) &&
+      (!descriptor.institution || descriptor.institution.test(institution)),
   );
 };
 
 /**
  * Whether a debit is strong evidence of paying its own bank login's card: a person's
- * card_payment category, or a bank's known bill payment description (under no operation or the
- * bill payment one). The operation and the "Credit card payment" category alone only say that
- * some card bill was paid, perhaps another issuer's by boleto or Pix, so they never are. Any
- * other operation the provider reports vetoes the text, and free text that only mentions a
- * "fatura" never is.
+ * card_payment category, or a bank's known bill payment description on an account of that bank
+ * (under no operation or the bill payment one; an unknown institution never is). The operation
+ * and the "Credit card payment" category alone only say that some card bill was paid, perhaps
+ * another issuer's by boleto or Pix, so they never are. Any other operation the provider reports
+ * vetoes the text, and free text that only mentions a "fatura" never is.
  */
 export function isQualifiedBillPaymentDebit(signals: PaymentSignals): boolean {
   if (chosenAsPayment(signals)) return true;

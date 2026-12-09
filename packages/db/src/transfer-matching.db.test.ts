@@ -50,6 +50,8 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
             source: 'PROVIDER',
             type,
             name,
+            // Nubank: "Pagamento de fatura" is its own bill payment text.
+            institutionName: 'Nubank',
           },
         })
         .then((created) => created.id);
@@ -251,6 +253,47 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
     );
     expect(created).toBe(0);
     expect((await rows()).every((each) => each.transferPairId === null)).toBe(true);
+  });
+
+  it('never pairs another bank bill payment text on this login', async () => {
+    // An Inter login with one Inter card: a "Pgto Fat Cartao C6" debit names C6's card, not
+    // the Inter card that has an unrelated PENDING payment credit of the same amount.
+    const legs = await db.transaction.findMany({
+      where: { id: { in: [ids.early ?? '', ids.credit ?? ''] } },
+    });
+    const checking = legs.find((leg) => leg.id === ids.early)?.accountId ?? '';
+    const card = legs.find((leg) => leg.id === ids.credit)?.accountId ?? '';
+    await db.transaction.deleteMany({});
+    await db.account.updateMany({
+      where: { workspaceId },
+      data: { institutionName: 'Banco Inter' },
+    });
+    const add = (accountId: string, amountCents: bigint, data: Record<string, unknown>) =>
+      db.transaction.create({
+        data: {
+          workspaceId,
+          accountId,
+          source: 'PROVIDER',
+          date: new Date('2026-12-03T00:00:00.000Z'),
+          amountCents,
+          descriptionRaw: String(data.descriptionRaw),
+          description: String(data.descriptionRaw),
+          ...data,
+        },
+      });
+    await add(checking, -10_000n, {
+      descriptionRaw: 'Pgto Fat Cartao C6',
+      providerCategory: 'Credit card payment',
+    });
+    await add(card, 10_000n, {
+      descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+      providerCategory: 'Transfer - Internal',
+      status: 'PENDING',
+    });
+    const created = await withTenant(db, { workspaceId, userId: null }, (tx) =>
+      applyTransferMatching(tx, workspaceId, '2026-12-01', '2026-12-10', '2026-12-31'),
+    );
+    expect(created).toBe(0);
   });
 
   it('never pairs a row of a debit paired long before, whatever the window', async () => {

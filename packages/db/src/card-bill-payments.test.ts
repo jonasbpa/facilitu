@@ -125,6 +125,8 @@ interface Partner {
   descriptionRaw?: string;
   providerCategory?: string | null;
   providerId?: string | null;
+  /** The debit account's institution; Inter by default. */
+  institutionName?: string;
 }
 
 interface FakeWhere {
@@ -180,6 +182,7 @@ function fakeTx(world: World): Tx {
                 account: {
                   type: leg.accountType ?? 'CHECKING',
                   connectionId: leg.login ?? 'login-inter',
+                  institutionName: leg.institutionName ?? 'Banco Inter',
                 },
               };
             });
