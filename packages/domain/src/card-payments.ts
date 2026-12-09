@@ -8,8 +8,8 @@ import { foldText } from './text.js';
  *   are payments and ESTORNO / CASHBACK / TARIFA / OPERACOES_CREDITO_CONTRATADAS_CARTAO are not.
  *   It is often missing, so the provider category comes next ("Credit card payment",
  *   "Transfer - Internal").
- * - The text is only a hint, used when the structured fields say nothing. Inter posts its card
- *   payment as "PAGAMENTO ON LINE" under "Shopping", C6 as "Inclusao de Pagamento" under
+ * - Otherwise only a bank's known description counts, matched from its start. Inter posts its
+ *   card payment as "PAGAMENTO ON LINE" under "Shopping", C6 as "Inclusao de Pagamento" under
  *   "Transfers", Nubank as "Pagamento recebido" under "Credit card payment".
  *
  * Checking side: Inter "Pagamento efetuado - Pagamento Fatura", Nubank "Pagamento de fatura",
@@ -31,7 +31,7 @@ export interface PaymentSignals {
   categorySource?: string | null;
 }
 
-/** What a credit arriving on a card is. */
+/** What a credit arriving on a card looks like, read broadly. */
 export type CardCreditKind = 'PAYMENT' | 'NOT_PAYMENT' | 'UNKNOWN';
 
 const CARD_PAYMENT_OPERATIONS = new Set(['PAGAMENTO_FATURA', 'PAGAMENTO']);
@@ -58,22 +58,26 @@ const BILL_PAYMENT_TEXT =
   /fatura|pgto fat|pagto fat|pag(amento|to)? (de )?cart(ao)? de credito|pagamento (de )?cartao/;
 
 const fold = (value: string | null | undefined) => (value ? foldText(value) : '');
+const chosenAsPayment = (signals: PaymentSignals) =>
+  signals.categoryKey === 'card_payment' && signals.categorySource === 'USER';
 
-/** Whether a credit on a card is a bill payment, from structured fields first, then the text. */
+/**
+ * What a credit on a card looks like, read broadly (an old match's card_payment category and
+ * payment-like text count). Never evidence of payment: it only keeps a credit that may be a
+ * payment from being taken for a refund that lowers the charges.
+ */
 export function cardCreditKind(signals: PaymentSignals): CardCreditKind {
   const operation = signals.operationType?.toUpperCase() ?? '';
   if (CARD_NOT_PAYMENT_OPERATIONS.has(operation)) return 'NOT_PAYMENT';
   if (CARD_PAYMENT_OPERATIONS.has(operation)) return 'PAYMENT';
   const category = fold(signals.providerCategory);
   const text = fold(signals.descriptionRaw);
-  const chosenPayment = signals.categoryKey === 'card_payment' && signals.categorySource === 'USER';
   // The provider's explicit payment category, or a person's choice, beats the text ("Crédito de
   // pagamento de fatura").
-  if (category === EXPLICIT_PAYMENT_CATEGORY || chosenPayment) return 'PAYMENT';
+  if (category === EXPLICIT_PAYMENT_CATEGORY || chosenAsPayment(signals)) return 'PAYMENT';
   if (NOT_PAYMENT_TEXT.test(text)) return 'NOT_PAYMENT';
   if (CARD_PAYMENT_CATEGORIES.has(category)) return 'PAYMENT';
   if (FEE_CATEGORIES.has(category)) return 'NOT_PAYMENT';
-  // A card_payment category an old match set: only when nothing says otherwise.
   if (signals.categoryKey === 'card_payment') return 'PAYMENT';
   if (CARD_PAYMENT_TEXT.test(text)) return 'PAYMENT';
   return 'UNKNOWN';
@@ -94,7 +98,11 @@ export function isStructuredCardPayment(signals: PaymentSignals): boolean {
   return CARD_PAYMENT_CATEGORIES.has(category);
 }
 
-/** Whether money leaving a bank account pays a card bill. */
+/**
+ * Whether money leaving a bank account may be a bill payment, read broadly: such a debit never
+ * pairs as a transfer between bank accounts, and two of them may be one payment's copies. Pairing
+ * with a card credit needs the stricter `isQualifiedBillPaymentDebit`.
+ */
 export function isBillPaymentOutflow(signals: PaymentSignals): boolean {
   if (fold(signals.providerCategory) === 'credit card payment') return true;
   if (signals.categoryKey === 'card_payment') return true;
@@ -103,22 +111,60 @@ export function isBillPaymentOutflow(signals: PaymentSignals): boolean {
   return BILL_PAYMENT_TEXT.test(fold(signals.descriptionRaw));
 }
 
+/**
+ * Known bill payment debits, as each bank writes them (whole description from its start, so
+ * "Pagamento de fatura de energia" is not one): Inter, Inter's automatic debit, Nubank, C6.
+ */
+const QUALIFIED_DEBIT_TEXT = [
+  /^pagamento efetuado - (pagamento )?fatura\b/,
+  /^debito automatico fatura\b/,
+  /^pagamento de fatura$/,
+  /^pgto fat cartao\b/,
+];
+/** C6's own bill payment, tagged as a loan: only this bare text. */
+const C6_LOAN_TAGGED_TEXT = /^c6 bank$/;
+/** Known card payment credits: Inter's automatic debit and online payment, Nubank/C6, C6. */
+const QUALIFIED_CREDIT_TEXT = [
+  /^pagto debito automatico$/,
+  /^pagamento on line$/,
+  /^pagamento recebido$/,
+  /^inclusao de pagamento\b/,
+];
+
+/**
+ * Whether a debit is strong evidence of paying a card bill: the bill payment operation, the
+ * provider's "Credit card payment" category, a person's card_payment category, or a bank's
+ * known bill payment description. Free text that only mentions a "fatura" never is.
+ */
+export function isQualifiedBillPaymentDebit(signals: PaymentSignals): boolean {
+  if (signals.operationType?.toUpperCase() === 'PAGAMENTO_FATURA') return true;
+  if (fold(signals.providerCategory) === EXPLICIT_PAYMENT_CATEGORY) return true;
+  if (chosenAsPayment(signals)) return true;
+  const text = fold(signals.descriptionRaw);
+  if (isLoanOutflow(signals)) return C6_LOAN_TAGGED_TEXT.test(text);
+  return QUALIFIED_DEBIT_TEXT.some((pattern) => pattern.test(text));
+}
+
+/**
+ * Whether a credit on a card is strong evidence of a bill payment: the payment operation, the
+ * provider's payment categories, a person's card_payment category, or a bank's known payment
+ * description. Refunds, fees and anything ambiguous never are.
+ */
+export function isQualifiedCardPaymentCredit(signals: PaymentSignals): boolean {
+  const operation = signals.operationType?.toUpperCase() ?? '';
+  if (CARD_NOT_PAYMENT_OPERATIONS.has(operation)) return false;
+  if (CARD_PAYMENT_OPERATIONS.has(operation)) return true;
+  const category = fold(signals.providerCategory);
+  if (category === EXPLICIT_PAYMENT_CATEGORY || chosenAsPayment(signals)) return true;
+  const text = fold(signals.descriptionRaw);
+  if (NOT_PAYMENT_TEXT.test(text) || FEE_CATEGORIES.has(category)) return false;
+  if (CARD_PAYMENT_CATEGORIES.has(category)) return true;
+  return QUALIFIED_CREDIT_TEXT.some((pattern) => pattern.test(text));
+}
+
 /** An outflow the bank tags as a loan: C6 tags its own bill payments this way. */
 function isLoanOutflow(signals: PaymentSignals): boolean {
   return fold(signals.providerCategory).startsWith('loans');
-}
-
-/** Words of a real loan or financing installment, never of a bill payment. */
-const LOAN_TEXT =
-  /parcela|prestacao|emprestimo|financiamento|contrato|consignado|juros|\b\d{1,3} ?\/ ?\d{1,3}\b/;
-
-/**
- * A bill payment the card's own bank tags as a loan (C6: "C6 BANK" under "Loans"). Only a bare
- * debit without loan or installment wording qualifies, so a real loan installment of the same
- * amount never pays the bill.
- */
-export function isLoanTaggedBillPayment(signals: PaymentSignals): boolean {
-  return isLoanOutflow(signals) && !LOAN_TEXT.test(fold(signals.descriptionRaw));
 }
 
 /**

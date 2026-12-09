@@ -208,9 +208,13 @@ describe('matchTransfers', () => {
         {
           ...tx('out', 'checking', '2026-11-10', -150000),
           ...login,
-          descriptionRaw: 'PAGAMENTO FATURA',
+          descriptionRaw: 'Pagamento de fatura',
         },
-        { ...tx('in', 'card', '2026-11-13', 150000, 'CREDIT_CARD'), ...login },
+        {
+          ...tx('in', 'card', '2026-11-13', 150000, 'CREDIT_CARD'),
+          ...login,
+          descriptionRaw: 'Pagamento recebido',
+        },
         tx('purchase', 'card', '2026-11-02', -150000, 'CREDIT_CARD'),
       ]),
     ).toEqual([['out', 'in']]);

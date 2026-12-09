@@ -368,7 +368,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
           externalId: 'pay',
           date: '2026-10-10',
           amountCents: -150000,
-          descriptionRaw: 'PAGAMENTO FATURA',
+          descriptionRaw: 'Pagamento de fatura',
           providerCategory: null,
         }),
       ],
@@ -377,7 +377,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
           externalId: 'recv',
           date: '2026-10-11',
           amountCents: 150000,
-          descriptionRaw: 'PAGAMENTO RECEBIDO',
+          descriptionRaw: 'Pagamento recebido',
           providerCategory: null,
         }),
       ],
@@ -446,11 +446,11 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
         }),
       ],
       'acc-card': [
+        // POSTED on the card side: two PENDING legs never pair.
         tx({
           externalId: 'recv',
           date: recent(2),
           amountCents: 64152,
-          status: 'PENDING',
           descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
           providerCategory: 'Transfer - Internal',
         }),

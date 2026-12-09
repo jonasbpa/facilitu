@@ -1,7 +1,7 @@
 import {
-  cardCreditKind,
   isBillPaymentOutflow,
-  isLoanTaggedBillPayment,
+  isQualifiedBillPaymentDebit,
+  isQualifiedCardPaymentCredit,
   type PaymentSignals,
   sameOutflow,
 } from './card-payments.js';
@@ -52,15 +52,35 @@ const isCard = (candidate: TransferCandidate) => candidate.accountType === 'CRED
 const byDateThenId = (a: TransferCandidate, b: TransferCandidate) =>
   a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
 
+/** One leg of a card bill payment pair, as `isCardPaymentPair` checks it. */
+export interface CardPaymentLeg extends PaymentSignals {
+  accountType: string;
+  connectionId?: string | null;
+  date: DateOnly;
+  amountCents: Cents;
+  status?: 'PENDING' | 'POSTED';
+}
+
 /**
- * The only debit that pairs with a card credit: a bill payment ("Pagamento de fatura", "Credit
- * card payment", or C6's bare loan-tagged "C6 BANK") from the card's own bank login. Anything
- * else (a Pix, TED or boleto from another bank, an untagged transfer) could pay any card and
- * stays unpaired: a pair is permanent, so it is never a guess.
+ * Whether a bank debit and a card credit are strong evidence of one bill payment (both when
+ * matching and when a stored pair is counted): a bank account and a card of the same bank login,
+ * exact opposite amounts a few days apart, neither dated after `today`, at least one leg POSTED
+ * (two PENDING legs prove no money left), and a qualified bill payment descriptor on both legs.
+ * Anything else (a Pix, TED or boleto from another bank, an untagged transfer, text that only
+ * mentions a "fatura") stays unpaired: a pair is permanent, so it is never a guess.
  */
-function paysOwnCard(outflow: TransferCandidate, card: TransferCandidate): boolean {
-  if (!outflow.connectionId || outflow.connectionId !== card.connectionId) return false;
-  return isBillPaymentOutflow(outflow) || isLoanTaggedBillPayment(outflow);
+export function isCardPaymentPair(
+  debit: CardPaymentLeg,
+  credit: CardPaymentLeg,
+  { today, maxDays = 5 }: { today?: DateOnly; maxDays?: number } = {},
+): boolean {
+  if (debit.accountType === 'CREDIT_CARD' || credit.accountType !== 'CREDIT_CARD') return false;
+  if (credit.amountCents <= 0 || debit.amountCents !== -credit.amountCents) return false;
+  if (!credit.connectionId || debit.connectionId !== credit.connectionId) return false;
+  if (today && (debit.date > today || credit.date > today)) return false;
+  if (Math.abs(daysBetween(debit.date, credit.date)) > maxDays) return false;
+  if (debit.status === 'PENDING' && credit.status === 'PENDING') return false;
+  return isQualifiedBillPaymentDebit(debit) && isQualifiedCardPaymentCredit(credit);
 }
 
 export interface Copy {
@@ -138,9 +158,9 @@ function replacedCardCredits(
  * of its accounts within a few days (docs/architecture.md). Without this, paying the card bill
  * counts twice: once as the purchases on the card, once as the payment from checking.
  *
- * 1. Card bill payments, on strong evidence only: a card credit that may be a payment pairs with
- *    a bill payment of the exact amount from the card's own bank login (`paysOwnCard`), as a
- *    minimum-cost maximum matching (closest dates first). A PENDING/POSTED copy of one payment
+ * 1. Card bill payments, on strong evidence only: a qualified card payment credit pairs with a
+ *    qualified bill payment of the exact amount from the card's own bank login
+ *    (`isCardPaymentPair`), as a minimum-cost maximum matching (closest dates first). A PENDING/POSTED copy of one payment
  *    pairs once, and a PENDING debit whose POSTED copy is there never pays: the copy does.
  * 2. Transfers between bank accounts: outflows in date order take the closest unpaired inflow of
  *    the exact opposite amount on another non-card account. A bill payment never takes part: it
@@ -166,7 +186,7 @@ export function matchTransfers(
   // 1. Card bill payments.
   const payable = current.filter(
     (candidate) =>
-      isCard(candidate) && candidate.amountCents > 0 && cardCreditKind(candidate) !== 'NOT_PAYMENT',
+      isCard(candidate) && candidate.amountCents > 0 && isQualifiedCardPaymentCredit(candidate),
   );
   const replaced = replacedCardCredits(payable, pairedCardCredits);
   const cardCredits = payable.filter((credit) => !replaced.has(credit.id));
@@ -181,10 +201,8 @@ export function matchTransfers(
     outflows
       .filter(
         (outflow) =>
-          outflow.amountCents === -card.amountCents &&
           !settledCopies.has(outflow.id) &&
-          Math.abs(daysBetween(outflow.date, card.date)) <= maxCardPaymentDays &&
-          paysOwnCard(outflow, card),
+          isCardPaymentPair(outflow, card, { today, maxDays: maxCardPaymentDays }),
       )
       .map((outflow) => ({
         left: card.id,
