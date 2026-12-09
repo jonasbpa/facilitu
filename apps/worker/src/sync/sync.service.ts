@@ -12,6 +12,7 @@ import {
 } from '@facilitu/db';
 import {
   addDays,
+  daysBetween,
   cardCreditKind,
   isBillPaymentOutflow,
   isTransferLikeOutflow,
@@ -21,7 +22,8 @@ import {
   type DateOnly,
   foldText,
   fromDateOnly,
-  matchCopies,
+  isMeaningfulText,
+  minCostMaxMatching,
   todayIn,
   toDateOnly,
 } from '@facilitu/domain';
@@ -624,32 +626,50 @@ export class SyncService {
       }
       // Anything else (purchases, unknown rows): the same merchant or the same text.
       if (row.merchantKey && row.merchantKey === candidate.merchantKey) return true;
+      // A missing description ("-") says nothing.
+      if (!isMeaningfulText(row.descriptionRaw)) return false;
       return foldText(row.descriptionRaw) === foldText(candidate.descriptionRaw);
     };
-    const replacements = matchCopies(
-      gone.map((row) => ({
-        ...row,
-        accountId,
-        date: toDateOnly(row.date),
-        amountCents: Number(row.amountCents),
-      })),
-      candidates
-        .filter((candidate) => !taken.has(candidate.id))
-        .map((candidate) => ({
-          ...candidate,
-          accountId,
-          date: toDateOnly(candidate.date),
-          amountCents: Number(candidate.amountCents),
-        })),
-      {
-        days: STALE_PENDING_DAYS,
-        allow: (row, candidate) => {
-          const original = gone.find((each) => each.id === row.id);
-          const posted = candidates.find((each) => each.id === candidate.id);
-          return Boolean(original && posted && sameMoney(original, posted));
-        },
-      },
+    const free = candidates.filter((candidate) => !taken.has(candidate.id));
+    const near = (row: (typeof gone)[number], candidate: (typeof candidates)[number]) =>
+      Math.abs(daysBetween(toDateOnly(row.date), toDateOnly(candidate.date))) <= STALE_PENDING_DAYS;
+    // 1. The institution's own id first, and exclusively: the restated row is that one, even
+    //    when another look-alike is nearer.
+    const replacements = minCostMaxMatching(
+      gone.flatMap((row) =>
+        free
+          .filter(
+            (candidate) =>
+              row.providerId !== null &&
+              candidate.providerId === row.providerId &&
+              candidate.amountCents === row.amountCents &&
+              near(row, candidate),
+          )
+          .map((candidate) => ({ left: row.id, right: candidate.id, cost: 0 })),
+      ),
     );
+    // 2. The rest on the other evidence, among the rows and candidates left.
+    const usedCandidates = new Set(replacements.values());
+    const fallback = minCostMaxMatching(
+      gone
+        .filter((row) => !replacements.has(row.id))
+        .flatMap((row) =>
+          free
+            .filter(
+              (candidate) =>
+                !usedCandidates.has(candidate.id) &&
+                candidate.amountCents === row.amountCents &&
+                near(row, candidate) &&
+                sameMoney(row, candidate),
+            )
+            .map((candidate) => ({
+              left: row.id,
+              right: candidate.id,
+              cost: Math.abs(daysBetween(toDateOnly(row.date), toDateOnly(candidate.date))),
+            })),
+        ),
+    );
+    for (const [rowId, candidateId] of fallback) replacements.set(rowId, candidateId);
     let hidden = 0;
     for (const [rowId, replacementId] of replacements) {
       const row = gone.find((each) => each.id === rowId);

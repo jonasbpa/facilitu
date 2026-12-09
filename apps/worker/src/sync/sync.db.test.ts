@@ -781,6 +781,68 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     }
   });
 
+  it('review R3-3: the exact provider id wins over a nearer look-alike', async () => {
+    const bill = (externalId: string, date: string, extra = {}) =>
+      tx({
+        externalId,
+        date,
+        amountCents: -60000,
+        descriptionRaw: 'Pagamento de fatura',
+        providerCategory: 'Transfers',
+        ...extra,
+      });
+    provider.transactions = {
+      'acc-checking': [bill('pending', recent(4), { status: 'PENDING', providerId: 'identity-7' })],
+      'acc-card': [
+        tx({
+          externalId: 'credit',
+          date: recent(4),
+          amountCents: 60000,
+          descriptionRaw: 'Pagamento recebido',
+          providerCategory: 'Credit card payment',
+        }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    provider.transactions['acc-checking'] = [
+      bill('lookalike', recent(3)),
+      bill('reissued', recent(1), { providerId: 'identity-7' }),
+    ];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    const rows = await transactions();
+    const byId = (id: string) => rows.find((row) => row.externalId === id);
+    expect(byId('pending')).toMatchObject({ ignored: true, replacedById: byId('reissued')?.id });
+    expect(byId('reissued')?.transferPairId).toBe(byId('credit')?.transferPairId);
+    expect(byId('lookalike')?.transferPairId).toBeNull();
+  });
+
+  it('review R3-3: a missing description is no evidence', async () => {
+    provider.transactions = {
+      'acc-checking': [
+        tx({
+          externalId: 'p',
+          date: recent(2),
+          status: 'PENDING',
+          amountCents: -4000,
+          descriptionRaw: '-',
+          providerCategory: null,
+        }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    provider.transactions['acc-checking'] = [
+      tx({
+        externalId: 'q',
+        date: recent(1),
+        amountCents: -4000,
+        descriptionRaw: '-',
+        providerCategory: null,
+      }),
+    ];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    expect((await transactions()).find((row) => row.externalId === 'p')?.ignored).toBe(false);
+  });
+
   it('review R2-2: the same provider id is the same transaction, whatever the text', async () => {
     provider.transactions = {
       'acc-checking': [
