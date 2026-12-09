@@ -158,6 +158,21 @@ const cents = (value: number | null | undefined) =>
   value === null || value === undefined ? null : toCents(value);
 
 /** Maps Pluggy objects to the provider-neutral shapes. Exported for tests. */
+/**
+ * The transaction's description: the raw one, else Pluggy's cleaned one. A blank raw description
+ * or the placeholder is no description, so a populated fallback wins; only when neither says
+ * anything is it the placeholder, which sync reads as omitted and keeps what it knows.
+ */
+function descriptionOf(transaction: Pick<PluggyTransaction, 'descriptionRaw' | 'description'>) {
+  const usable = (text: string | null | undefined) => {
+    const trimmed = text?.trim();
+    return trimmed && trimmed !== MISSING_DESCRIPTION ? trimmed : undefined;
+  };
+  return (
+    usable(transaction.descriptionRaw) ?? usable(transaction.description) ?? MISSING_DESCRIPTION
+  );
+}
+
 export const pluggyMappers = {
   item(item: PluggyItem): ProviderItem {
     const status = statusMap[item.status ?? ''] ?? 'ERROR';
@@ -202,8 +217,7 @@ export const pluggyMappers = {
       date: todayIn(HOUSEHOLD_TIME_ZONE, new Date(transaction.date)),
       amountCents: pluggyAmountCents(transaction.amount, transaction.type, type),
       status: transaction.status === 'PENDING' ? 'PENDING' : 'POSTED',
-      descriptionRaw:
-        (transaction.descriptionRaw || transaction.description || '').trim() || MISSING_DESCRIPTION,
+      descriptionRaw: descriptionOf(transaction),
       merchantName: transaction.merchant?.name || transaction.merchant?.businessName || null,
       providerCategory: transaction.category ?? null,
       operationType: transaction.operationType || null,

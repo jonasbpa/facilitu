@@ -142,6 +142,26 @@ describe('pluggyMappers', () => {
     });
   });
 
+  it('takes the fallback description when the raw one is blank or the placeholder', () => {
+    const map = (descriptionRaw: string | undefined, description: string | undefined) =>
+      pluggyMappers.transaction(
+        {
+          id: 't',
+          date: '2026-11-04T12:00:00.000Z',
+          amount: 100,
+          type: 'CREDIT',
+          ...(descriptionRaw === undefined ? {} : { descriptionRaw }),
+          ...(description === undefined ? {} : { description }),
+        },
+        'CREDIT_CARD',
+      ).descriptionRaw;
+    expect(map('   ', 'Pagamento recebido')).toBe('Pagamento recebido');
+    expect(map('-', ' Pagamento recebido ')).toBe('Pagamento recebido');
+    expect(map(' Estorno tarifa ', 'Pagamento recebido')).toBe('Estorno tarifa');
+    expect(map('  ', ' ')).toBe('-');
+    expect(map(undefined, undefined)).toBe('-');
+  });
+
   it('reports a missing balance as null, never zero', () => {
     expect(pluggyMappers.account({ id: 'a', type: 'BANK', balance: null }).balance).toBeNull();
     expect(pluggyMappers.account({ id: 'a', type: 'BANK' }).balance).toBeNull();
