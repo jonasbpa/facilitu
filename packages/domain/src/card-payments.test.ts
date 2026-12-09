@@ -824,3 +824,22 @@ describe('evidence identity: one real payment is one unit of evidence', () => {
     expect(isConfirmedCardPayment({ ...credit, operationType: null })).toBe(false);
   });
 });
+
+describe('a qualified bill payment debit never pairs between bank accounts (round 16)', () => {
+  it('never pairs C6’s own bill payment with an unrelated bank credit', () => {
+    const c6Out = row('checking-c6', '2026-12-07', -10_000, {
+      descriptionRaw: 'C6 BANK',
+      providerCategory: 'Loans',
+    });
+    const redemption = row('savings-mp', '2026-12-07', 10_000, {
+      descriptionRaw: 'Dinheiro retirado Cofrinho da virada',
+      providerCategory: 'Same person transfer',
+    });
+    expect(matchTransfers([c6Out, redemption])).toEqual([]);
+    // Its card credit, a day later, still pairs with it.
+    const card = row('card-c6', '2026-12-08', 10_000, banks.c6.card[0] ?? {}, {
+      status: 'PENDING',
+    });
+    expect(matchTransfers([c6Out, redemption, card])).toEqual([[c6Out.id, card.id]]);
+  });
+});

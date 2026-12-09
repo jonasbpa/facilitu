@@ -201,7 +201,15 @@ export function matchTransfers(
     inflowsByAmount.set(inflow.amountCents, list);
   }
   for (const outflow of outflows) {
-    if (used.has(outflow.id) || isBillPaymentOutflow(outflow)) continue;
+    // A debit that may pay a card (read broadly, or a bank's own bill payment descriptor such as
+    // C6's bare "C6 BANK") waits for its card credit: a pair is permanent.
+    if (
+      used.has(outflow.id) ||
+      isBillPaymentOutflow(outflow) ||
+      isQualifiedBillPaymentDebit(outflow)
+    ) {
+      continue;
+    }
     let best: TransferCandidate | undefined;
     let bestDistance = Number.POSITIVE_INFINITY;
     for (const inflow of inflowsByAmount.get(-outflow.amountCents) ?? []) {
