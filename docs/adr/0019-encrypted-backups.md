@@ -9,7 +9,7 @@ Self-hosters had no backup path beyond "run `pg_dump`". Household finance data, 
 
 ## Decision
 
-- **The shared [db-backup](https://github.com/jonasbpa/db-backup) image, not our own.** `deploy/compose.yml` runs the public `ghcr.io/jonasbpa/db-backup` release (amd64 and arm64), pinned to a version and, once published, its digest. Its README is the reference for settings, archive layout and restores. Facilitu ships no backup scripts or image of its own.
+- **The shared [db-backup](https://github.com/jonasbpa/db-backup) image, not our own.** `deploy/compose.yml` runs the public `ghcr.io/jonasbpa/db-backup` release (amd64 and arm64), pinned to a release tag and its digest. Its README is the reference for settings, archive layout and restores. Facilitu ships no backup scripts or image of its own.
 - **Off unless configured.** The service sits behind the `backup` Compose profile. Operators enable it with `COMPOSE_PROFILES=backup` in `.env`. There are no other switches.
 - **Settings in their own file.** Compose sets the archive name and the PostgreSQL connection from `.env`. The target, age recipients and alert URLs go in `deploy/backup.env` in db-backup's documented variables, so no other service sees them.
 - **What it does.** Each run dumps the databases and cluster roles, encrypts the archive with age to public recipients, uploads it to `daily/`, `weekly/` and `monthly/` and reads it back before trusting it. The private key stays offline. Healthchecks.io pings alert on failed or missed runs. Redis is left out by default because the worker and the daily reconcile rebuild BullMQ state, and replaying old jobs can repeat work.

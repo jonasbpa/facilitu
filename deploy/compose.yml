@@ -159,7 +159,7 @@ services:
   # the tmpfs while a run lasts.
   backup:
     <<: *service
-    image: ghcr.io/jonasbpa/db-backup:0.1.0
+    image: ghcr.io/jonasbpa/db-backup:0.1.0@sha256:839516a5ff9fb2933d9f40d88c8adf53085785edc30f714b6330d6e3ba0890a0
     profiles: [backup]
     env_file: backup.env
     environment:
