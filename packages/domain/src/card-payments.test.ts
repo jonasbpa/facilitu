@@ -408,6 +408,52 @@ describe('matchTransfers with card bill payments', () => {
     expect(matchTransfers([ownA, cardA], options)).toEqual([[ownA.id, cardA.id]]);
   });
 
+  it('review R2-3: never lets a card take another card’s own debit when it arrives first', () => {
+    // A's tagged debit is here, A's credit and B's real payer are not yet.
+    const ownA = row('checking-a', '2026-12-04', -10_000, interOut ?? {});
+    const cardB = row('card-b', '2026-12-04', 10_000, interAuto ?? {});
+    expect(matchTransfers([ownA, cardB], { cardLogins: ['a', 'b'] })).toEqual([]);
+    // A boleto from a login that also has a card may pay another bank's card.
+    const boleto = row('checking-a', '2026-12-04', -10_000, {
+      descriptionRaw: 'Pagamento de Boleto',
+      providerCategory: 'Credit card payment',
+      operationType: 'BOLETO',
+    });
+    expect(matchTransfers([boleto, cardB], { cardLogins: ['a', 'b'] })).toEqual([
+      [boleto.id, cardB.id],
+    ]);
+  });
+
+  it('review R2-6: an old matching category never turns a refund into a payment', () => {
+    const legacy = {
+      descriptionRaw: 'ESTORNO COMPRA',
+      providerCategory: 'Credit card fees',
+      categoryKey: 'card_payment',
+      categorySource: 'RULE',
+    };
+    expect(cardCreditKind(legacy)).toBe('NOT_PAYMENT');
+    // A person's own choice still counts.
+    expect(cardCreditKind({ ...legacy, categorySource: 'USER' })).toBe('PAYMENT');
+  });
+
+  it('review R2-8: an unrelated settled debit is not the copy of a PENDING bill payment', () => {
+    const groceries = row(
+      'checking-inter',
+      '2026-12-06',
+      -10_000,
+      {
+        descriptionRaw: 'SUPERMERCADO',
+        providerCategory: 'Groceries',
+      },
+      { status: 'POSTED' },
+    );
+    const pendingBill = row('checking-inter', '2026-12-07', -10_000, interOut ?? {}, {
+      status: 'PENDING',
+    });
+    const credit = row('card-inter', '2026-12-07', 10_000, interAuto ?? {});
+    expect(matchTransfers([groceries, pendingBill, credit])).toEqual([[pendingBill.id, credit.id]]);
+  });
+
   it('review H4: never pairs money dated after today', () => {
     const debit = row('checking-inter', '2026-12-09', -10_000, interOut ?? {}, {
       status: 'PENDING',

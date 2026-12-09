@@ -1,9 +1,11 @@
 import {
   cardCreditKind,
   isBillPaymentOutflow,
+  isExternalBillPayment,
   isLoanTaggedBillPayment,
   isTransferLikeOutflow,
   type PaymentSignals,
+  sameOutflow,
 } from './card-payments.js';
 import { minCostMaxMatching } from './assignment.js';
 import { type DateOnly, daysBetween } from './dates.js';
@@ -22,6 +24,8 @@ export interface TransferCandidate extends PaymentSignals {
   status?: 'PENDING' | 'POSTED';
   /** A person showed this row again after a sync hid it as a copy: never treat it as one. */
   userShown?: boolean;
+  /** Normalized merchant, when known. */
+  merchantKey?: string | null;
 }
 
 /** A card credit already paired with a debit, as `matchTransfers` needs to know it. */
@@ -197,8 +201,9 @@ export function matchTransfers(
   // as PENDING for a day); each POSTED copy stands for one PENDING debit.
   const settledCopies = new Set(
     matchCopies(
-      outflows.filter((outflow) => outflow.status === 'PENDING'),
+      outflows.filter((outflow) => outflow.status === 'PENDING' && !outflow.userShown),
       outflows.filter((outflow) => outflow.status === 'POSTED'),
+      { allow: sameOutflow },
     ).keys(),
   );
   type Edge = { left: string; right: string; cost: number };
@@ -220,6 +225,16 @@ export function matchTransfers(
       const tier = cardPaymentTier(outflow, card);
       if (tier === null) continue;
       const sameLogin = Boolean(outflow.connectionId) && outflow.connectionId === card.connectionId;
+      // A debit from a login that owns another card pays that card, unless it is a boleto (how
+      // one bank pays another's bill): it never pays this one, even when it arrives first.
+      if (
+        !sameLogin &&
+        outflow.connectionId &&
+        ownsCard.has(outflow.connectionId) &&
+        !isExternalBillPayment(outflow)
+      ) {
+        continue;
+      }
       // The card's own login first; then a login without a card of its own; a login that owns
       // another card last, since its debit most likely pays that card.
       const login = sameLogin

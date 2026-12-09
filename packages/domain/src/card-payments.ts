@@ -24,6 +24,11 @@ export interface PaymentSignals {
   operationType?: string | null;
   /** Our category key, when the row has one. */
   categoryKey?: string | null;
+  /**
+   * Who set that category. Only a person's choice (USER) is strong evidence: a card_payment set
+   * by an old match (RULE) may be wrong, so it weighs less than fee or refund evidence.
+   */
+  categorySource?: string | null;
 }
 
 /** What a credit arriving on a card is. */
@@ -73,13 +78,15 @@ export function cardCreditKind(signals: PaymentSignals): CardCreditKind {
   if (CARD_PAYMENT_OPERATIONS.has(operation)) return 'PAYMENT';
   const category = fold(signals.providerCategory);
   const text = fold(signals.descriptionRaw);
-  // An explicit payment category beats the text ("Crédito de pagamento de fatura").
-  if (category === EXPLICIT_PAYMENT_CATEGORY || signals.categoryKey === 'card_payment') {
-    return 'PAYMENT';
-  }
+  const chosenPayment = signals.categoryKey === 'card_payment' && signals.categorySource === 'USER';
+  // The provider's explicit payment category, or a person's choice, beats the text ("Crédito de
+  // pagamento de fatura").
+  if (category === EXPLICIT_PAYMENT_CATEGORY || chosenPayment) return 'PAYMENT';
   if (NOT_PAYMENT_TEXT.test(text)) return 'NOT_PAYMENT';
   if (CARD_PAYMENT_CATEGORIES.has(category)) return 'PAYMENT';
   if (FEE_CATEGORIES.has(category)) return 'NOT_PAYMENT';
+  // A card_payment category an old match set: only when nothing says otherwise.
+  if (signals.categoryKey === 'card_payment') return 'PAYMENT';
   if (CARD_PAYMENT_TEXT.test(text)) return 'PAYMENT';
   return 'UNKNOWN';
 }
@@ -134,4 +141,24 @@ export function isTransferLikeOutflow(signals: PaymentSignals): boolean {
   const category = fold(signals.providerCategory);
   if (!category) return true;
   return category.startsWith('transfer') || category.startsWith('same person transfer');
+}
+
+/** A debit that pays some other institution's bill: a boleto. */
+export function isExternalBillPayment(signals: PaymentSignals): boolean {
+  if (signals.operationType?.toUpperCase() === 'BOLETO') return true;
+  return /boleto/.test(fold(signals.descriptionRaw));
+}
+
+/**
+ * Whether two debits on one account can be the PENDING and POSTED copy of one payment: both bill
+ * payments, or the same merchant, or the same text. Amount and date alone never make a copy.
+ */
+export function sameOutflow(
+  a: PaymentSignals & { merchantKey?: string | null },
+  b: PaymentSignals & { merchantKey?: string | null },
+): boolean {
+  if (isBillPaymentOutflow(a) && isBillPaymentOutflow(b)) return true;
+  if (a.merchantKey && a.merchantKey === b.merchantKey) return true;
+  const text = fold(a.descriptionRaw);
+  return text !== '' && text === fold(b.descriptionRaw);
 }
