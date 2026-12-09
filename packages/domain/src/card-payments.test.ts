@@ -7,6 +7,7 @@ import {
   isStructuredCardPayment,
   matchTransfers,
   type PaymentSignals,
+  sameOutflow,
   type TransferCandidate,
 } from './index.js';
 
@@ -422,6 +423,28 @@ describe('matchTransfers with card bill payments', () => {
     expect(matchTransfers([boleto, cardB], { cardLogins: ['a', 'b'] })).toEqual([
       [boleto.id, cardB.id],
     ]);
+  });
+
+  it('review R3-1: an explicit Pix bill payment from a login with its own card pays another card', () => {
+    const pix = row('checking-a', '2026-12-04', -10_000, {
+      descriptionRaw: 'Pix pagamento de fatura B',
+      providerCategory: 'Credit card payment',
+      operationType: 'PIX',
+    });
+    const cardB = row('card-b', '2026-12-04', 10_000, interAuto ?? {});
+    expect(matchTransfers([pix, cardB], { cardLogins: ['a', 'b'] })).toEqual([[pix.id, cardB.id]]);
+    // Inter's own automatic debit stays with Inter's card.
+    const auto = row('checking-a', '2026-12-04', -10_000, interAutoDebit ?? {});
+    expect(matchTransfers([auto, cardB], { cardLogins: ['a', 'b'] })).toEqual([]);
+  });
+
+  it('review R3-3: a missing description is not the same text', () => {
+    expect(
+      sameOutflow(
+        { descriptionRaw: '-', providerCategory: null },
+        { descriptionRaw: '-', providerCategory: null },
+      ),
+    ).toBe(false);
   });
 
   it('review R2-6: an old matching category never turns a refund into a payment', () => {

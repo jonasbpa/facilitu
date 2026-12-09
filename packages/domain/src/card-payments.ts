@@ -143,10 +143,27 @@ export function isTransferLikeOutflow(signals: PaymentSignals): boolean {
   return category.startsWith('transfer') || category.startsWith('same person transfer');
 }
 
-/** A debit that pays some other institution's bill: a boleto. */
+/** Operations a person uses to pay another institution's bill (not an automatic debit). */
+const OUTBOUND_PAYMENT_OPERATIONS = new Set(['BOLETO', 'PIX', 'TED', 'DOC']);
+
+/**
+ * Whether a debit can pay a card of another bank login: a boleto, or a bill payment the bank
+ * tags explicitly ("Credit card payment") made by Pix, TED or DOC. A login's automatic debit or
+ * untagged transfer pays its own card, never another one.
+ */
 export function isExternalBillPayment(signals: PaymentSignals): boolean {
-  if (signals.operationType?.toUpperCase() === 'BOLETO') return true;
-  return /boleto/.test(fold(signals.descriptionRaw));
+  const operation = signals.operationType?.toUpperCase() ?? '';
+  if (operation === 'BOLETO' || /boleto/.test(fold(signals.descriptionRaw))) return true;
+  return (
+    fold(signals.providerCategory) === EXPLICIT_PAYMENT_CATEGORY &&
+    OUTBOUND_PAYMENT_OPERATIONS.has(operation)
+  );
+}
+
+/** Text that says nothing: empty, or the connector's placeholder for a missing description. */
+export function isMeaningfulText(text: string | null | undefined): boolean {
+  const folded = fold(text);
+  return folded !== '' && /[a-z0-9]/.test(folded);
 }
 
 /**
@@ -159,6 +176,6 @@ export function sameOutflow(
 ): boolean {
   if (isBillPaymentOutflow(a) && isBillPaymentOutflow(b)) return true;
   if (a.merchantKey && a.merchantKey === b.merchantKey) return true;
-  const text = fold(a.descriptionRaw);
-  return text !== '' && text === fold(b.descriptionRaw);
+  if (!isMeaningfulText(a.descriptionRaw)) return false;
+  return fold(a.descriptionRaw) === fold(b.descriptionRaw);
 }
