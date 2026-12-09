@@ -201,6 +201,8 @@
     "cards": "Cartões de crédito",
     "uncategorized_one": "{{count}} lançamento deste mês está sem categoria.",
     "uncategorized_other": "{{count}} lançamentos deste mês estão sem categoria.",
+    "uncategorizedPeriod_one": "{{count}} lançamento deste período está sem categoria.",
+    "uncategorizedPeriod_other": "{{count}} lançamentos deste período estão sem categoria.",
     "review": "Revisar",
     "recent": "Últimos lançamentos",
     "seeAll": "Ver todos",

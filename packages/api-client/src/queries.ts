@@ -37,6 +37,8 @@ export const queryKeys = {
   card: (accountId: string) => ['finance', 'cards', accountId] as const,
   transactions: (query?: Omit<TransactionQuery, 'cursor'>) =>
     query ? (['finance', 'transactions', query] as const) : (['finance', 'transactions'] as const),
+  uncategorizedCount: (period: DateRange) =>
+    ['finance', 'transactions', 'uncategorized-count', period.from, period.to] as const,
 };
 
 /** How often the status indicator re-checks the API. */
@@ -150,6 +152,22 @@ export function transactionsInfiniteOptions(
       client.listTransactions({ ...query, ...(pageParam ? { cursor: pageParam } : {}) }, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
+  });
+}
+
+/**
+ * How many entries of a span of dates have no category. It is the total of the statement filtered
+ * by `categoryId=none`, so it always matches the list opened to review them.
+ */
+export function uncategorizedCountQueryOptions(client: ApiClient, period: DateRange) {
+  return queryOptions({
+    queryKey: queryKeys.uncategorizedCount(period),
+    queryFn: ({ signal }) =>
+      client.listTransactions(
+        { from: period.from, to: period.to, categoryId: 'none', limit: 1 },
+        signal,
+      ),
+    select: (page) => page.totals.count,
   });
 }
 

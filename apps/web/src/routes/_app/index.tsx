@@ -3,11 +3,12 @@ import {
   categoriesQueryOptions,
   connectionsQueryOptions,
   transactionsInfiniteOptions,
+  uncategorizedCountQueryOptions,
 } from '@facilitu/api-client';
 import {
   connectionAttention,
-  monthRange,
   periodFromSearch,
+  periodRange,
   periodToSearch,
   sumCents,
   thisMonth,
@@ -42,14 +43,7 @@ function Overview() {
   const connections = useQuery(connectionsQueryOptions(apiClient));
   const categories = useQuery(categoriesQueryOptions(apiClient));
   const recent = useInfiniteQuery(transactionsInfiniteOptions(apiClient, { limit: 8 }));
-  const uncategorized = useQuery({
-    queryKey: ['finance', 'transactions', 'uncategorized-count'],
-    queryFn: ({ signal }) =>
-      apiClient.listTransactions(
-        { ...monthRange(thisMonth()), categoryId: 'none', limit: 1 },
-        signal,
-      ),
-  });
+  const uncategorized = useQuery(uncategorizedCountQueryOptions(apiClient, periodRange(period)));
 
   if (accounts.isPending) return <Loading />;
   const active = (accounts.data ?? []).filter((account) => !account.archived);
@@ -82,7 +76,7 @@ function Overview() {
   const attention = (connections.data ?? []).filter((connection) =>
     connectionAttention(connection),
   );
-  const count = uncategorized.data?.totals.count ?? 0;
+  const count = uncategorized.data ?? 0;
   const rows = recent.data?.pages.flatMap((page) => page.items) ?? [];
 
   const balances = (
@@ -170,10 +164,12 @@ function Overview() {
       ))}
       {count > 0 ? (
         <Notice tone="warning">
-          {t('overview.uncategorized', { count })}{' '}
+          {t(period.kind === 'month' ? 'overview.uncategorized' : 'overview.uncategorizedPeriod', {
+            count,
+          })}{' '}
           <Link
             to="/transactions"
-            search={{ categoryId: 'none' }}
+            search={{ ...periodToSearch(period), categoryId: 'none' }}
             className={cx('rounded-sm underline underline-offset-4', focusRing)}
           >
             {t('overview.review')}
