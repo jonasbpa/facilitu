@@ -221,6 +221,32 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
     );
   });
 
+  it('never pairs a card credit whose identity disagrees outside the matching window', async () => {
+    // A R$60 copy of the card credit's institution id, dated before the window's padding.
+    const credit = await db.transaction.update({
+      where: { id: ids.credit ?? '' },
+      data: { providerId: 'inst-x' },
+    });
+    await db.transaction.create({
+      data: {
+        workspaceId,
+        accountId: credit.accountId,
+        source: 'MANUAL',
+        date: new Date('2026-11-23T00:00:00.000Z'),
+        amountCents: 6_000n,
+        status: 'PENDING',
+        descriptionRaw: 'Pagamento recebido',
+        description: 'Pagamento recebido',
+        providerId: 'inst-x',
+      },
+    });
+    const created = await withTenant(db, { workspaceId, userId: null }, (tx) =>
+      applyTransferMatching(tx, workspaceId, '2026-12-01', '2026-12-10', '2026-12-10'),
+    );
+    expect(created).toBe(0);
+    expect((await rows()).every((each) => each.transferPairId === null)).toBe(true);
+  });
+
   it('never pairs a card payment on a login with more than one card', async () => {
     // A second card of the same login, even archived: the debit does not say which it paid.
     const other = await account('Card 2', 'CREDIT_CARD');

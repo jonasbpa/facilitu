@@ -187,6 +187,37 @@ export async function applyTransferMatching(
           },
           select: { accountId: true, providerId: true },
         });
+  // Every other row the bill reads for the card identities among the candidates, from any date:
+  // a copy outside the window that disagrees still makes the bill count nothing of it.
+  const cardIdentities = candidates.filter(
+    (row) => row.account.type === 'CREDIT_CARD' && row.amountCents > 0n && row.providerId,
+  );
+  const identityObservations =
+    cardIdentities.length === 0
+      ? []
+      : await tx.transaction.findMany({
+          where: {
+            workspaceId,
+            ignored: false,
+            isSplit: false,
+            accountId: { in: [...new Set(cardIdentities.map((row) => row.accountId))] },
+            providerId: {
+              in: [...new Set(cardIdentities.flatMap((row) => row.providerId ?? []))],
+            },
+            // Money in dated after today has not moved yet: the bill leaves it out.
+            OR: [{ amountCents: { lte: 0n } }, { date: { lte: fromDateOnly(today) } }],
+          },
+          select: {
+            id: true,
+            accountId: true,
+            providerId: true,
+            date: true,
+            amountCents: true,
+            status: true,
+            descriptionRaw: true,
+            operationType: true,
+          },
+        });
   const byId = new Map(candidates.map((row) => [row.id, row]));
   const pairs = matchTransfers(
     candidates.map((row) => ({
@@ -212,6 +243,11 @@ export async function applyTransferMatching(
       today,
       ambiguousLogins,
       pairedIdentities,
+      identityObservations: identityObservations.map((row) => ({
+        ...row,
+        date: toDateOnly(row.date),
+        amountCents: Number(row.amountCents),
+      })),
     },
   );
   if (pairs.length === 0) return 0;

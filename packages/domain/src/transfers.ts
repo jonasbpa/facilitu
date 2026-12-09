@@ -44,6 +44,12 @@ export interface TransferMatchOptions {
   /** Rows dated after this day (scheduled money) never pair. */
   today?: DateOnly;
   /**
+   * Every other row the bill reads for the card identities among the candidates, from any date
+   * (the candidates come from a date window): they decide with the candidates whether an
+   * identity agrees (`cardIdentityAgrees`), never pair themselves.
+   */
+  identityObservations?: readonly IdentityObservation[];
+  /**
    * Bank logins with more than one card: a debit does not say which card it paid, so a card
    * credit on such a login never pairs.
    */
@@ -95,6 +101,13 @@ export interface CardObservation extends PaymentSignals {
   date: DateOnly;
   amountCents: Cents;
   status?: 'PENDING' | 'POSTED';
+}
+
+/** A row of a card identity outside the candidates, by its id, account and institution id. */
+export interface IdentityObservation extends CardObservation {
+  id: string;
+  accountId: string;
+  providerId?: string | null;
 }
 
 /**
@@ -187,6 +200,7 @@ export function matchTransfers(
     pairedIdentities = [],
     today,
     ambiguousLogins,
+    identityObservations = [],
   }: TransferMatchOptions = {},
 ): [outflowId: string, inflowId: string][] {
   const current = today ? candidates.filter((candidate) => candidate.date <= today) : candidates;
@@ -203,12 +217,14 @@ export function matchTransfers(
   );
   const aliases = unresolvedAliases(current, pairedIdentities);
   const cardCredits = payable.filter((credit) => !aliases.has(credit.id));
-  const identityRows = (card: TransferCandidate) =>
-    card.providerId
-      ? current.filter(
-          (row) => row.accountId === card.accountId && row.providerId === card.providerId,
-        )
-      : [card];
+  const identityRows = (card: TransferCandidate): CardObservation[] => {
+    if (!card.providerId) return [card];
+    const own = (row: { accountId: string; providerId?: string | null }) =>
+      row.accountId === card.accountId && row.providerId === card.providerId;
+    const inWindow = current.filter(own);
+    const seen = new Set(inWindow.map((row) => row.id));
+    return [...inWindow, ...identityObservations.filter((row) => own(row) && !seen.has(row.id))];
+  };
   const edges = cardCredits.flatMap((card) =>
     outflows
       .filter(
