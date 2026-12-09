@@ -10,6 +10,7 @@ import {
   daysBetween,
   isBillPaymentOutflow,
   isStructuredCardPayment,
+  sameOutflow,
   matchCopies,
   minCostMaxMatching,
   type CardMovement,
@@ -27,6 +28,7 @@ import {
   monthOf,
   nextBusinessDay,
   openBill,
+  paidToleranceCents,
   parseInstallment,
   projectCommitments,
   toDateOnly,
@@ -132,6 +134,7 @@ export async function loadCardStates(
         operationType: true,
         replacedById: true,
         hiddenBySync: true,
+        categorySource: true,
         category: { select: { key: true } },
       },
     }),
@@ -153,11 +156,18 @@ export async function loadCardStates(
   const debitDateOfPair = await loadPairedDebitDates(tx, workspaceId, [
     ...new Set(pairOf.values()),
   ]);
-  // A pair whose debit is scheduled after today has paid nothing yet.
+  // A pair whose debit is scheduled after today has paid nothing yet, and nothing else about
+  // that credit (its category, a copy of it) may count it before the debit settles.
+  const scheduled = new Set<string>();
   for (const [rowId, pairId] of pairOf) {
     const debitDate = debitDateOfPair.get(pairId);
-    if (debitDate && debitDate > today) pairOf.delete(rowId);
+    if (debitDate && debitDate > today) {
+      pairOf.delete(rowId);
+      scheduled.add(rowId);
+    }
   }
+  /** PENDING credits that only count once a present bank debit stands for them. */
+  const provisional = new Set<string>();
 
   const daysByAccount = new Map(accounts.map((account) => [account.id, daysOf(account)]));
   const installmentRows: InstallmentMovement[] = [];
@@ -173,6 +183,7 @@ export async function loadCardStates(
       // confirmed copy counts; a payment shown by its text alone (C6 "Inclusao de Pagamento",
       // Inter "PAGAMENTO ON LINE") is unconfirmed until it pairs, and stays out of the bill.
       const kind = cardCreditKind({ ...row, categoryKey: row.category?.key ?? null });
+      if (scheduled.has(row.id) && kind !== 'NOT_PAYMENT') continue;
       const confirmed =
         kind !== 'NOT_PAYMENT' &&
         (pairOf.has(row.id) ||
@@ -180,6 +191,9 @@ export async function loadCardStates(
           row.category?.key === 'card_payment' ||
           isStructuredCardPayment(row));
       if (!confirmed && kind === 'PAYMENT') continue;
+      // A PENDING credit without a settled pair is the bank's promise: it pays a bill only once
+      // a debit that already left a bank account stands for it.
+      if (confirmed && row.status === 'PENDING' && !pairOf.has(row.id)) provisional.add(row.id);
       list.push({
         id: row.id,
         date,
@@ -224,6 +238,14 @@ export async function loadCardStates(
     unpairedCredits,
     accounts,
   );
+  for (const [accountId, list] of movements) {
+    movements.set(
+      accountId,
+      list.filter(
+        (movement) => !provisional.has(movement.id) || debitDateOfCredit.has(movement.id),
+      ),
+    );
+  }
   for (const list of movements.values()) {
     for (const movement of list) {
       if (!movement.isPayment) continue;
@@ -320,15 +342,36 @@ export async function loadCardStates(
         };
       }
       const totalCents = centsFromDb(provider.totalCents);
+      // The bank's due date, not the card's usual one, decides what was paid on time.
+      const dueDate = toDateOnly(provider.dueDate);
+      const lastOnTime = nextBusinessDay(dueDate);
+      const nextClosing = billOfMonth(addMonths(bill.month, 1), days).closingDate;
+      const paidOnTimeCents = cardMovements
+        .filter(
+          (movement) =>
+            movement.isPayment &&
+            movement.date >= bill.closingDate &&
+            movement.date < nextClosing &&
+            movement.date <= lastOnTime,
+        )
+        .reduce((sum, movement) => sum + movement.amountCents, 0);
       return {
         ...base,
         source: 'PROVIDER',
         pendingInstallmentsCents: 0,
         totalCents,
-        dueDate: toDateOnly(provider.dueDate),
-        status: billStatus(bill, today, totalCents, bill.paidCents, paymentsTracked, {
-          onTimePaidCents: bill.paidOnTimeCents,
-        }),
+        dueDate,
+        paidOnTimeCents,
+        status: billStatus(
+          { ...bill, dueDate },
+          today,
+          totalCents,
+          bill.paidCents,
+          paymentsTracked,
+          {
+            onTimePaidCents: paidOnTimeCents,
+          },
+        ),
         minimumPaymentCents: nullableCentsFromDb(provider.minimumPaymentCents),
         financeChargesCents: centsFromDb(provider.financeChargesCents),
         financeCharges: Array.isArray(provider.financeCharges)
@@ -378,8 +421,18 @@ export async function loadCardStates(
     };
   });
 
-  const evidence = assignBankPayments(states, accounts, openBankPayments, today);
-  addProviderBillPayments(states, providerBills, movements, evidence, today);
+  // The bank's own list of payments first: a debit it names belongs to that card, so the
+  // fallback never gives the same money to another card too.
+  const evidence = new Map<CardBill, Received>();
+  const unclaimed = claimProviderBillPayments(
+    states,
+    providerBills,
+    movements,
+    openBankPayments,
+    evidence,
+    today,
+  );
+  assignBankPayments(states, accounts, unclaimed, today, evidence);
   for (const state of states) {
     if (!state.days) continue;
     // The card's feed shows payments: then its past bills can be overdue. A bank debit only
@@ -469,6 +522,7 @@ async function loadBankBillPayments(
         date: true,
         amountCents: true,
         descriptionRaw: true,
+        merchantKey: true,
         providerCategory: true,
         operationType: true,
         category: { select: { key: true } },
@@ -483,13 +537,53 @@ async function loadBankBillPayments(
         status: 'PENDING',
         transferPairId: { not: null },
         ignored: false,
-        date: { gte: since },
+        date: { gte: since, lte: fromDateOnly(today) },
       },
-      select: { id: true, accountId: true, date: true, amountCents: true },
+      select: {
+        id: true,
+        accountId: true,
+        date: true,
+        amountCents: true,
+        transferPairId: true,
+        descriptionRaw: true,
+        merchantKey: true,
+        providerCategory: true,
+        operationType: true,
+        category: { select: { key: true } },
+      },
     }),
   ]);
-  const payments = rows
-    .filter((row) => isBillPaymentOutflow({ ...row, categoryKey: row.category?.key ?? null }))
+  const signalsOf = (row: (typeof rows)[number] | (typeof pairedPending)[number]) => ({
+    ...row,
+    categoryKey: row.category?.key ?? null,
+  });
+  const billPayments = rows.filter((row) => isBillPaymentOutflow(signalsOf(row)));
+  // Only a PENDING bill payment that paired with a card credit stands for a settled one.
+  const pendingPayments = pairedPending.filter((row) => isBillPaymentOutflow(signalsOf(row)));
+  const cardLegs = pendingPayments.length
+    ? await tx.transaction.findMany({
+        where: {
+          workspaceId,
+          transferPairId: { in: pendingPayments.flatMap((row) => row.transferPairId ?? []) },
+          account: { type: 'CREDIT_CARD' },
+        },
+        select: { transferPairId: true },
+      })
+    : [];
+  const paidCards = new Set(cardLegs.map((leg) => leg.transferPairId));
+  const asCopy = (row: (typeof rows)[number] | (typeof pairedPending)[number]) => ({
+    ...signalsOf(row),
+    date: toDateOnly(row.date),
+    amountCents: centsFromDb(row.amountCents),
+  });
+  const copies = matchCopies(
+    pendingPayments.filter((row) => paidCards.has(row.transferPairId)).map(asCopy),
+    billPayments.map(asCopy),
+    { days: MAX_PAYMENT_LAG_DAYS, allow: sameOutflow },
+  );
+  const settledCopies = new Set(copies.values());
+  return billPayments
+    .filter((row) => !settledCopies.has(row.id))
     .map((row) => ({
       id: row.id,
       accountId: row.accountId,
@@ -497,18 +591,6 @@ async function loadBankBillPayments(
       amountCents: centsFromDb(row.amountCents),
       connectionId: row.account.connectionId,
     }));
-  const copies = matchCopies(
-    pairedPending.map((row) => ({
-      id: row.id,
-      accountId: row.accountId,
-      date: toDateOnly(row.date),
-      amountCents: centsFromDb(row.amountCents),
-    })),
-    payments,
-    { days: MAX_PAYMENT_LAG_DAYS },
-  );
-  const settledCopies = new Set(copies.values());
-  return payments.filter((payment) => !settledCopies.has(payment.id));
 }
 
 /** Date of the bank-side leg of each transfer pair (the debit that paid a card). */
@@ -689,8 +771,8 @@ function assignBankPayments(
   accounts: readonly CardAccountRow[],
   payments: readonly BankBillPayment[],
   today: DateOnly,
+  received: Map<CardBill, Received>,
 ): Map<CardBill, Received> {
-  const received = new Map<CardBill, Received>();
   if (payments.length === 0) return received;
   const connectionOf = new Map(accounts.map((account) => [account.id, account.connectionId]));
   const settledOf = new Map<CardBill, CardBill[]>();
@@ -764,7 +846,7 @@ function assignBankPayments(
   for (const candidate of candidates.filter((each) => each.sameLogin).sort(byRank)) {
     if (used.has(candidate.payment.id)) continue;
     // A debit paid ahead is kept even when the bill owes nothing yet: it carries forward.
-    if (paidOf(candidate.bill) >= candidate.bill.totalCents - AMOUNT_TOLERANCE_CENTS) {
+    if (settled(candidate.bill, paidOf(candidate.bill))) {
       if (!candidate.ahead) continue;
     }
     take(candidate);
@@ -782,7 +864,7 @@ function assignBankPayments(
   }
   const exactEdges = external.flatMap((candidate) => {
     const paid = paidOf(candidate.bill);
-    if (paid >= candidate.bill.totalCents - AMOUNT_TOLERANCE_CENTS) return [];
+    if (settled(candidate.bill, paid)) return [];
     if (!fitsBill(-candidate.payment.amountCents, candidate.bill, paid)) return [];
     const [ahead = 0, , distance = 0] = candidate.rank;
     return [
@@ -809,7 +891,7 @@ function assignBankPayments(
     for (const candidate of rest) {
       if (used.has(candidate.payment.id)) continue;
       const paid = paidOf(candidate.bill);
-      if (paid >= candidate.bill.totalCents - AMOUNT_TOLERANCE_CENTS) continue;
+      if (settled(candidate.bill, paid)) continue;
       if (!fitsBill(-candidate.payment.amountCents, candidate.bill, paid)) continue;
       take(candidate);
       changed = true;
@@ -819,49 +901,82 @@ function assignBankPayments(
 }
 
 /**
- * Payments the bank lists on its bills (Pluggy's `payments[]`) that no transaction shows: a
- * card feed that never posts the payment credit and no bank debit matched. Each one counts in
- * the bill that closed before it, unless a card payment or a bank debit already assigned to
- * this card stands for it (same amount, a few days apart, one to one). Payments dated after
- * today are not counted.
+ * Payments the bank lists on its bills (Pluggy's `payments[]`). One that a card payment of the
+ * same card already shows is that payment. Otherwise it claims the bank debit that made it (same
+ * amount, a few days apart, one to one across every card, so a debit the bank names for one card
+ * never pays another), or counts on its own when no transaction shows it. Each counts in the
+ * bill that closed before it; payments dated after today do not count. Returns the debits no
+ * listed payment claimed.
  */
-function addProviderBillPayments(
+function claimProviderBillPayments(
   states: readonly CardState[],
   providerBills: readonly { accountId: string; payments: unknown }[],
   movements: ReadonlyMap<string, readonly CardMovement[]>,
+  bankPayments: readonly BankBillPayment[],
   received: Map<CardBill, Received>,
   today: DateOnly,
-): void {
+): BankBillPayment[] {
+  interface Listed {
+    id: string;
+    date: DateOnly;
+    amountCents: number;
+    bill: CardBill;
+  }
+  const listed: Listed[] = [];
   for (const state of states) {
     const days = state.days;
     if (!days) continue;
     const reported = new Map<string, { id: string; date: DateOnly; amountCents: number }>();
     for (const bill of providerBills) {
       if (bill.accountId !== state.accountId || !Array.isArray(bill.payments)) continue;
-      for (const entry of bill.payments as unknown[]) {
+      for (const entry of bill.payments) {
         const payment = providerPaymentOf(entry);
         if (payment && payment.date <= today) reported.set(payment.id, payment);
       }
     }
     if (reported.size === 0) continue;
-    const known = [
-      ...(movements.get(state.accountId) ?? [])
-        .filter((movement) => movement.isPayment)
-        .map((movement) => ({ date: movement.date, amountCents: movement.amountCents })),
-      ...state.bills.flatMap((bill) => received.get(bill)?.payments ?? []),
-    ].map((payment, index) => ({ ...payment, id: `known:${String(index)}`, accountId: 'card' }));
-    const listed = [...reported.values()].map((payment) => ({ ...payment, accountId: 'card' }));
-    const seen = new Set(matchCopies(listed, known, { days: MAX_PAYMENT_LAG_DAYS }).keys());
-    for (const payment of listed) {
-      if (seen.has(payment.id)) continue;
+    const known = (movements.get(state.accountId) ?? [])
+      .filter((movement) => movement.isPayment)
+      .map((movement, index) => ({
+        id: `known:${String(index)}`,
+        accountId: 'card',
+        date: movement.date,
+        amountCents: movement.amountCents,
+      }));
+    const reportedList = [...reported.values()].map((payment) => ({
+      ...payment,
+      accountId: 'card',
+    }));
+    const shown = new Set(matchCopies(reportedList, known, { days: MAX_PAYMENT_LAG_DAYS }).keys());
+    for (const payment of reportedList) {
+      if (shown.has(payment.id)) continue;
       const bill = state.bills.find((candidate) => {
         if (candidate.source === 'PROJECTED') return false;
         const nextClosing = billOfMonth(addMonths(candidate.month, 1), days).closingDate;
         return payment.date >= candidate.closingDate && payment.date < nextClosing;
       });
-      if (bill) receive(received, bill, payment.date, payment.amountCents);
+      if (bill) listed.push({ ...payment, id: `${state.accountId}:${payment.id}`, bill });
     }
   }
+  const edges = listed.flatMap((payment) =>
+    bankPayments
+      .filter(
+        (debit) =>
+          -debit.amountCents === payment.amountCents &&
+          Math.abs(daysBetween(debit.date, payment.date)) <= MAX_PAYMENT_LAG_DAYS,
+      )
+      .map((debit) => ({
+        left: payment.id,
+        right: debit.id,
+        cost: Math.abs(daysBetween(debit.date, payment.date)),
+      })),
+  );
+  const claims = minCostMaxMatching(edges);
+  for (const payment of listed) {
+    receive(received, payment.bill, payment.date, payment.amountCents);
+  }
+  const claimed = new Set(claims.values());
+  return bankPayments.filter((debit) => !claimed.has(debit.id));
 }
 
 /** A provider bill payment as stored (`{ externalId, date, amountCents }`), or null. */
@@ -873,6 +988,11 @@ function providerPaymentOf(
   if (typeof externalId !== 'string' || typeof date !== 'string') return null;
   if (typeof amountCents !== 'number' || amountCents <= 0) return null;
   return { id: externalId, date: date.slice(0, 10), amountCents };
+}
+
+/** Whether a bill has all it asks for, with the same slack its status uses. */
+function settled(bill: CardBill, paidCents: number): boolean {
+  return bill.totalCents <= 0 || paidCents >= bill.totalCents - paidToleranceCents(bill.totalCents);
 }
 
 /** Whether an amount is the bill's total, what is left of it, or its minimum payment. */

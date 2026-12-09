@@ -166,6 +166,13 @@ function fakeTx(world: World): Tx {
             world.bank.filter((row) => row.status === 'PENDING' && row.transferPairId !== null),
           );
         }
+        if (where.transferPairId && where.account) {
+          // Card legs of given pairs.
+          const ids = 'in' in where.transferPairId ? where.transferPairId.in : [];
+          return Promise.resolve(
+            world.rows.filter((row) => row.transferPairId && ids.includes(row.transferPairId)),
+          );
+        }
         if (where.transferPairId) {
           const ids = 'in' in where.transferPairId ? where.transferPairId.in : [];
           return Promise.resolve(
@@ -953,6 +960,8 @@ describe('review round 1', () => {
         hiddenBySync: false,
       }),
     );
+    // Like any PENDING credit, it needs the debit that paid it (R2-4).
+    shown.bank = [bankPayment('login-inter', '2026-12-02', 20_000)];
     expect(billOf(await billsOn(shown, '2026-12-09', 'inter'), '2026-12').paidCents).toBe(40_000);
   });
 
@@ -967,5 +976,140 @@ describe('review round 1', () => {
     ];
     const bills = await billsOn(world, '2026-12-09', 'inter');
     expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 105_561 });
+  });
+});
+
+describe('review round 2', () => {
+  const credit = (accountId: string, date: string, amountCents: number, extra = {}) =>
+    cardRow({
+      accountId,
+      date,
+      amountCents,
+      descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+      providerCategory: 'Transfer - Internal',
+      ...extra,
+    });
+
+  it('R2-4: a PENDING credit paired with a scheduled debit pays nothing yet', async () => {
+    const world = interWorld();
+    world.rows.push(
+      credit('inter', '2026-12-07', 105_561, { status: 'PENDING', transferPairId: 'pf' }),
+    );
+    world.partners = [{ transferPairId: 'pf', date: new Date('2026-12-09T00:00:00.000Z') }];
+    const bills = await billsOn(world, '2026-12-08', 'inter');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'OVERDUE', paidCents: 0 });
+  });
+
+  it('R2-4: an unpaired PENDING credit needs a present debit to pay a bill', async () => {
+    const world = interWorld();
+    world.rows.push(credit('inter', '2026-12-07', 105_561, { status: 'PENDING' }));
+    expect(billOf(await billsOn(world, '2026-12-08', 'inter'), '2026-12')).toMatchObject({
+      status: 'OVERDUE',
+      paidCents: 0,
+    });
+    // The same credit with the checking debit already there: paid.
+    world.bank = [bankPayment('login-inter', '2026-12-07', 105_561)];
+    expect(billOf(await billsOn(world, '2026-12-08', 'inter'), '2026-12')).toMatchObject({
+      status: 'PAID',
+      paidCents: 105_561,
+    });
+  });
+
+  it('R2-6: an old matching category never turns a legacy refund into a payment', async () => {
+    const world = interWorld();
+    world.rows.push(
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-03',
+        amountCents: 105_561,
+        descriptionRaw: 'ESTORNO COMPRA',
+        providerCategory: 'Credit card fees',
+        transferPairId: 'old-pair',
+        categoryKey: 'card_payment',
+      }),
+    );
+    expect(billOf(await billsOn(world, '2026-12-08', 'inter'), '2026-12')).toMatchObject({
+      status: 'OVERDUE',
+      paidCents: 0,
+    });
+  });
+
+  it('R2-7: counts card payments by the bank’s due date for the minimum', async () => {
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-11-15', amountCents: -10_000 }),
+        credit('inter', '2026-12-09', 1_500, { transferPairId: 'pm' }),
+      ],
+      // The bank moved this bill's due date to the 10th.
+      bills: [bill('inter', '2026-12-10', 10_000, 1_500)],
+      bank: [],
+      partners: [{ transferPairId: 'pm', date: new Date('2026-12-09T00:00:00.000Z') }],
+    };
+    expect(billOf(await billsOn(world, '2026-12-11', 'inter'), '2026-12').status).toBe('CLOSED');
+  });
+
+  it('R2-7: a small bill paid on time by the bank stays on its bill', async () => {
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-10-15', amountCents: -1_000 }),
+        credit('inter', '2026-11-07', 1_000, { transferPairId: 'pn' }),
+        cardRow({ accountId: 'inter', date: '2026-11-15', amountCents: -90 }),
+      ],
+      bills: [bill('inter', '2026-11-07', 1_000), bill('inter', '2026-12-07', 90)],
+      bank: [bankPayment('login-inter', '2026-12-07', 90)],
+      partners: [{ transferPairId: 'pn', date: new Date('2026-11-07T00:00:00.000Z') }],
+    };
+    const bills = await billsOn(world, '2026-12-08', 'inter');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 90 });
+  });
+
+  it('R2-8: only a paired PENDING bill payment stands for a settled bill payment', async () => {
+    const world = interWorld();
+    // A PENDING groceries debit paired as a transfer elsewhere: not this bill payment's copy.
+    world.bank = [
+      {
+        ...bankPayment(
+          'login-inter',
+          '2026-12-06',
+          105_561,
+          'SUPERMERCADO',
+          'Groceries',
+          'PENDING',
+        ),
+        transferPairId: 'pair-elsewhere',
+      },
+      bankPayment('login-inter', '2026-12-07', 105_561),
+    ];
+    const bills = await billsOn(world, '2026-12-08', 'inter');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 105_561 });
+  });
+
+  it('R2-9: one boleto never pays two cards, two boletos pay both', async () => {
+    const boleto = () =>
+      bankPayment('login-bb', '2026-12-07', 10_000, 'Pagamento de Boleto', 'Credit card payment');
+    const world = (bank: ReturnType<typeof bankPayment>[]): World => ({
+      cards: [card('nu-a', 'login-nu-a', 1, 9), card('nu-b', 'login-nu-b', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'nu-a', date: '2026-11-10', amountCents: -10_000 }),
+        cardRow({ accountId: 'nu-b', date: '2026-11-12', amountCents: -10_000 }),
+      ],
+      bills: [
+        bill('nu-a', '2026-12-09', 10_000, null, [
+          { externalId: 'bp-a', date: '2026-12-07', amountCents: 10_000 },
+        ]),
+        bill('nu-b', '2026-12-07', 10_000),
+      ],
+      bank,
+    });
+    const one = world([boleto()]);
+    const paidA = billOf(await billsOn(one, '2026-12-10', 'nu-a'), '2026-12').paidCents;
+    const paidB = billOf(await billsOn(one, '2026-12-10', 'nu-b'), '2026-12').paidCents;
+    // The bank says this payment was card A's.
+    expect([paidA, paidB]).toEqual([10_000, 0]);
+    const two = world([boleto(), boleto()]);
+    expect(billOf(await billsOn(two, '2026-12-10', 'nu-a'), '2026-12').paidCents).toBe(10_000);
+    expect(billOf(await billsOn(two, '2026-12-10', 'nu-b'), '2026-12').paidCents).toBe(10_000);
   });
 });

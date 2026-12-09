@@ -159,6 +159,7 @@ export async function applyTransferMatching(
       providerCategory: true,
       operationType: true,
       categorySource: true,
+      merchantKey: true,
       replacedById: true,
       hiddenBySync: true,
       category: { select: { key: true } },
@@ -166,7 +167,8 @@ export async function applyTransferMatching(
     },
   });
   const cardAccounts = await tx.account.findMany({
-    where: { workspaceId, type: 'CREDIT_CARD', connectionId: { not: null } },
+    // Active cards only: an archived card (BB's here) no longer claims its login's boletos.
+    where: { workspaceId, type: 'CREDIT_CARD', connectionId: { not: null }, archivedAt: null },
     select: { connectionId: true },
   });
   // Card credits already paired: their PENDING/POSTED copy is the same payment, not another.
@@ -194,6 +196,8 @@ export async function applyTransferMatching(
       providerCategory: row.providerCategory,
       operationType: row.operationType,
       categoryKey: row.category?.key ?? null,
+      categorySource: row.categorySource,
+      merchantKey: row.merchantKey,
       status: row.status,
       // Visible and still marked as replaced: a person showed it again.
       userShown: row.replacedById !== null && !row.hiddenBySync,
