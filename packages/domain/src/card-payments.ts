@@ -54,11 +54,6 @@ const BILL_PAYMENT_TEXT =
 
 const fold = (value: string | null | undefined) => (value ? foldText(value) : '');
 
-/** An operation the provider marks as never a payment (refund, cashback, fee). */
-export function isNotPaymentOperation(signals: PaymentSignals): boolean {
-  return CARD_NOT_PAYMENT_OPERATIONS.has(signals.operationType?.toUpperCase() ?? '');
-}
-
 /**
  * Whether an outflow is spending: neither a bill payment, nor a transfer, nor C6's bare
  * loan-tagged bill payment. Spending never stands in for a payment.

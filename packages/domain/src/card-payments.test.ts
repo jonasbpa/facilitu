@@ -390,6 +390,74 @@ describe('matchTransfers with card bill payments', () => {
     );
   });
 
+  it('review H3: never lets a foreign tagged debit push a card off its own-login payment', () => {
+    const ownA = row('checking-a', '2026-12-04', -10_000, interOut ?? {});
+    const external = row('checking-x', '2026-12-05', -10_000, interOut ?? {});
+    const cardB = row('card-b', '2026-12-04', 10_000, interAuto ?? {});
+    const cardA = row('card-a', '2026-12-05', 10_000, interAuto ?? {});
+    const options = { cardLogins: ['a', 'b'] };
+    const sorted = (pairs: [string, string][]) => pairs.map((pair) => pair.join('>')).sort();
+    const expected = sorted([
+      [ownA.id, cardA.id],
+      [external.id, cardB.id],
+    ]);
+    expect(sorted(matchTransfers([ownA, external, cardB, cardA], options))).toEqual(expected);
+    expect(sorted(matchTransfers([cardA, cardB, external, ownA], options))).toEqual(expected);
+    // Incremental: card B's credit arrives alone first and must not take card A's own debit.
+    expect(matchTransfers([ownA, external, cardB], options)).toEqual([[external.id, cardB.id]]);
+    expect(matchTransfers([ownA, cardA], options)).toEqual([[ownA.id, cardA.id]]);
+  });
+
+  it('review H4: never pairs money dated after today', () => {
+    const debit = row('checking-inter', '2026-12-09', -10_000, interOut ?? {}, {
+      status: 'PENDING',
+    });
+    const credit = row('card-inter', '2026-12-09', 10_000, interAuto ?? {}, { status: 'PENDING' });
+    expect(matchTransfers([debit, credit], { today: '2026-12-08' })).toEqual([]);
+    expect(matchTransfers([debit, credit], { today: '2026-12-09' })).toEqual([
+      [debit.id, credit.id],
+    ]);
+  });
+
+  it('review M10: reconciles PENDING copies against paired twins one to one in any order', () => {
+    const first = row('card-inter', '2026-12-01', 10_000, interAuto ?? {}, { status: 'PENDING' });
+    const second = row('card-inter', '2026-12-06', 10_000, interAuto ?? {}, { status: 'PENDING' });
+    const debit = row('checking-inter', '2026-12-06', -10_000, interOut ?? {});
+    expect(
+      matchTransfers([first, second, debit], {
+        pairedCardCredits: [
+          { accountId: 'card-inter', date: '2026-12-01', amountCents: 10_000, status: 'POSTED' },
+          { accountId: 'card-inter', date: '2026-11-26', amountCents: 10_000, status: 'POSTED' },
+        ],
+      }),
+    ).toEqual([]);
+    // A copy a person showed again is theirs: never suppressed.
+    const shown = row('card-inter', '2026-12-06', 10_000, interAuto ?? {}, {
+      status: 'PENDING',
+      userShown: true,
+    });
+    expect(
+      matchTransfers([shown, debit], {
+        pairedCardCredits: [
+          { accountId: 'card-inter', date: '2026-12-05', amountCents: 10_000, status: 'POSTED' },
+        ],
+      }),
+    ).toEqual([[debit.id, shown.id]]);
+    // One settled debit claims one PENDING copy: the other PENDING debit still pays.
+    const pendingA = row('checking-inter', '2026-12-02', -20_000, interOut ?? {}, {
+      status: 'PENDING',
+    });
+    const pendingB = row('checking-inter', '2026-12-03', -20_000, interOut ?? {}, {
+      status: 'PENDING',
+    });
+    const posted = row('checking-inter', '2026-12-04', -20_000, interOut ?? {}, {
+      status: 'POSTED',
+    });
+    const c1 = row('card-inter', '2026-12-03', 20_000, interAuto ?? {});
+    const c2 = row('card-inter', '2026-12-04', 20_000, interAuto ?? {});
+    expect(matchTransfers([pendingA, pendingB, posted, c1, c2])).toHaveLength(2);
+  });
+
   it('pairs a PENDING/POSTED copy of one card payment once', () => {
     const bill = row('checking-inter', '2026-12-07', -20_000, interOut ?? {});
     const pix = row('checking-mp', '2026-12-08', -20_000, pixOut);
