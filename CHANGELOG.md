@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.2.0](https://github.com/jonasbpa/facilitu/compare/v0.1.1...v0.2.0) (2026-12-09)
+
+
+### Features
+
+* **deploy:** add an optional encrypted database backup image ([9747620](https://github.com/jonasbpa/facilitu/commit/9747620791225fac9f01fb76ab168ceb3dd52f6f))
+* **deploy:** add optional encrypted database backups for self-hosters ([05f0b71](https://github.com/jonasbpa/facilitu/commit/05f0b7194c21c9b35ff0e803e024998fbd0f0529))
+* **deploy:** keep Redis out of backups for now ([27132a2](https://github.com/jonasbpa/facilitu/commit/27132a2a367987a2f6fcf2a557e0053fd3593017))
+* **deploy:** let backups use a dump-only role and a pinned image ([f98f2e0](https://github.com/jonasbpa/facilitu/commit/f98f2e069233dd0b9712c2b946620ea9036d136b))
+* **deploy:** run the backup service behind a Compose profile ([d3a45bf](https://github.com/jonasbpa/facilitu/commit/d3a45bf41e4ec8faba80d0576ca33233168b81ca))
+* **deploy:** snapshot Redis on request and share buckets by prefix ([f64bed4](https://github.com/jonasbpa/facilitu/commit/f64bed47c331c9cd9375670433843ac5556b8544))
+
+
+### Bug Fixes
+
+* **cards:** settle card bills only on strong payment evidence ([#22](https://github.com/jonasbpa/facilitu/issues/22)) ([c3be51f](https://github.com/jonasbpa/facilitu/commit/c3be51f10a0cc30064175ce31b07ab6e40e94ae3))
+* **deploy:** address review of the backup scripts ([4fee78a](https://github.com/jonasbpa/facilitu/commit/4fee78afa06d31db0381e67b19fdc6d95542d088))
+* **deploy:** harden backup runs, restores and alerts after review ([7c673d9](https://github.com/jonasbpa/facilitu/commit/7c673d9ac2cc5af0899f64ef3f6b27d294493f33))
+* **deploy:** make backup verification, retention and restore safe ([5ae22de](https://github.com/jonasbpa/facilitu/commit/5ae22de26e2e611ad90a3a7bfa7f7ea04af07d75))
+* **overview:** count uncategorized entries of the selected period ([#27](https://github.com/jonasbpa/facilitu/issues/27)) ([5f65061](https://github.com/jonasbpa/facilitu/commit/5f65061e218f40409dea473ffb026b3bc909ed52))
+* **worker:** finish the rest of a sync when one account read is refused ([90ca36b](https://github.com/jonasbpa/facilitu/commit/90ca36b53ec77fa2e1173edab28cd1d5547f6ce8))
+* **worker:** stop transaction paging whose cursor does not advance ([85538b8](https://github.com/jonasbpa/facilitu/commit/85538b89dc311360358bc692f1936c3b927aba43))
+
+
+### Documentation
+
+* clarify self-hosting maintenance steps ([83b0566](https://github.com/jonasbpa/facilitu/commit/83b056604a174c59e5ec855e5a257c5576e56a08))
+* document bank connectors and the registry decision ([1829eba](https://github.com/jonasbpa/facilitu/commit/1829ebac3ee7289516a30b2df8c3b4fb043021d5))
+* document encrypted backups for self-hosters ([3a6da0b](https://github.com/jonasbpa/facilitu/commit/3a6da0ba777cad0173807711e367ab93bd81969d))
+* explain bank data deletion and restore ports ([4a920f5](https://github.com/jonasbpa/facilitu/commit/4a920f593970fb5f8e7966d384693e7988fa8623))
+* explain the container images section in release notes ([3df0d9e](https://github.com/jonasbpa/facilitu/commit/3df0d9e00e4b67b29e8ee36250b45d1bf8762f3a))
+* guide bug reports and contributions ([44fb61f](https://github.com/jonasbpa/facilitu/commit/44fb61f155b23577a3feac6081dc08a46fc39706))
+* improve Facilitu onboarding ([ef21184](https://github.com/jonasbpa/facilitu/commit/ef21184c640d8995e2022a398d3dfd05f250ee24))
+* keep Portuguese setup in the configured directory ([ee55647](https://github.com/jonasbpa/facilitu/commit/ee55647965681825eeacb8ae2cfce8d4c101ba95))
+* make self-hosting easy to find ([fc4d97b](https://github.com/jonasbpa/facilitu/commit/fc4d97ba6a8a3211bc22c606ae744bd414225f09))
+* point self-hosted backups at db-backup ([d3ef4e8](https://github.com/jonasbpa/facilitu/commit/d3ef4e80704d30b0a952a3a80c2ded2b794f591e))
+* preserve release image notes when syncing main ([d84b306](https://github.com/jonasbpa/facilitu/commit/d84b3069c8b0eb33e144f7a56da8d734e87cf085))
+* retain the bank connectors guide when syncing main ([8f97b0a](https://github.com/jonasbpa/facilitu/commit/8f97b0a294af6d63b8577f1788b2b9501f6ff037))
+* update backup docs after review ([85d20d9](https://github.com/jonasbpa/facilitu/commit/85d20d955a42df61bfcd5a442c0250d4ba520e45))
+
 ## [0.1.1](https://github.com/jonasbpa/facilitu/compare/v0.1.0...v0.1.1) (2026-12-08)
 
 
