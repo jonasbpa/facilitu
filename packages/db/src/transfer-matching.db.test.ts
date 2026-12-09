@@ -117,6 +117,38 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
     expect(byId.get(ids.late ?? '')).toBeNull();
   });
 
+  it('never pairs a leg a person hid while the run was matching', async () => {
+    // The run reads its candidates; before it writes, a person hides the card credit (another
+    // transaction, which commits). The run must not pair it, nor the debit alone.
+    const scope = { workspaceId, userId: null };
+    const run = withTenant(db, scope, (tx) => {
+      let first = true;
+      const transaction = new Proxy(tx.transaction, {
+        get(target, key, receiver) {
+          if (key !== 'findMany') return Reflect.get(target, key, receiver) as unknown;
+          return async (args: Parameters<typeof target.findMany>[0]) => {
+            const found = await target.findMany(args);
+            if (first) {
+              first = false;
+              await db.transaction.update({
+                where: { id: ids.credit ?? '' },
+                data: { ignored: true },
+              });
+            }
+            return found;
+          };
+        },
+      });
+      const paused = new Proxy(tx, {
+        get: (target, key, receiver) =>
+          key === 'transaction' ? transaction : (Reflect.get(target, key, receiver) as unknown),
+      });
+      return applyTransferMatching(paused, workspaceId, '2026-12-01', '2026-12-10', '2026-12-31');
+    });
+    await expect(run).rejects.toThrow('TRANSFER_PAIR_CONFLICT');
+    expect((await rows()).every((each) => each.transferPairId === null)).toBe(true);
+  });
+
   it('never pairs a card payment on a login with more than one card', async () => {
     // A second card of the same login, even archived: the debit does not say which it paid.
     const other = await account('Card 2', 'CREDIT_CARD');

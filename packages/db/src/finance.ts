@@ -221,9 +221,28 @@ export async function applyTransferMatching(
     const card = legs.some((leg) => leg?.account.type === 'CREDIT_CARD');
     const categoryId = categories.get(card ? 'card_payment' : 'transfer') ?? null;
     const transferPairId = randomUUID();
-    // Both legs or neither: a leg some other writer paired meanwhile fails the whole run.
+    // Both legs or neither: a leg another writer paired, hid, split or changed meanwhile (a
+    // person's edit takes no pair lock) fails the whole run. Each leg must still be the row
+    // that was matched: unpaired, shown, unsplit, same account, date and amount.
     const { count } = await tx.transaction.updateMany({
-      where: { id: { in: [outflowId, inflowId] }, transferPairId: null },
+      where: {
+        transferPairId: null,
+        ignored: false,
+        isSplit: false,
+        parentId: null,
+        OR: legs.flatMap((leg) =>
+          leg
+            ? [
+                {
+                  id: leg.id,
+                  accountId: leg.accountId,
+                  date: leg.date,
+                  amountCents: leg.amountCents,
+                },
+              ]
+            : [],
+        ),
+      },
       data: { transferPairId },
     });
     if (count !== 2) throw new Error('TRANSFER_PAIR_CONFLICT');
