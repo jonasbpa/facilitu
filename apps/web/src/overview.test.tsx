@@ -1,35 +1,22 @@
-import type { Account, MeResponse, Transaction, TransactionQuery } from '@facilitu/contracts';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { accountsQueryOptions, queryKeys } from '@facilitu/api-client';
+import type { Account, Transaction, TransactionQuery } from '@facilitu/contracts';
+import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiClient } from './api';
 import { i18n } from './i18n';
-import { routeTree } from './routeTree.gen';
-
-vi.mock('./lib/realtime', () => ({ useRealtime: () => ({}) }));
+import { Route as OverviewRoute } from './routes/_app/index';
 
 const uuid = (last: number) => `01890a5d-ac96-774b-bcce-${String(last).padStart(12, '0')}`;
-
-const ME: MeResponse = {
-  user: {
-    id: uuid(1),
-    name: 'Ana',
-    email: 'ana@example.com',
-    emailVerified: true,
-    pendingEmail: null,
-    avatarId: null,
-    signIn: { password: true, oauth: [], passkeys: 0 },
-    mfa: { totp: false, recoveryCodesLeft: 0 },
-    notifyByEmail: true,
-    monthlyReportEmail: true,
-    notifyByPush: false,
-  },
-  workspace: { id: uuid(2), name: 'Casa', role: 'OWNER', avatarId: null, coverId: null },
-  workspaces: [],
-};
 
 const ACCOUNT: Account = {
   id: uuid(3),
@@ -96,8 +83,6 @@ beforeEach(() => {
   }));
   // Whatever the banner does not depend on stays loading.
   vi.stubGlobal('fetch', vi.fn(pending));
-  vi.spyOn(apiClient, 'getMe').mockResolvedValue(ME);
-  vi.spyOn(apiClient, 'listAccounts').mockResolvedValue([ACCOUNT]);
   vi.spyOn(apiClient, 'listTransactions').mockImplementation((query: TransactionQuery = {}) => {
     const items = ROWS.filter(
       (row) =>
@@ -120,26 +105,53 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// Query results reach React in the same microtask run, so `act` covers them without a timer.
+notifyManager.setScheduler(queueMicrotask);
+
+/** The overview alone: the app shell around it is most of the render and plays no part here. */
+const rootRoute = createRootRoute();
+const appRoute = createRoute({ getParentRoute: () => rootRoute, id: '_app' });
+const routeTree = rootRoute.addChildren([
+  appRoute.addChildren([
+    OverviewRoute.update({ id: '/', path: '/', getParentRoute: () => appRoute } as never),
+  ]),
+]);
+
+/** Waits for the page's two statement requests themselves, however long the machine takes. */
+async function settle(queryClient: QueryClient) {
+  const queries = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: queryKeys.transactions(), type: 'active' });
+  await act(async () => {
+    for (const query of queries) await query.promise;
+  });
+  // Recent entries and the uncategorized count: a missing banner means zero, not "still loading".
+  expect(queries.map((query) => query.state.status)).toEqual(['success', 'success']);
+}
+
 async function openOverview(url: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient.setQueryData(accountsQueryOptions(apiClient).queryKey, [ACCOUNT]);
   const router = createRouter({
     routeTree,
-    context: { queryClient },
     history: createMemoryHistory({ initialEntries: [url] }),
   });
+  await router.load();
   render(
     <I18nextProvider i18n={i18n}>
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <RouterProvider router={router as never} />
       </QueryClientProvider>
     </I18nextProvider>,
   );
-  await screen.findByText('Últimos lançamentos');
-  // The banner and the list of recent entries both settled.
-  await waitFor(() =>
-    expect(queryClient.isFetching({ queryKey: ['finance', 'transactions'] })).toBe(0),
-  );
-  return router;
+  await settle(queryClient);
+  screen.getByText('Últimos lançamentos');
+  return {
+    async select(month: string) {
+      await act(() => router.navigate({ to: '/', search: { month } as never }));
+      await settle(queryClient);
+    },
+  };
 }
 
 const banner = () => screen.queryByText(/sem categoria\./);
@@ -169,12 +181,12 @@ describe('uncategorized banner of the overview', () => {
   });
 
   it('follows a change of month instead of keeping the previous count', async () => {
-    const router = await openOverview('/');
-    expect(banner()).not.toBeNull();
-    await act(() => router.navigate({ to: '/', search: { month: '2026-11' } }));
-    await waitFor(() => expect(banner()).toBeNull());
-    await act(() => router.navigate({ to: '/', search: { month: '2026-10' } }));
-    await waitFor(() => expect(banner()?.textContent).toContain('2 lançamentos'));
+    const overview = await openOverview('/');
+    expect(banner()?.textContent).toContain('1 lançamento ');
+    await overview.select('2026-11');
+    expect(banner()).toBeNull();
+    await overview.select('2026-10');
+    expect(banner()?.textContent).toContain('2 lançamentos ');
   });
 
   it('covers a whole year or span and says so', async () => {
