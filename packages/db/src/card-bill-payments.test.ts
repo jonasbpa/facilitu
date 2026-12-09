@@ -899,6 +899,52 @@ describe('an unknown total passes nothing on (round 13)', () => {
   });
 });
 
+describe('a contested late installment (round 14)', () => {
+  it('never let a contested late installment leave its own bill proven paid', async () => {
+    // "LOJA PARC 02/03" posts on Dec 2, after the Dec 1 closing, and belongs to December's bill
+    // (its first installment posted on Oct 20). December also has a R$100 purchase and a valid
+    // R$100 payment.
+    const rows = (contested: boolean) => [
+      cardRow({
+        accountId: 'inter',
+        date: '2026-10-20',
+        amountCents: -10_000,
+        descriptionRaw: 'LOJA PARC 01/03',
+      }),
+      cardRow({ accountId: 'inter', date: '2026-11-10', amountCents: -10_000 }),
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-02',
+        amountCents: -10_000,
+        descriptionRaw: 'LOJA PARC 02/03',
+        providerId: 'i2',
+      }),
+      ...(contested
+        ? [
+            cardRow({
+              accountId: 'inter',
+              date: '2026-12-02',
+              amountCents: 10_000,
+              providerId: 'i2',
+            }),
+          ]
+        : []),
+      interCredit('2026-12-05', 10_000),
+    ];
+    const world = (contested: boolean): World => ({
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: rows(contested),
+      bills: [],
+    });
+    // Control: the late installment is December's.
+    expect(billOf(await billsOn(world(false), '2026-12-12'), '2026-12')).toMatchObject({
+      totalCents: 20_000,
+      status: 'UNCONFIRMED',
+    });
+    expect(billOf(await billsOn(world(true), '2026-12-12'), '2026-12').status).toBe('UNCONFIRMED');
+  });
+});
+
 describe('one debit is one payment', () => {
   it('never count two pairs whose debits are one payment', async () => {
     const world = interWorld();

@@ -270,7 +270,17 @@ export async function loadCardStates(
         contested: true,
         kind: 'UNVERIFIED',
       });
-      contestedCharges.set(row.accountId, [...(contestedCharges.get(row.accountId) ?? []), date]);
+      // A late installment belongs to the bill before the one its date falls in, so a contested
+      // one leaves both bills it may belong to with an unknown total.
+      const days = daysByAccount.get(row.accountId);
+      const installment =
+        (row.installmentNumber && row.totalInstallments) || parseInstallment(row.descriptionRaw);
+      const affected =
+        installment && days ? [date, addDays(billForDate(date, days).startDate, -1)] : [date];
+      contestedCharges.set(row.accountId, [
+        ...(contestedCharges.get(row.accountId) ?? []),
+        ...affected,
+      ]);
       continue;
     }
     list.push({ id: row.id, date, amountCents, isPayment: false, categoryId: row.categoryId });
