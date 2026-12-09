@@ -95,14 +95,28 @@ export interface DerivedBill extends BillPeriod {
   totalCents: Cents;
   /** Payments made from closing until the next closing. */
   paidCents: Cents;
+  /** The part of `paidCents` paid by the due date (next business day included). */
+  paidOnTimeCents: Cents;
   status: BillStatus;
   /** Owed amount per category, positive, largest first. */
   byCategory: { categoryId: string | null; totalCents: Cents }[];
   transactionCount: number;
 }
 
-/** Tolerance for "paid": rounding and IOF cents on payments. */
-const PAID_TOLERANCE_CENTS = 100;
+/**
+ * Rounding and IOF cents a payment may fall short of the bill: 1% of it, at most R$ 1. A small
+ * bill gets no slack, so paying nothing never settles a positive bill.
+ */
+export function paidToleranceCents(totalCents: Cents): Cents {
+  return Math.min(100, Math.floor(Math.max(totalCents, 0) / 100));
+}
+
+export interface BillStatusOptions {
+  /** The bank's minimum payment: paying at least that much by the due date is not overdue. */
+  minimumPaymentCents?: Cents | null;
+  /** What was paid by the due date (next business day included); `paidCents` when unknown. */
+  onTimePaidCents?: Cents;
+}
 
 export function billStatus(
   bill: BillPeriod,
@@ -111,16 +125,15 @@ export function billStatus(
   paidCents: Cents,
   /** False when the card's feed never shows payments: then a past bill cannot be overdue. */
   paymentsTracked: boolean,
-  /** The bank's minimum payment: paying at least that much on time is not overdue. */
-  minimumPaymentCents: Cents | null = null,
+  { minimumPaymentCents = null, onTimePaidCents = paidCents }: BillStatusOptions = {},
 ): BillStatus {
   if (today < bill.closingDate) return 'OPEN';
-  if (totalCents <= 0 || paidCents >= totalCents - PAID_TOLERANCE_CENTS) return 'PAID';
+  if (totalCents <= 0 || paidCents >= totalCents - paidToleranceCents(totalCents)) return 'PAID';
   const minimumPaid =
     minimumPaymentCents !== null &&
     minimumPaymentCents > 0 &&
-    // The whole minimum: the rounding tolerance only applies to the full bill.
-    paidCents >= minimumPaymentCents;
+    // The whole minimum, by the due date: the tolerance only applies to the full bill.
+    onTimePaidCents >= minimumPaymentCents;
   // A due date on a weekend or bank holiday can be paid on the next business day.
   if (today > nextBusinessDay(bill.dueDate) && paymentsTracked && !minimumPaid) return 'OVERDUE';
   return 'CLOSED';
@@ -166,12 +179,15 @@ export function deriveBills(
     const next = billOfMonth(addMonths(month, 1), days);
     let totalCents = 0;
     let paidCents = 0;
+    let paidOnTimeCents = 0;
+    const lastOnTime = nextBusinessDay(period.dueDate);
     let transactionCount = 0;
     const categories = new Map<string | null, Cents>();
     for (const movement of movements) {
       if (movement.isPayment) {
         if (movement.date >= period.closingDate && movement.date < next.closingDate) {
           paidCents += movement.amountCents;
+          if (movement.date <= lastOnTime) paidOnTimeCents += movement.amountCents;
         }
         continue;
       }
@@ -187,7 +203,10 @@ export function deriveBills(
       ...period,
       totalCents,
       paidCents,
-      status: billStatus(period, today, totalCents, paidCents, paymentsTracked),
+      paidOnTimeCents,
+      status: billStatus(period, today, totalCents, paidCents, paymentsTracked, {
+        onTimePaidCents: paidOnTimeCents,
+      }),
       byCategory: [...categories]
         .map(([categoryId, total]) => ({ categoryId, totalCents: total }))
         .filter((entry) => entry.totalCents !== 0)

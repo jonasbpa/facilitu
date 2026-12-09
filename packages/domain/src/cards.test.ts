@@ -148,11 +148,38 @@ describe('derived bills', () => {
 
   it('is not overdue after the minimum payment, but needs a payment for that', () => {
     const period = billOfMonth('2026-11', { closingDay: 30, dueDay: 7 });
-    expect(billStatus(period, '2026-12-08', 10_000, 1_500, true, 1_500)).toBe('CLOSED');
+    expect(
+      billStatus(period, '2026-12-08', 10_000, 1_500, true, {
+        minimumPaymentCents: 1_500,
+        onTimePaidCents: 1_500,
+      }),
+    ).toBe('CLOSED');
     // Only the whole minimum counts: nothing, or less than it, is still overdue.
-    expect(billStatus(period, '2026-12-08', 500, 0, true, 75)).toBe('OVERDUE');
-    expect(billStatus(period, '2026-12-08', 10_000, 1, true, 75)).toBe('OVERDUE');
-    expect(billStatus(period, '2026-12-08', 10_000, 74, true, 75)).toBe('OVERDUE');
+    expect(billStatus(period, '2026-12-08', 500, 0, true, { minimumPaymentCents: 75 })).toBe(
+      'OVERDUE',
+    );
+    expect(billStatus(period, '2026-12-08', 10_000, 1, true, { minimumPaymentCents: 75 })).toBe(
+      'OVERDUE',
+    );
+    expect(billStatus(period, '2026-12-08', 10_000, 74, true, { minimumPaymentCents: 75 })).toBe(
+      'OVERDUE',
+    );
+  });
+
+  it('review M9: needs the minimum paid by the due date, and a payment for a small bill', () => {
+    const period = billOfMonth('2026-11', { closingDay: 30, dueDay: 7 });
+    // R$ 15 minimum paid on Dec 8, a day late: the rest is overdue.
+    expect(
+      billStatus(period, '2026-12-09', 10_000, 1_500, true, {
+        minimumPaymentCents: 1_500,
+        onTimePaidCents: 0,
+      }),
+    ).toBe('OVERDUE');
+    // A R$ 0,90 bill is not paid by nothing.
+    expect(billStatus(period, '2026-12-08', 90, 0, true)).toBe('OVERDUE');
+    expect(billStatus(period, '2026-12-08', 90, 90, true)).toBe('PAID');
+    // IOF cents on a larger bill are still tolerated.
+    expect(billStatus(period, '2026-12-08', 10_000, 9_950, true)).toBe('PAID');
   });
 });
 
