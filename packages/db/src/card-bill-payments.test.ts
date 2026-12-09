@@ -772,6 +772,99 @@ describe('only clear evidence moves a bill (round 11)', () => {
   });
 });
 
+describe('uncertain evidence never proves a bill (round 12)', () => {
+  it('never call a derived bill paid while one of its charges is contested', async () => {
+    // Two R$100 purchases; one also shows up as money in under its institution id. A separate
+    // R$100 payment is valid.
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-11-10', amountCents: -10_000 }),
+        cardRow({ accountId: 'inter', date: '2026-11-12', amountCents: -10_000, providerId: 'c1' }),
+        cardRow({ accountId: 'inter', date: '2026-11-12', amountCents: 10_000, providerId: 'c1' }),
+        interCredit('2026-12-03', 10_000),
+      ],
+      bills: [],
+    };
+    expect(billOf(await billsOn(world, '2026-12-12'), '2026-12').status).toBe('UNCONFIRMED');
+  });
+
+  it('never let a listing settle a payment whose identity is contested', async () => {
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -10_000 }),
+        interCredit('2026-12-03', 10_000, {
+          status: 'PENDING',
+          providerId: 'x',
+          externalId: 'pend',
+        }),
+        cardRow({ accountId: 'inter', date: '2026-12-03', amountCents: -10_000, providerId: 'x' }),
+      ],
+      bills: [
+        bill('inter', '2026-12-07', 10_000, null, [
+          { externalId: 'pend', date: '2026-12-04', amountCents: 10_000 },
+        ]),
+      ],
+    };
+    expect(billOf(await billsOn(world, '2026-12-12'), '2026-12')).toMatchObject({
+      status: 'UNCONFIRMED',
+      paidCents: 0,
+    });
+  });
+
+  it('never take contracted credit or a late-fee credit for a refund', async () => {
+    for (const credit of [
+      {
+        operationType: 'OPERACOES_CREDITO_CONTRATADAS_CARTAO',
+        descriptionRaw: 'Crédito de contrato',
+      },
+      { operationType: null, descriptionRaw: 'Crédito de atraso', providerCategory: 'Bank fees' },
+    ]) {
+      const world: World = {
+        cards: [card('inter', 'login-inter', 1, 7)],
+        rows: [
+          cardRow({ accountId: 'inter', date: '2026-11-10', amountCents: -10_000 }),
+          cardRow({ accountId: 'inter', date: '2026-11-15', amountCents: 10_000, ...credit }),
+        ],
+        bills: [],
+      };
+      expect(
+        billOf(await billsOn(world, '2026-12-12'), '2026-12'),
+        credit.descriptionRaw,
+      ).toMatchObject({
+        totalCents: 10_000,
+        status: 'UNCONFIRMED',
+      });
+    }
+  });
+
+  it('never apply a refund whose copies straddle a closing', async () => {
+    const refund = (date: string) =>
+      cardRow({
+        accountId: 'inter',
+        date,
+        amountCents: 5_000,
+        providerId: 'r1',
+        descriptionRaw: 'Estorno',
+        operationType: 'ESTORNO',
+      });
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-10-10', amountCents: -5_000 }),
+        cardRow({ accountId: 'inter', date: '2026-11-10', amountCents: -5_000 }),
+        refund('2026-10-31'),
+        refund('2026-11-02'),
+      ],
+      bills: [],
+    };
+    const bills = await billsOn(world, '2026-12-12');
+    expect(billOf(bills, '2026-11')).toMatchObject({ totalCents: 5_000, status: 'UNCONFIRMED' });
+    expect(billOf(bills, '2026-12')).toMatchObject({ totalCents: 5_000, status: 'UNCONFIRMED' });
+  });
+});
+
 describe('one debit is one payment', () => {
   it('never count two pairs whose debits are one payment', async () => {
     const world = interWorld();

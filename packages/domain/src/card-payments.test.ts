@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cardCreditKind,
   isBillPaymentOutflow,
+  isChargeReduction,
   isCardPaymentPair,
   isConfirmedCardPayment,
   isQualifiedBillPaymentDebit,
@@ -738,6 +739,35 @@ describe('a bank descriptor counts only on that bank (round 11)', () => {
     const out = row('checking-inter', '2026-12-03', -10_000, c6Text);
     const credit = row('card-inter', '2026-12-03', 10_000, interAuto ?? {}, { status: 'PENDING' });
     expect(matchTransfers([out, credit])).toEqual([]);
+  });
+});
+
+describe('a refund needs explicit evidence (round 12)', () => {
+  it('knows a refund, cashback or fee reversal, and nothing else that is not a payment', () => {
+    for (const refund of [
+      { operationType: 'ESTORNO', descriptionRaw: 'Pagamento estornado' },
+      { operationType: 'CASHBACK', descriptionRaw: 'Cashback' },
+      {
+        descriptionRaw: 'Estorno Tarifa Anuidade Diferenciada',
+        providerCategory: 'Credit card fees',
+      },
+      { descriptionRaw: 'Estorno de Uber - NuPay', providerCategory: 'Transfers' },
+    ]) {
+      expect(isChargeReduction(refund), refund.descriptionRaw).toBe(true);
+    }
+    for (const other of [
+      {
+        operationType: 'OPERACOES_CREDITO_CONTRATADAS_CARTAO',
+        descriptionRaw: 'Crédito de contrato',
+      },
+      { operationType: 'TARIFA', descriptionRaw: 'Estorno tarifa' },
+      { descriptionRaw: 'Crédito de atraso', providerCategory: 'Bank fees' },
+      { descriptionRaw: 'Encerramento de dívida', providerCategory: 'Transfers' },
+      { descriptionRaw: 'Limite convertido em saldo', providerCategory: 'Transfers' },
+      { descriptionRaw: 'AJUSTE' },
+    ]) {
+      expect(isChargeReduction(other), other.descriptionRaw).toBe(false);
+    }
   });
 });
 

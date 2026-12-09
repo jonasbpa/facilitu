@@ -106,6 +106,23 @@ export function cardCreditKind(signals: PaymentSignals): CardCreditKind {
   return 'UNKNOWN';
 }
 
+/** Operations that reduce what was charged: a purchase refunded, cashback. */
+const CHARGE_REDUCTION_OPERATIONS = new Set(['ESTORNO', 'CASHBACK']);
+/** Text of a charge given back (a fee reversal included), not of debt relief or credit. */
+const CHARGE_REDUCTION_TEXT = /estorno|refund|reembolso|devolucao|cashback|chargeback/;
+
+/**
+ * Whether a credit on a card explicitly gives back something charged: a refund or cashback
+ * operation, or, without any operation, refund wording ("Estorno Tarifa Anuidade"). Contracted
+ * credit, late-fee credit ("Crédito de atraso"), debt renegotiation or a converted limit are
+ * not: they are neither a payment nor a refund, and stay out of the bill.
+ */
+export function isChargeReduction(signals: PaymentSignals): boolean {
+  const operation = signals.operationType?.toUpperCase() ?? '';
+  if (operation) return CHARGE_REDUCTION_OPERATIONS.has(operation);
+  return CHARGE_REDUCTION_TEXT.test(fold(signals.descriptionRaw));
+}
+
 /**
  * Whether a credit on a card counts as a bill payment even when no outflow pairs with it: the
  * structured fields say so (operation, "Credit card payment", "Transfer - Internal"). Text alone

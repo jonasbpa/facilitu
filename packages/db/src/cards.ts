@@ -7,6 +7,7 @@ import {
   type CardDays,
   type CardPaymentLeg,
   cardCreditKind,
+  isChargeReduction,
   carryOverpayments,
   isCardPaymentPair,
   isConfirmedCardPayment,
@@ -201,6 +202,8 @@ export async function loadCardStates(
   }
   const twoWay = (row: { accountId: string; providerId: string | null }) =>
     (directions.get(identityKey(row) ?? '')?.size ?? 0) > 1;
+  /** Dates of contested charges, per card: a derived bill holding one is never proven paid. */
+  const contestedCharges = new Map<string, DateOnly[]>();
   for (const row of current) {
     const date = toDateOnly(row.date);
     const amountCents = centsFromDb(row.amountCents);
@@ -239,13 +242,30 @@ export async function loadCardStates(
           ? 'PAYMENT'
           : kind === 'PAYMENT'
             ? 'UNVERIFIED_PAYMENT'
-            : row.status === 'POSTED' && kind === 'NOT_PAYMENT'
+            : row.status === 'POSTED' && isChargeReduction(signals)
               ? 'REFUND'
               : 'UNVERIFIED',
       });
       continue;
     }
-    if (twoWay(row)) continue;
+    if (twoWay(row)) {
+      // Kept with its identity so a listing of it is known, and so its bill stays uncertain.
+      credits.push({
+        id: row.id,
+        accountId: row.accountId,
+        providerId: row.providerId,
+        aliases: [row.externalId, row.providerId].filter((id): id is string => !!id),
+        amountCents,
+        date,
+        debitDate: null,
+        seenDates: [date],
+        categoryId: row.categoryId,
+        contested: true,
+        kind: 'UNVERIFIED',
+      });
+      contestedCharges.set(row.accountId, [...(contestedCharges.get(row.accountId) ?? []), date]);
+      continue;
+    }
     list.push({ id: row.id, date, amountCents, isPayment: false, categoryId: row.categoryId });
     const parsed =
       row.installmentNumber && row.totalInstallments
@@ -265,7 +285,7 @@ export async function loadCardStates(
       });
     }
   }
-  const counted = countPayments(credits, movements);
+  const counted = countPayments(credits, movements, daysByAccount);
   const plans = groupInstallments(installmentRows, daysByAccount);
   const installmentIds = new Set(installmentRows.map((row) => row.id));
   billLateInstallments(movements, installmentRows, plans, daysByAccount);
@@ -469,6 +489,13 @@ export async function loadCardStates(
         minimumPaymentCents: bill.minimumPaymentCents,
         onTimePaidCents: onTime,
       });
+      // A derived total missing a contested charge is not known, so it is never proven paid.
+      const uncertain = (contestedCharges.get(state.accountId) ?? []).some(
+        (date) => date >= bill.startDate && date < bill.closingDate,
+      );
+      if (bill.source === 'DERIVED' && uncertain && bill.status === 'PAID') {
+        bill.status = today > nextBusinessDay(bill.dueDate) ? 'UNCONFIRMED' : 'CLOSED';
+      }
     });
   }
   return { accounts, states };
@@ -538,6 +565,7 @@ function observationsAgree(group: readonly CreditObservation[]): boolean {
 function countPayments(
   credits: readonly CreditObservation[],
   movements: Map<string, CardMovement[]>,
+  daysByAccount: ReadonlyMap<string, CardDays | null>,
 ): Map<string, CountedPayment[]> {
   const groups = new Map<string, CreditObservation[]>();
   for (const credit of credits) {
@@ -554,9 +582,26 @@ function countPayments(
     const refunds = group.filter((credit) => credit.kind === 'REFUND').sort(byDate);
     const [first] = confirmed;
     if (!first) {
+      // A contested identity is still known by its ids and dates, so no listing counts it.
+      if (group.some((credit) => credit.contested)) {
+        const list = byCard.get(group[0]?.accountId ?? '') ?? [];
+        list.push({
+          aliases: new Set(group.flatMap((credit) => credit.aliases)),
+          evidenceDates: [...new Set(group.flatMap((credit) => credit.seenDates))],
+        });
+        byCard.set(group[0]?.accountId ?? '', list);
+        continue;
+      }
       const [refund] = refunds;
+      const days = refund ? daysByAccount.get(refund.accountId) : null;
+      // Copies of one refund on both sides of a closing do not say which bill it lowers.
+      const oneBill =
+        !!days &&
+        new Set(group.flatMap((credit) => credit.seenDates).map((d) => billForDate(d, days).month))
+          .size === 1;
       const clean =
         refund &&
+        oneBill &&
         !group.some((credit) => credit.kind === 'UNVERIFIED_PAYMENT') &&
         observationsAgree(group);
       if (!clean) continue;
