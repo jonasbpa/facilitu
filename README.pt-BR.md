@@ -33,6 +33,8 @@ Você precisa de um servidor Linux (amd64 ou arm64), Docker Engine com Compose v
    ```
 4. Abra o app, selecione **Criar conta** e cole o valor de `BOOTSTRAP_TOKEN` em **Código de configuração**. Depois de criar a família, remova o valor do arquivo e recrie a API. Por padrão, novos cadastros exigem convite.
 
+Um serviço opcional de backup grava todos os dias cópias do banco de dados criptografadas com age no Cloudflare R2, em qualquer bucket compatível com S3 ou num diretório local. [Backups criptografados](SELF_HOSTING.md#backups)
+
 [Guia de instalação e hospedagem](SELF_HOSTING.md) · [Compilar as imagens localmente](SELF_HOSTING.md#build-from-your-checkout) · [Fazer backup e atualizar](SELF_HOSTING.md#backup-restore-and-upgrade)
 
 ## O que dá para fazer

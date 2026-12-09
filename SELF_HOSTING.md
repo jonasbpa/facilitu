@@ -130,7 +130,7 @@ docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.y
   sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > facilitu.dump
 ```
 
-Check that the command succeeded before copying the dump to encrypted storage. A transaction CSV or XLSX export is useful for portability. Use the database dump for a full restore.
+Check that the command succeeded before copying the dump to encrypted storage. For scheduled, encrypted off-host copies, use the optional [backup service](#backups). A transaction CSV or XLSX export is useful for portability. Use the database dump for a full restore.
 
 ### Test a restore
 
@@ -141,6 +141,79 @@ Check that the command succeeded before copying the dump to encrypted storage. A
 ### Upgrade
 
 1. Read the [release notes](https://github.com/jonasbpa/facilitu/releases) and [changelog](CHANGELOG.md), take a backup, and compare the new `.env.example` with your configuration.
-2. Get the new release's files. With a Git checkout, use `git fetch origin tag vX.Y.Z` and `git checkout vX.Y.Z` with the actual tag. If you extract a release archive into a new directory, copy your existing `.env` there and restrict access with `chmod 600 .env`. Change `FACILITU_VERSION` to match without the leading `v`. Keep the same Compose project name and volumes.
-3. Repeat the [pull and start commands](#run-a-released-version), or rebuild with the [source override](#build-from-your-checkout). Confirm that Compose finished migrations and services are healthy. Check `/api/health/ready` on your HTTPS origin, then sign in and check your data.
+2. Get the new release's files. With a Git checkout, use `git fetch origin tag vX.Y.Z` and `git checkout vX.Y.Z` with the actual tag. If you extract a release archive into a new directory, copy your existing `.env` there, and `deploy/backup.env` if you use [backups](#backups), and restrict access to both with `chmod 600`. Change `FACILITU_VERSION` to match without the leading `v`. Keep the same Compose project name and volumes.
+3. Repeat the [pull and start commands](#run-a-released-version), or rebuild with the [source override](#build-from-your-checkout). If backups are on, add `backup` to the `up` command. Confirm that Compose finished migrations and services are healthy. Check `/api/health/ready` on your HTTPS origin, then sign in and check your data.
 4. For rollback, check schema compatibility before using older images. Image rollbacks leave migrated database schemas in place. If a migration prevents rollback, restore the pre-upgrade database and configuration with the matching older release. Writes made after that backup need separate recovery.
+
+## Backups
+
+The optional `backup` service runs [db-backup](https://github.com/jonasbpa/db-backup), a shared public image (`ghcr.io/jonasbpa/db-backup`, amd64 and arm64). Once a day it dumps the PostgreSQL databases and cluster roles, encrypts the archive with [age](https://age-encryption.org) to public keys you choose, uploads it to Cloudflare R2, another S3-compatible store or a local directory, and reads every copy back. It keeps `daily/`, `weekly/` and `monthly/` copies and pings [Healthchecks.io](https://healthchecks.io). The server holds only public keys, so it cannot read its own archives. Profile photos and household images are stored in PostgreSQL, so the dump includes them. The [db-backup README](https://github.com/jonasbpa/db-backup#readme) documents every setting, the archive layout and restores.
+
+The service is off until you configure it. Compose sets the archive name (`facilitu`) and the PostgreSQL connection from `.env`. Everything else goes in `deploy/backup.env`, which only this service reads.
+
+1. On a computer you trust, not the server, create the age identity. Keep two offline copies in separate places, because losing it makes every archive unreadable. Put the printed public key in `AGE_RECIPIENTS`. db-backup supports post-quantum keys (`age1pq1...`), which need age 1.3 or newer to restore:
+
+   ```sh
+   age-keygen -pq -o facilitu-backup.key
+   age-keygen -y facilitu-backup.key
+   ```
+
+   Without age installed, the image can create the key. The subshell makes the file readable only by you and refuses to replace an existing key:
+
+   ```sh
+   (umask 077 && set -o noclobber &&
+     docker run --rm --entrypoint age-keygen ghcr.io/jonasbpa/db-backup:0.1.0 -pq > facilitu-backup.key)
+   docker run --rm -i --entrypoint age-keygen ghcr.io/jonasbpa/db-backup:0.1.0 -y < facilitu-backup.key
+   ```
+
+2. Create the bucket and a token. In Cloudflare R2, create a private bucket and an **Object Read & Write** API token limited to it. Add lifecycle rules for each tier: `<prefix>/daily/` after 7 days, `<prefix>/weekly/` after 28 days and `<prefix>/monthly/` after 184 days. Without lifecycle rules, for example on MinIO or a local directory, set `BACKUP_PRUNE=true` instead. [R2 setup](https://github.com/jonasbpa/db-backup#s3-compatible-target-cloudflare-r2)
+3. Create a Healthchecks.io check with a daily period and about two hours of grace, and copy its ping URL into `HC_PING_URL`. A failed or missed run then alerts you.
+4. Copy the template and fill in the target, recipient and ping URL:
+
+   ```sh
+   cp deploy/backup.env.example deploy/backup.env
+   chmod 600 deploy/backup.env
+   ```
+
+5. Add `COMPOSE_PROFILES=backup` to `.env`, then add `backup` to the [start command](#run-a-released-version). The image comes from GHCR in both the release and the source setup:
+
+   ```sh
+   docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml \
+     up -d --wait api worker web backup
+   ```
+
+6. Run the first backup now instead of waiting for the schedule (05:35 UTC by default, `BACKUP_SCHEDULE`), then list the archives:
+
+   ```sh
+   docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml \
+     exec backup db-backup backup
+   docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml \
+     exec backup db-backup list daily
+   ```
+
+Plaintext dumps stay in the service's 1 GB in-memory `/tmp` while a run lasts. If your dump grows past that, replace the `tmpfs` entry in a Compose override (`tmpfs: !override [/tmp:size=2g,mode=1777]`). Keep host swap off or encrypted, because tmpfs pages can be swapped out. To store archives in a host directory, mount it at `/backups` in an override, make it writable by uid `10001`, and set `BACKUP_TARGET=/backups`. A copy on the same disk does not survive the loss of the host.
+
+The archives do not contain `.env` or `deploy/backup.env`. Keep `POSTGRES_PASSWORD`, `AUTH_SECRET`, `AI_KEY_SECRET`, the VAPID pair and your provider keys in a password manager. A restore without the original `AUTH_SECRET` signs everyone out and stops authenticator codes from working. Without the original `AI_KEY_SECRET`, households must enter their LLM keys again.
+
+Redis is left out by default. It holds BullMQ queues, schedules and caches. After a restore the worker recreates its schedules and the daily reconcile job brings bank data up to date. Set `BACKUP_REDIS_RDB=true` only if you need queued jobs back, because replaying them can repeat syncs or notifications.
+
+Never point the optional `ALERT_WEBHOOK_URL` at an LLM agent or anything else that acts on what it receives. Treat its payload as text to display.
+
+### Use a dump-only database role
+
+By default the service connects as the database owner from `.env`. A role that can only read limits what a compromised backup container can do. It needs `BYPASSRLS`, because `pg_dump` refuses to dump tables whose row-level security would filter rows. Load `.env` into your shell, then create the role once with a generated password:
+
+```sh
+set -a; . ./.env; set +a
+docker compose --env-file .env -f deploy/compose.yml exec -T postgres \
+  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 <<'SQL'
+CREATE ROLE facilitu_backup LOGIN BYPASSRLS PASSWORD '<generated password>';
+GRANT pg_read_all_data TO facilitu_backup;
+SQL
+```
+
+Then set `BACKUP_PGUSER=facilitu_backup` and `BACKUP_PGPASSWORD` in `.env` and recreate the service. The owner's password then stays out of the backup container. Restores still run as the owner.
+
+### Restore
+
+Restores run on a machine that holds the age identity, never on the backup host. Follow [Restore in the db-backup README](https://github.com/jonasbpa/db-backup#restore). It downloads and verifies an archive, then loads it into a fresh cluster or beside the live database. Then start Facilitu with the original `.env` values. Practice a restore on a disposable host before you rely on the backups, and again after a PostgreSQL major upgrade.

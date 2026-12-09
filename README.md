@@ -46,6 +46,8 @@ docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.y
 
 Compose pulls the four [GHCR images](SELF_HOSTING.md#run-a-released-version) and runs database migrations. Open your HTTPS URL, choose **Criar conta**, and enter the bootstrap token in **Código de configuração**. Then remove the token and recreate the API. Signups after the first household require an invitation by default.
 
+An optional backup service writes daily age-encrypted database archives to Cloudflare R2, any S3-compatible bucket or a local directory. [Encrypted backups](SELF_HOSTING.md#backups)
+
 [Self-hosting guide](SELF_HOSTING.md) · [Build images from source](SELF_HOSTING.md#build-from-your-checkout) · [Back up and upgrade](SELF_HOSTING.md#backup-restore-and-upgrade)
 
 ## Features
