@@ -22,3 +22,4 @@ One file per decision: context, decision, consequences. A decision that changes 
 | [0016](0016-installable-web-and-web-push.md) | The installable site and web push | Accepted |
 | [0017](0017-assistant-proposes-member-confirms.md) | The assistant proposes, the member confirms | Accepted |
 | [0018](0018-connector-registry.md) | Bank connectors behind a registry | Accepted |
+| [0019](0019-encrypted-backups.md) | Optional encrypted backups with the shared db-backup image | Accepted |

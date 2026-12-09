@@ -22,6 +22,8 @@ coverage/
 .env
 .env.*
 !.env.example
+# Optional backup service settings (deploy/backup.env.example)
+backup.env
 *.pem
 *.key
 

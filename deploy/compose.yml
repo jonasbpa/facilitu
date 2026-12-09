@@ -153,9 +153,35 @@ services:
     tmpfs: [/tmp]
     networks: [web]
 
+  # Optional encrypted database backups with the shared db-backup image (SELF_HOSTING.md#backups).
+  # Off unless .env sets COMPOSE_PROFILES=backup. Its target, age recipient and alert settings live
+  # in backup.env next to this file, so no other service sees them. Plaintext dumps only exist in
+  # the tmpfs while a run lasts.
+  backup:
+    <<: *service
+    image: ghcr.io/jonasbpa/db-backup:0.1.0@sha256:839516a5ff9fb2933d9f40d88c8adf53085785edc30f714b6330d6e3ba0890a0
+    profiles: [backup]
+    env_file: backup.env
+    environment:
+      BACKUP_NAME: facilitu
+      PGHOST: postgres
+      # A dump-only role (SELF_HOSTING.md#use-a-dump-only-database-role) keeps the owner's
+      # credential out of this container; without one it connects as the database owner.
+      PGUSER: ${BACKUP_PGUSER:-${POSTGRES_USER:?}}
+      PGPASSWORD: ${BACKUP_PGPASSWORD:-${POSTGRES_PASSWORD:?}}
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+    cap_drop: [ALL]
+    networks: [backend, egress]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 networks:
   # No internet access for PostgreSQL and Redis. The api and worker also join egress to call
-  # external APIs (Pluggy, email) and, for the api, to publish its loopback port.
+  # external APIs (Pluggy, email) and, for the api, to publish its loopback port. The optional
+  # backup service joins egress to upload archives and ping its monitor.
   backend:
     internal: true
   egress: {}
