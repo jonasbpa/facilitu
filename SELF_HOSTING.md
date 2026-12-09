@@ -15,7 +15,7 @@ Set `APP_ORIGIN` to your HTTPS origin. Generate separate `POSTGRES_PASSWORD`, `A
 
 ### Run a released version
 
-Each [release](https://github.com/jonasbpa/facilitu/releases) publishes the `api`, `worker`, `migrate` and `web` images for `linux/amd64` and `linux/arm64`. The packages are public. Use their version tags (for example `0.1.1`), which match the Git tag without the leading `v`. [API](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-api) · [Worker](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-worker) · [Migrate](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-migrate) · [Web](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-web)
+Each [release](https://github.com/jonasbpa/facilitu/releases) publishes the `api`, `worker`, `migrate` and `web` images for `linux/amd64` and `linux/arm64`. The packages are public. Use their version tags (for example `0.1.1`), which match the Git tag without the leading `v`. After image publishing finishes, the **Container images** section of the release notes lists pull commands, digests, platforms and build provenance. [API](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-api) · [Worker](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-worker) · [Migrate](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-migrate) · [Web](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-web)
 
 For v0.1.1, set `FACILITU_VERSION=0.1.1` in `.env`. Use the v0.1.1 source archive or matching Git tag, then pull and start:
 
