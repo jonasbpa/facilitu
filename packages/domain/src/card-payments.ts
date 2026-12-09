@@ -149,6 +149,8 @@ export function isConfirmedCardPayment(signals: PaymentSignals): boolean {
  * with a card credit needs the stricter `isQualifiedBillPaymentDebit`.
  */
 export function isBillPaymentOutflow(signals: PaymentSignals): boolean {
+  // The bank's bill payment operation says a card bill was paid, even when not which card.
+  if (signals.operationType?.toUpperCase() === 'PAGAMENTO_FATURA') return true;
   if (fold(signals.providerCategory) === 'credit card payment') return true;
   if (signals.categoryKey === 'card_payment') return true;
   // "Pagamento de fatura de energia" under Electricity is a utility bill, not a card's.

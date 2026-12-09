@@ -843,3 +843,19 @@ describe('a qualified bill payment debit never pairs between bank accounts (roun
     expect(matchTransfers([c6Out, redemption, card])).toEqual([[c6Out.id, card.id]]);
   });
 });
+
+describe('a debit the bank marks as a bill payment never pairs between bank accounts (round 17)', () => {
+  it('never pairs a PAGAMENTO_FATURA debit with an unrelated bank credit', () => {
+    const debit = row('checking-a', '2026-12-07', -10_000, {
+      descriptionRaw: 'Movimentação',
+      providerCategory: null,
+      operationType: 'PAGAMENTO_FATURA',
+    });
+    const redemption = row('savings-mp', '2026-12-07', 10_000, {
+      descriptionRaw: 'Dinheiro retirado Cofrinho da virada',
+      providerCategory: 'Same person transfer',
+    });
+    expect(isBillPaymentOutflow(debit)).toBe(true);
+    expect(matchTransfers([debit, redemption])).toEqual([]);
+  });
+});
