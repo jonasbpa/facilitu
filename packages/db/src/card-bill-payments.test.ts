@@ -87,7 +87,10 @@ function bankPayment(
     amountCents: BigInt(-amountCents),
     descriptionRaw,
     providerCategory,
-    operationType: null,
+    operationType: null as string | null,
+    merchantKey: null as string | null,
+    replacedById: null as string | null,
+    hiddenBySync: false,
     category: null as { key: string } | null,
     account: { connectionId },
   };
@@ -1111,5 +1114,116 @@ describe('review round 2', () => {
     const two = world([boleto(), boleto()]);
     expect(billOf(await billsOn(two, '2026-12-10', 'nu-a'), '2026-12').paidCents).toBe(10_000);
     expect(billOf(await billsOn(two, '2026-12-10', 'nu-b'), '2026-12').paidCents).toBe(10_000);
+  });
+});
+
+describe('review round 3', () => {
+  const credit = (accountId: string, date: string, amountCents: number, extra = {}) =>
+    cardRow({
+      accountId,
+      date,
+      amountCents,
+      descriptionRaw: 'Pagamento recebido',
+      providerCategory: 'Credit card payment',
+      ...extra,
+    });
+  const twoCards = (rows: ReturnType<typeof cardRow>[] = []): World => ({
+    cards: [card('a', 'login-a', 1, 8), card('b', 'login-b', 1, 8)],
+    rows: [
+      cardRow({ accountId: 'a', date: '2026-11-10', amountCents: -10_000 }),
+      cardRow({ accountId: 'b', date: '2026-11-12', amountCents: -10_000 }),
+      ...rows,
+    ],
+    bills: [bill('a', '2026-12-08', 10_000), bill('b', '2026-12-08', 10_000)],
+    bank: [],
+  });
+  const paidOf = async (world: World, today: string) => [
+    billOf(await billsOn(world, today, 'a'), '2026-12').paidCents,
+    billOf(await billsOn(world, today, 'b'), '2026-12').paidCents,
+  ];
+
+  it('R3-1: an explicit Pix from A’s login pays B’s card, not A’s too', async () => {
+    const world = twoCards([credit('b', '2026-12-04', 10_000)]);
+    world.bank = [
+      {
+        ...bankPayment(
+          'login-a',
+          '2026-12-04',
+          10_000,
+          'Pix pagamento de fatura B',
+          'Credit card payment',
+        ),
+        operationType: 'PIX',
+      },
+    ];
+    expect(await paidOf(world, '2026-12-05')).toEqual([0, 10_000]);
+  });
+
+  it('R3-2: the bank’s listed payment keeps its debit from a provisional credit elsewhere', async () => {
+    const world = twoCards([credit('a', '2026-12-07', 10_000, { status: 'PENDING' })]);
+    world.bills = [
+      bill('a', '2026-12-08', 10_000),
+      bill('b', '2026-12-08', 10_000, null, [
+        { externalId: 'bp-b', date: '2026-12-07', amountCents: 10_000 },
+      ]),
+    ];
+    world.bank = [
+      bankPayment('login-bb', '2026-12-07', 10_000, 'Pagamento de Boleto', 'Credit card payment'),
+    ];
+    expect(await paidOf(world, '2026-12-09')).toEqual([0, 10_000]);
+  });
+
+  it('R3-2: a listed payment never claims another card’s own debit', async () => {
+    const world = twoCards();
+    world.bills = [
+      bill('a', '2026-12-08', 10_000, null, [
+        { externalId: 'bp-a', date: '2026-12-07', amountCents: 10_000 },
+      ]),
+      bill('b', '2026-12-08', 10_000),
+    ];
+    // B's own automatic debit, same day and amount; A was paid from an account we do not see.
+    world.bank = [bankPayment('login-b', '2026-12-07', 10_000)];
+    expect(await paidOf(world, '2026-12-09')).toEqual([10_000, 10_000]);
+  });
+
+  it('R3-2: a claimed debit keeps its own date for the minimum', async () => {
+    const world: World = {
+      cards: [card('a', 'login-a', 1, 8)],
+      rows: [cardRow({ accountId: 'a', date: '2026-11-10', amountCents: -10_000 })],
+      bills: [
+        bill('a', '2026-12-08', 10_000, 1_500, [
+          { externalId: 'bp-a', date: '2026-12-09', amountCents: 1_500 },
+        ]),
+      ],
+      bank: [bankPayment('login-a', '2026-12-07', 1_500)],
+    };
+    expect(billOf(await billsOn(world, '2026-12-10', 'a'), '2026-12')).toMatchObject({
+      status: 'CLOSED',
+      paidCents: 1_500,
+    });
+  });
+
+  it('R3-4: a PENDING bank debit a person showed again never hides a settled one', async () => {
+    const world = interWorld();
+    world.bills = [bill('inter', '2026-11-07', 64_152), bill('inter', '2026-12-07', 10_000)];
+    world.rows = world.rows.filter((row) => row.amountCents !== -105_561n);
+    world.rows.push(
+      cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -10_000 }),
+      credit('inter', '2026-12-05', 5_000, { transferPairId: 'shown-pair' }),
+    );
+    world.partners = [{ transferPairId: 'shown-pair', date: new Date('2026-12-05T00:00:00.000Z') }];
+    world.bank = [
+      {
+        ...bankPayment('login-inter', '2026-12-05', 5_000, undefined, undefined, 'PENDING'),
+        transferPairId: 'shown-pair',
+        replacedById: 'some-row',
+        hiddenBySync: false,
+      },
+      bankPayment('login-inter', '2026-12-06', 5_000),
+    ];
+    expect(billOf(await billsOn(world, '2026-12-08', 'inter'), '2026-12')).toMatchObject({
+      status: 'PAID',
+      paidCents: 10_000,
+    });
   });
 });

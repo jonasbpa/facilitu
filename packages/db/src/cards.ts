@@ -9,6 +9,7 @@ import {
   carryOverpayments,
   daysBetween,
   isBillPaymentOutflow,
+  isExternalBillPayment,
   isStructuredCardPayment,
   sameOutflow,
   matchCopies,
@@ -228,13 +229,28 @@ export async function loadCardStates(
   // the card side carries (Inter posts it later; a credit can also be dated before its debit):
   // the credit takes its debit's date. An unpaired credit takes the date of the debit it
   // accounts for.
+  //
+  // Who owns each piece of evidence is decided once, strongest first: the bank's list of
+  // payments on a card's bills (Pluggy payments[]) claims the debit that made it, then confirms
+  // a PENDING credit; only then do unpaired credits and debits account for each other.
+  const listings = providerListings(providerBills, movements, provisional, today);
+  const { claims, remaining: unclaimedDebits } = claimListedDebits(
+    listings,
+    bankPayments,
+    accounts,
+  );
+  const leftoverListings = listings.filter((listing) => !claims.has(listing.id));
+  const confirmedByBank = confirmProvisionalCredits(leftoverListings, movements, provisional);
   const unpairedCredits = [...movements.entries()].flatMap(([accountId, list]) =>
     list
-      .filter((movement) => movement.isPayment && !pairOf.has(movement.id))
+      .filter(
+        (movement) =>
+          movement.isPayment && !pairOf.has(movement.id) && !confirmedByBank.has(movement.id),
+      )
       .map((movement) => ({ ...movement, accountId })),
   );
   const { remaining: openBankPayments, debitDateOfCredit } = withoutCountedCredits(
-    bankPayments,
+    unclaimedDebits,
     unpairedCredits,
     accounts,
   );
@@ -242,7 +258,10 @@ export async function loadCardStates(
     movements.set(
       accountId,
       list.filter(
-        (movement) => !provisional.has(movement.id) || debitDateOfCredit.has(movement.id),
+        (movement) =>
+          !provisional.has(movement.id) ||
+          debitDateOfCredit.has(movement.id) ||
+          confirmedByBank.has(movement.id),
       ),
     );
   }
@@ -424,15 +443,18 @@ export async function loadCardStates(
   // The bank's own list of payments first: a debit it names belongs to that card, so the
   // fallback never gives the same money to another card too.
   const evidence = new Map<CardBill, Received>();
-  const unclaimed = claimProviderBillPayments(
-    states,
-    providerBills,
-    movements,
-    openBankPayments,
-    evidence,
-    today,
-  );
-  assignBankPayments(states, accounts, unclaimed, today, evidence);
+  // Listed payments: a claimed debit counts on its own date, the others on the listed date.
+  const stateOf = new Map(states.map((state) => [state.accountId, state]));
+  for (const listing of listings) {
+    // A listing that confirmed a PENDING credit is that credit, already counted.
+    if (listing.confirms) continue;
+    const claimed = claims.get(listing.id);
+    const state = stateOf.get(listing.accountId);
+    const date = claimed?.date ?? listing.date;
+    const bill = state ? billInWindow(state, date) : undefined;
+    if (bill) receive(evidence, bill, date, listing.amountCents);
+  }
+  assignBankPayments(states, accounts, openBankPayments, today, evidence);
   for (const state of states) {
     if (!state.days) continue;
     // The card's feed shows payments: then its past bills can be overdue. A bank debit only
@@ -483,6 +505,8 @@ interface BankBillPayment {
   /** Negative: money leaving the bank account. */
   amountCents: number;
   connectionId: string | null;
+  /** Can pay another bank's bill (a boleto, an explicit Pix/TED bill payment). */
+  external: boolean;
 }
 
 /**
@@ -545,6 +569,8 @@ async function loadBankBillPayments(
         date: true,
         amountCents: true,
         transferPairId: true,
+        replacedById: true,
+        hiddenBySync: true,
         descriptionRaw: true,
         merchantKey: true,
         providerCategory: true,
@@ -559,7 +585,12 @@ async function loadBankBillPayments(
   });
   const billPayments = rows.filter((row) => isBillPaymentOutflow(signalsOf(row)));
   // Only a PENDING bill payment that paired with a card credit stands for a settled one.
-  const pendingPayments = pairedPending.filter((row) => isBillPaymentOutflow(signalsOf(row)));
+  // A PENDING debit a person showed again (still marked, not hidden by the sync) is theirs:
+  // it never stands for a settled one.
+  const pendingPayments = pairedPending.filter(
+    (row) =>
+      isBillPaymentOutflow(signalsOf(row)) && !(row.replacedById !== null && !row.hiddenBySync),
+  );
   const cardLegs = pendingPayments.length
     ? await tx.transaction.findMany({
         where: {
@@ -590,6 +621,7 @@ async function loadBankBillPayments(
       date: toDateOnly(row.date),
       amountCents: centsFromDb(row.amountCents),
       connectionId: row.account.connectionId,
+      external: isExternalBillPayment(signalsOf(row)),
     }));
 }
 
@@ -712,7 +744,16 @@ function withoutCountedCredits(
       const distance = Math.abs(daysBetween(credit.date, payment.date));
       if (distance > MAX_PAYMENT_LAG_DAYS) return [];
       const sameLogin = connectionId !== null && payment.connectionId === connectionId;
-      if (!sameLogin && payment.connectionId && cardLogins.has(payment.connectionId)) return [];
+      // Another card's own debit never stands for this card's credit, unless it is the kind of
+      // debit that pays another bank's bill (the same rule transfer matching uses).
+      if (
+        !sameLogin &&
+        payment.connectionId &&
+        cardLogins.has(payment.connectionId) &&
+        !payment.external
+      ) {
+        return [];
+      }
       return [{ left: credit.id, right: payment.id, cost: (sameLogin ? 0 : 1000) + distance }];
     });
   });
@@ -900,83 +941,140 @@ function assignBankPayments(
   return received;
 }
 
+interface Listing {
+  id: string;
+  accountId: string;
+  date: DateOnly;
+  amountCents: number;
+  /** The PENDING credit this listing confirmed, if any (set by `confirmProvisionalCredits`). */
+  confirms?: string;
+}
+
 /**
- * Payments the bank lists on its bills (Pluggy's `payments[]`). One that a card payment of the
- * same card already shows is that payment. Otherwise it claims the bank debit that made it (same
- * amount, a few days apart, one to one across every card, so a debit the bank names for one card
- * never pays another), or counts on its own when no transaction shows it. Each counts in the
- * bill that closed before it; payments dated after today do not count. Returns the debits no
- * listed payment claimed.
+ * Payments the bank lists on a card's bills (Pluggy's `payments[]`), dated up to today and not
+ * already shown by a settled payment credit of that card (same amount, a few days apart, one
+ * to one).
  */
-function claimProviderBillPayments(
-  states: readonly CardState[],
+function providerListings(
   providerBills: readonly { accountId: string; payments: unknown }[],
   movements: ReadonlyMap<string, readonly CardMovement[]>,
-  bankPayments: readonly BankBillPayment[],
-  received: Map<CardBill, Received>,
+  provisional: ReadonlySet<string>,
   today: DateOnly,
-): BankBillPayment[] {
-  interface Listed {
-    id: string;
-    date: DateOnly;
-    amountCents: number;
-    bill: CardBill;
-  }
-  const listed: Listed[] = [];
-  for (const state of states) {
-    const days = state.days;
-    if (!days) continue;
-    const reported = new Map<string, { id: string; date: DateOnly; amountCents: number }>();
-    for (const bill of providerBills) {
-      if (bill.accountId !== state.accountId || !Array.isArray(bill.payments)) continue;
-      for (const entry of bill.payments) {
-        const payment = providerPaymentOf(entry);
-        if (payment && payment.date <= today) reported.set(payment.id, payment);
-      }
-    }
-    if (reported.size === 0) continue;
-    const known = (movements.get(state.accountId) ?? [])
-      .filter((movement) => movement.isPayment)
-      .map((movement, index) => ({
-        id: `known:${String(index)}`,
-        accountId: 'card',
-        date: movement.date,
-        amountCents: movement.amountCents,
-      }));
-    const reportedList = [...reported.values()].map((payment) => ({
-      ...payment,
-      accountId: 'card',
-    }));
-    const shown = new Set(matchCopies(reportedList, known, { days: MAX_PAYMENT_LAG_DAYS }).keys());
-    for (const payment of reportedList) {
-      if (shown.has(payment.id)) continue;
-      const bill = state.bills.find((candidate) => {
-        if (candidate.source === 'PROJECTED') return false;
-        const nextClosing = billOfMonth(addMonths(candidate.month, 1), days).closingDate;
-        return payment.date >= candidate.closingDate && payment.date < nextClosing;
+): Listing[] {
+  const byCard = new Map<string, Map<string, Listing>>();
+  for (const bill of providerBills) {
+    if (!Array.isArray(bill.payments)) continue;
+    for (const entry of bill.payments) {
+      const payment = providerPaymentOf(entry);
+      if (!payment || payment.date > today) continue;
+      const list = byCard.get(bill.accountId) ?? new Map<string, Listing>();
+      list.set(payment.id, {
+        ...payment,
+        id: `${bill.accountId}:${payment.id}`,
+        accountId: bill.accountId,
       });
-      if (bill) listed.push({ ...payment, id: `${state.accountId}:${payment.id}`, bill });
+      byCard.set(bill.accountId, list);
     }
   }
-  const edges = listed.flatMap((payment) =>
-    bankPayments
-      .filter(
-        (debit) =>
-          -debit.amountCents === payment.amountCents &&
-          Math.abs(daysBetween(debit.date, payment.date)) <= MAX_PAYMENT_LAG_DAYS,
-      )
-      .map((debit) => ({
-        left: payment.id,
-        right: debit.id,
-        cost: Math.abs(daysBetween(debit.date, payment.date)),
-      })),
-  );
-  const claims = minCostMaxMatching(edges);
-  for (const payment of listed) {
-    receive(received, payment.bill, payment.date, payment.amountCents);
+  const listings: Listing[] = [];
+  for (const [accountId, reported] of byCard) {
+    const firm = (movements.get(accountId) ?? [])
+      .filter((movement) => movement.isPayment && !provisional.has(movement.id))
+      .map((movement) => ({ ...movement, accountId }));
+    const shown = new Set(
+      matchCopies([...reported.values()], firm, { days: MAX_PAYMENT_LAG_DAYS }).keys(),
+    );
+    for (const listing of reported.values()) if (!shown.has(listing.id)) listings.push(listing);
   }
-  const claimed = new Set(claims.values());
-  return bankPayments.filter((debit) => !claimed.has(debit.id));
+  return listings;
+}
+
+/**
+ * Each listed payment claims the bank debit that made it (same amount, a few days apart, one
+ * to one across every card): from the card's own login first, then a login without a card,
+ * then another card's login only when the debit can pay another bank's bill (a boleto or an
+ * explicit Pix/TED bill payment); never another card's own automatic debit. Returns the claimed
+ * debit per listing and the debits left.
+ */
+function claimListedDebits(
+  listings: readonly Listing[],
+  debits: readonly BankBillPayment[],
+  accounts: readonly CardAccountRow[],
+): { claims: Map<string, BankBillPayment>; remaining: BankBillPayment[] } {
+  const connectionOf = new Map(accounts.map((account) => [account.id, account.connectionId]));
+  const cardLogins = new Set(
+    accounts.flatMap((account) => (account.connectionId ? [account.connectionId] : [])),
+  );
+  const edges = listings.flatMap((listing) => {
+    const login = connectionOf.get(listing.accountId) ?? null;
+    return debits.flatMap((debit) => {
+      if (-debit.amountCents !== listing.amountCents) return [];
+      const distance = Math.abs(daysBetween(debit.date, listing.date));
+      if (distance > MAX_PAYMENT_LAG_DAYS) return [];
+      const rank = payerRank(debit, login, cardLogins);
+      return rank === null ? [] : [{ left: listing.id, right: debit.id, cost: rank + distance }];
+    });
+  });
+  const byId = new Map(debits.map((debit) => [debit.id, debit]));
+  const claims = new Map<string, BankBillPayment>();
+  for (const [listingId, debitId] of minCostMaxMatching(edges)) {
+    const debit = byId.get(debitId);
+    if (debit) claims.set(listingId, debit);
+  }
+  const claimed = new Set([...claims.values()].map((debit) => debit.id));
+  return { claims, remaining: debits.filter((debit) => !claimed.has(debit.id)) };
+}
+
+/**
+ * How a debit fits as the payer of a card of `login`, lower is better; null = it cannot be: the
+ * card's own login, a login without an active card, or another card's login only for a debit
+ * that pays another bank's bill (`isExternalBillPayment`).
+ */
+function payerRank(
+  debit: BankBillPayment,
+  login: string | null,
+  cardLogins: ReadonlySet<string>,
+): number | null {
+  if (login !== null && debit.connectionId === login) return 0;
+  if (!debit.connectionId || !cardLogins.has(debit.connectionId)) return 1000;
+  return debit.external ? 2000 : null;
+}
+
+/**
+ * Listed payments that no debit made confirm a PENDING credit of the same card (same amount, a
+ * few days apart, one to one): the bank says it was paid. Returns the confirmed credits, and
+ * marks each listing with the credit it confirmed.
+ */
+function confirmProvisionalCredits(
+  listings: Listing[],
+  movements: ReadonlyMap<string, readonly CardMovement[]>,
+  provisional: ReadonlySet<string>,
+): Set<string> {
+  const credits = [...movements.entries()].flatMap(([accountId, list]) =>
+    list
+      .filter((movement) => provisional.has(movement.id))
+      .map((movement) => ({ ...movement, accountId })),
+  );
+  const confirmed = new Set<string>();
+  const pairs = matchCopies(listings, credits, { days: MAX_PAYMENT_LAG_DAYS });
+  for (const listing of listings) {
+    const credit = pairs.get(listing.id);
+    if (!credit) continue;
+    listing.confirms = credit;
+    confirmed.add(credit);
+  }
+  return confirmed;
+}
+
+/** The bill (not projected) whose payment window holds `date`: from its closing to the next. */
+function billInWindow(state: CardState, date: DateOnly): CardBill | undefined {
+  const days = state.days;
+  if (!days) return undefined;
+  return state.bills.find((bill) => {
+    if (bill.source === 'PROJECTED') return false;
+    const nextClosing = billOfMonth(addMonths(bill.month, 1), days).closingDate;
+    return date >= bill.closingDate && date < nextClosing;
+  });
 }
 
 /** A provider bill payment as stored (`{ externalId, date, amountCents }`), or null. */
