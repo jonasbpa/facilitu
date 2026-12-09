@@ -1,162 +1,83 @@
 # Facilitu
 
-Household finance planner for Brazilian families. It aggregates bank accounts and credit cards through Open Finance (Pluggy), reads every card bill, categorizes transactions and adds the usual planning tools: budgets, goals, cash flow forecast, net worth and monthly reports, shared inside a household.
+**Open-source, self-hosted household finance for Brazilian families.** Track spending, credit card bills and budgets together, with optional Open Finance sync through Pluggy.
 
-Facilitu is open source and self-hosted. Run your own instance with your own Pluggy development application and MeuPluggy account for bank sync. MeuPluggy is for personal, non-commercial use. To enable the assistant, bring your own LLM API key. An optional backup service writes daily age-encrypted database archives to R2, any S3-compatible bucket or a local volume ([Backups](SELF_HOSTING.md#backups)).
+[Português (Brasil)](README.pt-BR.md) · The app is in Brazilian Portuguese (pt-BR).
+
+[![Latest release](https://img.shields.io/github/v/release/jonasbpa/facilitu)](https://github.com/jonasbpa/facilitu/releases/latest)
+[![AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
+[![PR CI](https://github.com/jonasbpa/facilitu/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/jonasbpa/facilitu/actions/workflows/ci.yml?query=event%3Apull_request)
+[![CodeQL](https://github.com/jonasbpa/facilitu/actions/workflows/github-code-scanning/codeql/badge.svg?branch=main)](https://github.com/jonasbpa/facilitu/actions/workflows/github-code-scanning/codeql)
+
+[Install with Docker Compose](#self-host-with-docker-compose) · [Android](#android-and-installable-web-app) · [Get help](https://github.com/jonasbpa/facilitu/discussions/categories/q-a) · [Contribute](CONTRIBUTING.md)
+
+![Household overview in pt-BR showing income, spending by category and monthly trends in Brazilian reais](docs/screenshots/overview.webp)
+
+All screenshots use a fictional household and fictional amounts.
+
+<details>
+<summary>See a card bill and cash-flow forecast</summary>
+
+![Open credit card bill showing its total, categorized purchases, active installments and projected bills in reais](docs/screenshots/card-bills.webp)
+
+![90-day cash-flow forecast with a projected balance chart, upcoming bills and recurring income and expenses](docs/screenshots/planning.webp)
+
+</details>
+
+## Self-host with Docker Compose
+
+Use a Linux host (amd64 or arm64), Docker Engine with Compose v2 (including `--wait`), and a hostname with an HTTPS reverse proxy. Use Git to clone the release or download its source archive. Compose supplies PostgreSQL and Redis. You can start with manual accounts and OFX or CSV imports.
+
+Choose a [release](https://github.com/jonasbpa/facilitu/releases/latest) and start from its matching tag. This example uses v0.1.1.
+
+```sh
+git clone --depth 1 --branch v0.1.1 https://github.com/jonasbpa/facilitu.git
+cd facilitu
+cp .env.example .env
+chmod 600 .env
+```
+
+Set `APP_ORIGIN` to your HTTPS origin and `FACILITU_VERSION=0.1.1` in `.env`. Generate separate `POSTGRES_PASSWORD`, `AUTH_SECRET` and `BOOTSTRAP_TOKEN` values with `openssl rand -hex 32`. Follow the [HTTPS setup](SELF_HOSTING.md#serve-https) for the API and web ports.
+
+```sh
+docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml pull
+docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml up -d --wait api worker web
+```
+
+Compose pulls the four [GHCR images](SELF_HOSTING.md#run-a-released-version) and runs database migrations. Open your HTTPS URL, choose **Criar conta**, and enter the bootstrap token in **Código de configuração**. Then remove the token and recreate the API. Signups after the first household require an invitation by default.
+
+[Self-hosting guide](SELF_HOSTING.md) · [Build images from source](SELF_HOSTING.md#build-from-your-checkout) · [Back up and upgrade](SELF_HOSTING.md#backup-restore-and-upgrade)
 
 ## Features
 
-- **Bank sync:** accounts and credit cards through Open Finance with Pluggy (MeuPluggy), with a first sync of 12 months, incremental syncs, webhooks, a daily reconcile, live sync status and a warning before a bank consent expires.
-- **Transactions:** filters, bulk edits, splits, notes, manual accounts and entries, OFX and CSV import, and CSV and XLSX export.
-- **Categorization:** household rules, merchant memory and the Pluggy category map, with an optional LLM fallback; transfers between the household's own accounts are matched, so a card bill payment is not counted twice.
-- **Credit cards:** open, closed and projected bills, installments in progress, commitments for the coming months and the best purchase day per card.
-- **Planning:** budgets per category, goals and an emergency fund, recurring entries, a day-by-day cash flow forecast and net worth with monthly history.
-- **Insights:** a dashboard and a monthly report (also sent by email), alerts for budgets, duplicate charges, subscription price increases, fees, bills due soon and expiring consents, and an IRPF helper for deductible health and education expenses.
-- **AI assistant:** answers questions about the household's finances with the household's own OpenAI, Anthropic or DeepSeek key, and proposes changes that a member confirms.
-- **Households:** members with roles and invites, shared and private accounts (private ones stay out of other members' views and totals), who spent what, and "Ocultar valores" to hide amounts on every money screen.
-- **Apps:** an installable web app with Web Push, and an Android app with every screen of the web and push alerts.
-- **Sign-in:** email and password, passkeys, an authenticator app as a second step, and Google or GitHub.
+- **Accounts and transactions** with manual entries, OFX/CSV imports, filtered CSV/XLSX transaction exports, splits, notes and bulk edits. Categorization uses household rules, merchant memory and Pluggy categories. Transfer matching helps keep card payments from counting as spending twice.
+- **Credit cards** with open and closed bills, installment tracking, estimated future bills and the best purchase day when cycle dates are available. Facilitu derives bills from transactions and uses provider bill data where available.
+- **Household planning** with budgets, goals, an emergency fund suggestion, recurring entries, cash-flow forecasts and net worth history. Dashboards and monthly reports summarize spending. Alerts flag possible duplicate charges, price increases, fees, approaching limits, bills due and expiring consents. The IRPF view organizes relevant expenses for review.
+- **Optional Open Finance** via your own Pluggy development application and Meu Pluggy account. The first sync requests up to 365 days, subject to provider data availability. Facilitu then syncs incrementally, using daily reconciliation and optional webhooks.
+- **Shared and private finances** with household roles, invites and spending attribution. Private accounts stay out of other members' views and totals. Use **Ocultar valores** to hide amounts.
+- **Optional AI assistant** using your household's OpenAI, Anthropic or DeepSeek key. The assistant answers questions and proposes changes you can confirm. LLM fallback for categorization is a separate opt-in.
 
-## Documentation
+## Android and installable web app
 
-- [Self-hosting guide](SELF_HOSTING.md)
-- [Build the Android app for your instance](apps/mobile/README.md)
-- [Architecture notes](docs/architecture.md)
-- [Bank connectors](docs/connectors.md)
-- [Architecture decision records](docs/adr/)
-- [Design system](docs/design-system.md)
-- [Example CI deployment](deploy/README.md)
-- [Changelog](CHANGELOG.md) and [releases](https://github.com/jonasbpa/facilitu/releases)
-- [Contributing](CONTRIBUTING.md)
-- [Code of Conduct](CODE_OF_CONDUCT.md)
-- [Private vulnerability reporting](SECURITY.md)
+Install the web app from your browser. Web Push requires a VAPID key pair. Sign in with email and password or a passkey. An authenticator app can provide a second step. Configure Google or GitHub on your server to offer those sign-in options.
 
-## Built with
+Build the Android APK with Expo EAS for your own server. Set up your Expo project, server host, package name and project ID, then run `pnpm dlx eas-cli build --platform android --profile preview` from `apps/mobile`. Android push uses Firebase. Verified Android App Links and passkeys require your signing certificate and a matching `assetlinks.json` on your server. Use the source web image build for those features. [Android build guide](apps/mobile/README.md) · [Web Push setup](SELF_HOSTING.md#web-push)
 
-| Layer | Technology |
-| --- | --- |
-| Monorepo | [pnpm](https://pnpm.io) workspaces + [Turborepo](https://turborepo.com) |
-| API | [NestJS](https://nestjs.com) 12, ESM (REST under `/api`, [Socket.IO](https://socket.io) at `/socket.io`) |
-| Background jobs | NestJS standalone worker + [BullMQ](https://bullmq.io) ([Redis](https://redis.io)) |
-| Database | [PostgreSQL](https://www.postgresql.org) 18 + [Prisma](https://www.prisma.io) 7 (driver adapter `@prisma/adapter-pg`) |
-| Web | [React](https://react.dev) 19 + [Vite](https://vite.dev) + [TanStack](https://tanstack.com) Router/Query + [Tailwind CSS](https://tailwindcss.com) v4 |
-| Mobile | [Expo](https://expo.dev) SDK 58 ([React Native](https://reactnative.dev)) + [Expo Router](https://docs.expo.dev/router/introduction/) |
-| Contracts | [Zod](https://zod.dev) schemas shared by the API, worker and clients |
-| Localization | [i18next](https://www.i18next.com), pt-BR catalogs in `packages/i18n` |
-| Tests | [Vitest](https://vitest.dev) everywhere ([SWC](https://swc.rs) transform for NestJS) |
-| Hosting | [Docker](https://www.docker.com) Compose behind a reverse proxy with HTTPS |
-| Bank sync | [Pluggy](https://www.pluggy.ai) Open Finance (MeuPluggy) |
+## FAQ
 
-## Layout
+**Can I start without Pluggy or an LLM?** Yes. Create manual accounts, enter transactions or import OFX/CSV files. Try the [fictional sample statement](docs/examples/sample-statement.csv) in a test account. Pluggy and LLM providers have their own terms and pricing.
 
-```
-apps/
-  api/          NestJS: REST, socket.io gateway
-  worker/       NestJS standalone: BullMQ consumers
-  web/          React web app
-  mobile/       Expo (React Native) app
-packages/
-  db/           Prisma schema, migrations, tenant-scoped client (api and worker)
-  contracts/    zod schemas: REST payloads, error codes, socket events
-  domain/       pure TypeScript finance logic (money in integer cents)
-  api-client/   typed fetch client and TanStack Query factories
-  tokens/       design tokens → CSS variables, Tailwind theme, React Native themes
-  i18n/         i18next catalogs (pt-BR) and Intl formatting
-  llm/          OpenAI, Anthropic and DeepSeek behind one interface, sealing of API keys (server only)
-  mail/         email rendering and delivery (api and worker)
-  config/       shared tsconfig, ESLint and Prettier presets
-deploy/         Dockerfile, production compose, deploy script, host nginx site, runbook
-```
+**Which banks work, and how often do they update?** Bank coverage depends on Meu Pluggy. Its free personal-use route reads your own data, allows up to five connections and excludes commercial use. Meu Pluggy refreshes every 24 hours. You renew expired authorization through Pluggy. [Pluggy personal-use guide](https://docs.pluggy.ai/en/docs/guides/meu-pluggy-personal-use) · [Setup and renewal](SELF_HOSTING.md#connect-banks-with-pluggy)
 
-Shared packages are platform-neutral (no DOM or Node APIs) so the Expo app can use them; `db` and `llm` are server-only.
+**Where is my data?** Your instance stores financial records in PostgreSQL. Optional integrations contact their respective providers. [Data and privacy](SELF_HOSTING.md#data-and-privacy) · [Backup and restore](SELF_HOSTING.md#backup-restore-and-upgrade)
 
-## Prerequisites
+**Where can I get help?** Ask in [Discussions Q&A](https://github.com/jonasbpa/facilitu/discussions/categories/q-a). Describe your setup and use fictional data in examples.
 
-- Node.js 24 (`.nvmrc`)
-- pnpm through Corepack: `corepack enable pnpm` (or prefix commands with `corepack pnpm`). The exact version comes from `packageManager` in `package.json`.
-- Docker with Compose v2 for PostgreSQL and Redis
+## Community and contributing
 
-## Setup
+- [Ask a question](https://github.com/jonasbpa/facilitu/discussions/categories/q-a) or [suggest an idea](https://github.com/jonasbpa/facilitu/discussions/categories/ideas).
+- [Report a bug](https://github.com/jonasbpa/facilitu/issues/new/choose), browse [open work](https://github.com/jonasbpa/facilitu/issues), or start with the [contributor guide](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md).
+- [Architecture and repository layout](docs/architecture.md) · [Bank connectors](docs/connectors.md) · [Architecture decisions](docs/adr/) · [Design system](docs/design-system.md)
+- [Releases](https://github.com/jonasbpa/facilitu/releases) · [Changelog](CHANGELOG.md)
 
-```sh
-corepack pnpm install
-cp apps/api/.env.example apps/api/.env
-cp apps/worker/.env.example apps/worker/.env
-cp packages/db/.env.example packages/db/.env
-docker compose up -d          # PostgreSQL 18, Redis 7 and Mailpit on 127.0.0.1
-pnpm db:migrate               # prisma migrate dev
-pnpm dev                      # api :3000, worker, web :5173
-```
-
-Open <http://localhost:5173>. The Vite dev server proxies `/api` and `/socket.io` to the API, so the app is same-origin as in production.
-
-Emails (verification, password reset, invites) land in Mailpit at <http://localhost:8025>.
-
-Before creating the first account, set `BOOTSTRAP_TOKEN` in `apps/api/.env` to a value generated with `openssl rand -hex 32`. Restart the API if it is running. Enter the token in **Código de configuração** on the sign-up page.
-
-After the first account, new accounts require an invitation by default, including when signing up through Google or GitHub. Set `SIGNUP_MODE=open` explicitly to allow public registration.
-
-The tests that need real services (row-level security, auth, sync) run when `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set, as CI does. Locally, put them in a gitignored `.env.test` in `apps/api`, `apps/worker` and `packages/db`, pointing at a database you do not mind truncating (the db and worker tests append their own suffix to the database name):
-
-```sh
-TEST_DATABASE_URL=postgresql://facilitu:facilitu@127.0.0.1:5432/facilitu_test
-TEST_REDIS_URL=redis://127.0.0.1:6379/15
-```
-
-If ports 5432, 6379 or 3000 are taken on your machine, set `FACILITU_POSTGRES_PORT` / `FACILITU_REDIS_PORT` / `FACILITU_MAILPIT_PORT` for `docker compose`, `PORT` in `apps/api/.env`, and `API_PROXY_TARGET` for the web dev server, and keep the URLs in the `.env` files in sync.
-
-## Scripts
-
-Run from the repository root; Turborepo runs each task in dependency order and caches the results.
-
-| Script | What it does |
-| --- | --- |
-| `pnpm dev` | API and worker in watch mode (tsc + `node --watch`), web on Vite |
-| `pnpm build` | Builds every package and app |
-| `pnpm lint` | Workspace guard, then ESLint and the locale key check |
-| `pnpm typecheck` | `tsc --noEmit` everywhere |
-| `pnpm test` | Vitest everywhere |
-| `pnpm generate` | Prisma client and design token outputs (also run automatically before other tasks) |
-| `pnpm format` / `pnpm format:check` | Prettier |
-| `pnpm db:migrate` / `db:deploy` / `db:studio` | Prisma migrate dev, migrate deploy, Studio (`packages/db`) |
-| `pnpm check:workspace` | Only the workspace guard (see below) |
-
-## Why only pnpm
-
-A previous Turborepo project hit an `npm install` that never finished and filled the disk with billions of files. This repository is set up so that cannot happen:
-
-- `packageManager` pins pnpm, and a dependency-free `preinstall` guard stops `npm install` and `yarn` before they write anything.
-- Internal dependencies use `workspace:*`, which npm and yarn reject instead of resolving recursively; there are no `file:` or `link:` dependencies.
-- Workspace globs are exactly `apps/*` and `packages/*`.
-- No package runs an install, a build or `turbo` from a lifecycle script; Prisma generate is a Turborepo task. Dependency install scripts are blocked except the explicit `allowBuilds` list in `pnpm-workspace.yaml`, and an unlisted build script fails the install.
-- `scripts/check-workspace.mjs` enforces all of the above in `pnpm lint` and CI.
-
-If something went wrong anyway (for example someone ran `npm install`): delete every `node_modules` folder and any `package-lock.json` / `yarn.lock`, then reinstall with pnpm.
-
-```sh
-find . -name node_modules -type d -prune -exec rm -rf {} +
-rm -f package-lock.json yarn.lock
-corepack pnpm install
-```
-
-## Contributing
-
-Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) for the local setup, the checks to run and the commit style, and follow the [Code of Conduct](CODE_OF_CONDUCT.md) in every project space.
-
-Thank you to everyone who has contributed to Facilitu:
-
-[![Contributors](https://contrib.rocks/image?repo=jonasbpa/facilitu&max=100)](https://github.com/jonasbpa/facilitu/graphs/contributors)
-
-Not ready to contribute code? Star the repo and share it with people who might use it.
-
-## Security
-
-Please report vulnerabilities privately through [GitHub Security Advisories](https://github.com/jonasbpa/facilitu/security/advisories/new), not in a public issue. See [SECURITY.md](SECURITY.md) for what to include.
-
-## License
-
-Facilitu is licensed under the [GNU Affero General Public License, version 3 or later](LICENSE).
-
-## Support the project
-
-[Sponsor Facilitu on GitHub Sponsors](https://github.com/sponsors/jonasbpa).
+Report vulnerabilities through the [private reporting process](SECURITY.md). Facilitu is licensed under [AGPL-3.0-or-later](LICENSE).
