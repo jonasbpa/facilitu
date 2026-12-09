@@ -14,13 +14,17 @@ import { ApiException } from '../errors/api.exception.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { accountInclude, scopeOf, toAccount } from './serializers.js';
 
-function toBill(bill: CardBill): CreditCardBill {
+/**
+ * A client that does not announce the UNCONFIRMED status (an older installed app) rejects it, so
+ * it gets CLOSED: the bill closed and no payment is confirmed, never a late or paid guess.
+ */
+function toBill(bill: CardBill, knowsUnconfirmed: boolean): CreditCardBill {
   return {
     month: bill.month,
     startDate: bill.startDate,
     closingDate: bill.closingDate,
     dueDate: bill.dueDate,
-    status: bill.status,
+    status: bill.status === 'UNCONFIRMED' && !knowsUnconfirmed ? 'CLOSED' : bill.status,
     source: bill.source,
     totalCents: bill.totalCents,
     derivedTotalCents: bill.derivedTotalCents,
@@ -55,8 +59,8 @@ function toPlan(plan: CardState['plans'][number]): InstallmentPlan {
 export class CardsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async overview(auth: AuthContext): Promise<CardsOverview> {
-    const { summaries, states } = await this.load(auth);
+  async overview(auth: AuthContext, knowsUnconfirmed = true): Promise<CardsOverview> {
+    const { summaries, states } = await this.load(auth, knowsUnconfirmed);
     const byMonth = new Map<string, number>();
     for (const state of states) {
       for (const commitment of state.commitments) {
@@ -71,19 +75,19 @@ export class CardsService {
     };
   }
 
-  async detail(auth: AuthContext, accountId: string): Promise<CardDetail> {
-    const { summaries, states } = await this.load(auth, [accountId]);
+  async detail(auth: AuthContext, accountId: string, knowsUnconfirmed = true): Promise<CardDetail> {
+    const { summaries, states } = await this.load(auth, knowsUnconfirmed, [accountId]);
     const summary = summaries[0];
     const state = states[0];
     if (!summary || !state) throw new ApiException('NOT_FOUND');
     return {
       summary,
-      bills: state.bills.map(toBill),
+      bills: state.bills.map((bill) => toBill(bill, knowsUnconfirmed)),
       installments: state.plans.filter((plan) => plan.remainingInstallments > 0).map(toPlan),
     };
   }
 
-  private async load(auth: AuthContext, accountIds?: string[]) {
+  private async load(auth: AuthContext, knowsUnconfirmed: boolean, accountIds?: string[]) {
     const scope = scopeOf(auth);
     const today = todayIn();
     const { states, rows } = await this.prisma.tenant(scope, async (tx) => {
@@ -109,8 +113,11 @@ export class CardsService {
           bestPurchaseDay: best?.day ?? null,
           nextBestPurchaseDate: best?.nextBestDate ?? null,
           daysToPayToday: best?.daysToPayToday ?? null,
-          openBill: open ? toBill(open) : null,
-          lastBill: closed.length > 0 ? toBill(closed[closed.length - 1] as CardBill) : null,
+          openBill: open ? toBill(open, knowsUnconfirmed) : null,
+          lastBill:
+            closed.length > 0
+              ? toBill(closed[closed.length - 1] as CardBill, knowsUnconfirmed)
+              : null,
           committedCents: state.plans.reduce((sum, plan) => sum + plan.remainingCents, 0),
           limitUsedCents: state.limitUsedCents,
         },

@@ -1,4 +1,4 @@
-import type { NativeTokens } from '@facilitu/contracts';
+import { BILL_STATUS_HEADER, BILL_STATUS_VERSION, type NativeTokens } from '@facilitu/contracts';
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -128,6 +128,14 @@ describe('createApiClient', () => {
       await client.logout();
       expect(fetch.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ refreshToken: 'refresh-1' }));
       expect(stored()).toBeNull();
+    });
+  });
+
+  it('tells the API it knows the UNCONFIRMED bill status', async () => {
+    const { client, fetch } = clientReturning(jsonResponse(200, { cards: [], commitments: [] }));
+    await client.getCards();
+    expect(fetch.mock.calls[0]?.[1]?.headers).toMatchObject({
+      [BILL_STATUS_HEADER]: BILL_STATUS_VERSION,
     });
   });
 

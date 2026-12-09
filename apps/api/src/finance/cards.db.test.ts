@@ -1,6 +1,13 @@
-import { accountSchema, cardDetailSchema, cardsOverviewSchema } from '@facilitu/contracts';
+import {
+  accountSchema,
+  BILL_STATUS_HEADER,
+  BILL_STATUS_VERSION,
+  cardDetailSchema,
+  cardsOverviewSchema,
+} from '@facilitu/contracts';
 import { addMonths, billOfMonth, openBill, todayIn } from '@facilitu/domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import { createTestApp, hasServices, type TestApp, TestClient } from '../testing/test-app.js';
 
@@ -77,6 +84,35 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
         remainingCents: 10_000,
       }),
     ]);
+  });
+
+  it('shows an unconfirmed payment only to clients that know the status', async () => {
+    const nubank = await card();
+    const open = openBill(todayIn(), days);
+    const old = billOfMonth(addMonths(open.month, -3), days);
+    await spend(nubank.id, old.startDate, -10_000, 'Mercado');
+    // What installed mobile builds still parse: they reject a status they do not know.
+    const legacyBill = z.object({
+      status: z.enum(['OPEN', 'CLOSED', 'PAID', 'OVERDUE', 'FUTURE']),
+    });
+    const legacyDetail = z.object({ bills: z.array(legacyBill) }).loose();
+    const legacyOverview = z
+      .object({ cards: z.array(z.object({ lastBill: legacyBill.loose().nullable() }).loose()) })
+      .loose();
+
+    const path = `/api/cards/${nubank.id}`;
+    const current = cardDetailSchema.parse(
+      (await ana.request('GET', path, undefined, { [BILL_STATUS_HEADER]: BILL_STATUS_VERSION }))
+        .body,
+    );
+    expect(current.bills.find((bill) => bill.month === old.month)?.status).toBe('UNCONFIRMED');
+
+    const legacy = (await ana.get(path)).body;
+    expect(legacyDetail.safeParse(legacy).success).toBe(true);
+    expect(
+      cardDetailSchema.parse(legacy).bills.find((bill) => bill.month === old.month),
+    ).toMatchObject({ status: 'CLOSED', totalCents: 10_000, paidCents: 0 });
+    expect(legacyOverview.safeParse((await ana.get('/api/cards')).body).success).toBe(true);
   });
 
   it('lists a card without closing days as not configured', async () => {

@@ -34,6 +34,8 @@ import {
   type Account,
   accountSchema,
   API_PREFIX,
+  BILL_STATUS_HEADER,
+  BILL_STATUS_VERSION,
   NATIVE_CLIENT_HEADER,
   type NativeTokens,
   apiErrorSchema,
@@ -255,7 +257,12 @@ export function createApiClient({
   }
 
   async function send(path: string, init: RequestInit): Promise<Response> {
-    const headers = { ...(init.headers as Record<string, string>), ...sessionHeaders() };
+    const headers = {
+      // This client knows the UNCONFIRMED bill status (older apps get CLOSED instead).
+      [BILL_STATUS_HEADER]: BILL_STATUS_VERSION,
+      ...(init.headers as Record<string, string>),
+      ...sessionHeaders(),
+    };
     try {
       return await fetchImpl(`${root}${path.startsWith('/') ? path : `/${path}`}`, {
         ...init,

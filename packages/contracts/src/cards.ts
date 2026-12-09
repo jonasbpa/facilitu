@@ -9,6 +9,14 @@ export const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 export const billStatusSchema = z.enum(['OPEN', 'CLOSED', 'PAID', 'UNCONFIRMED', 'FUTURE']);
 export type BillStatus = z.infer<typeof billStatusSchema>;
 
+/**
+ * Clients that know the UNCONFIRMED bill status send this header with `BILL_STATUS_VERSION`.
+ * Older installed apps reject a status they do not know, so without it the API reports an
+ * UNCONFIRMED bill as CLOSED, a status they already accept.
+ */
+export const BILL_STATUS_HEADER = 'x-facilitu-bill-status';
+export const BILL_STATUS_VERSION = '2';
+
 export const financeChargeSchema = z.object({
   /** Provider charge type, e.g. IOF, LATE_PAYMENT_INTEREST, LATE_PAYMENT_FEE. */
   type: z.string(),
