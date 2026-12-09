@@ -974,6 +974,49 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(states.flatMap((state) => state.bills).every((bill) => bill.paidCents === 0)).toBe(true);
   });
 
+  it('releases the debit when the replacement’s card identity disagrees with itself', async () => {
+    // Inter: the pair moves to the POSTED replacement, but another PENDING copy of that card
+    // identity arrives with another amount: the bill counts none of it, so no pair stays.
+    provider.checkingName = 'BANCO INTER TITULAR';
+    const pending = tx({
+      externalId: 'pending-credit',
+      providerId: 'pid-credit',
+      date: recent(5),
+      amountCents: 25000,
+      status: 'PENDING',
+      descriptionRaw: 'Pagamento on line',
+      providerCategory: null,
+    });
+    provider.transactions = {
+      'acc-checking': [
+        tx({
+          externalId: 'debit',
+          date: recent(6),
+          amountCents: -25000,
+          descriptionRaw: 'Pagamento efetuado - Pagamento Fatura',
+          providerCategory: 'Transfers',
+        }),
+      ],
+      'acc-card': [pending],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    expect(
+      (await transactions()).find((row) => row.externalId === 'debit')?.transferPairId,
+    ).toBeTruthy();
+
+    provider.transactions['acc-card'] = [
+      { ...pending, externalId: 'posted-credit', date: recent(2), status: 'POSTED' },
+      { ...pending, externalId: 'other-copy', date: recent(2), amountCents: 12000 },
+    ];
+    expect(await sync.syncConnection(connectionId, 'MANUAL')).toMatchObject({
+      status: 'SUCCEEDED',
+    });
+    const rows = await transactions();
+    const byId = (id: string) => rows.find((row) => row.externalId === id);
+    expect(byId('posted-credit')?.transferPairId).toBeNull();
+    expect(byId('debit')?.transferPairId).toBeNull();
+  });
+
   it('restores an ignored PENDING row the provider returns again', async () => {
     const pending = tx({
       externalId: 'p',

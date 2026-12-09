@@ -1,5 +1,6 @@
 import {
   isBillPaymentOutflow,
+  isChargeReduction,
   isQualifiedBillPaymentDebit,
   isQualifiedCardPaymentCredit,
   type PaymentSignals,
@@ -89,6 +90,35 @@ export function isCardPaymentPair(
   return isQualifiedBillPaymentDebit(debit) && isQualifiedCardPaymentCredit(credit);
 }
 
+/** One row of a card identity, as the bill reads it. */
+export interface CardObservation extends PaymentSignals {
+  date: DateOnly;
+  amountCents: Cents;
+  status?: 'PENDING' | 'POSTED';
+}
+
+/**
+ * Whether every row of one card identity (the rows sharing a card and an institution id, the
+ * paired credit included) agrees as the bill reads them with the debit that would pay it: one
+ * positive amount (money out under the id contests it), no POSTED refund, and every date and
+ * the debit's within `maxDays` of each other. Otherwise the bill counts nothing of it, so it
+ * never pairs, and a pair moved onto it is released.
+ */
+export function cardIdentityAgrees(
+  observations: readonly CardObservation[],
+  debitDate: DateOnly,
+  maxDays = 5,
+): boolean {
+  const [first] = observations;
+  if (!first) return true;
+  if (observations.some((row) => row.amountCents <= 0 || row.amountCents !== first.amountCents)) {
+    return false;
+  }
+  if (observations.some((row) => row.status !== 'PENDING' && isChargeReduction(row))) return false;
+  const dates = [debitDate, ...observations.map((row) => row.date)].sort();
+  return daysBetween(dates[0] ?? debitDate, dates.at(-1) ?? debitDate) <= maxDays;
+}
+
 const identityOf = (row: { accountId: string; providerId?: string | null }) =>
   row.providerId ? `${row.accountId}|${row.providerId}` : null;
 
@@ -173,12 +203,23 @@ export function matchTransfers(
   );
   const aliases = unresolvedAliases(current, pairedIdentities);
   const cardCredits = payable.filter((credit) => !aliases.has(credit.id));
+  const identityRows = (card: TransferCandidate) =>
+    card.providerId
+      ? current.filter(
+          (row) => row.accountId === card.accountId && row.providerId === card.providerId,
+        )
+      : [card];
   const edges = cardCredits.flatMap((card) =>
     outflows
       .filter(
         (outflow) =>
           !aliases.has(outflow.id) &&
-          isCardPaymentPair(outflow, card, { today, maxDays: maxCardPaymentDays, ambiguousLogins }),
+          isCardPaymentPair(outflow, card, {
+            today,
+            maxDays: maxCardPaymentDays,
+            ambiguousLogins,
+          }) &&
+          cardIdentityAgrees(identityRows(card), outflow.date, maxCardPaymentDays),
       )
       .map((outflow) => ({
         left: card.id,

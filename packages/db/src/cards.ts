@@ -9,6 +9,7 @@ import {
   cardCreditKind,
   isChargeReduction,
   carryOverpayments,
+  cardIdentityAgrees,
   isCardPaymentPair,
   isConfirmedCardPayment,
   type CardMovement,
@@ -777,10 +778,41 @@ export async function storedCardPairCounts(
   const credit = legs.find((leg) => leg.accountType === 'CREDIT_CARD' && leg.amountCents > 0);
   const debit = credit?.usable ? pairedDebit(legs, credit.id) : undefined;
   if (!credit || !debit) return false;
-  return isCardPaymentPair(debit, credit, {
-    today,
-    ambiguousLogins: await loadAmbiguousCardLogins(tx),
-  });
+  if (
+    !isCardPaymentPair(debit, credit, { today, ambiguousLogins: await loadAmbiguousCardLogins(tx) })
+  )
+    return false;
+  // Every shown row of the credit's identity, as the bill reads it: one that disagrees makes
+  // the bill count none of it.
+  const observations = credit.providerId
+    ? await tx.transaction.findMany({
+        where: {
+          workspaceId,
+          accountId: credit.accountId,
+          providerId: credit.providerId,
+          ignored: false,
+          isSplit: false,
+          OR: [{ amountCents: { lte: 0n } }, { date: { lte: fromDateOnly(today) } }],
+        },
+        select: {
+          date: true,
+          amountCents: true,
+          status: true,
+          operationType: true,
+          descriptionRaw: true,
+        },
+      })
+    : [];
+  return cardIdentityAgrees(
+    observations.length === 0
+      ? [credit]
+      : observations.map((row) => ({
+          ...row,
+          date: toDateOnly(row.date),
+          amountCents: centsFromDb(row.amountCents),
+        })),
+    debit.date,
+  );
 }
 
 interface Listing {

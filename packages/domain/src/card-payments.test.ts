@@ -859,3 +859,42 @@ describe('a debit the bank marks as a bill payment never pairs between bank acco
     expect(matchTransfers([debit, redemption])).toEqual([]);
   });
 });
+
+describe('a card identity whose copies disagree never pairs (round 17)', () => {
+  const debit = () => row('checking-inter', '2026-12-07', -10_000, interOut ?? {});
+  const credit = () =>
+    row('card-inter', '2026-12-07', 10_000, interOnline ?? {}, { providerId: 'credit-1' });
+
+  it('never pairs a POSTED card credit whose PENDING copy has another amount', () => {
+    const copy = row('card-inter', '2026-12-07', 6_000, interOnline ?? {}, {
+      status: 'PENDING',
+      providerId: 'credit-1',
+    });
+    expect(matchTransfers([debit(), credit(), copy])).toEqual([]);
+  });
+
+  it('never pairs a card credit whose copy is too far from the debit', () => {
+    const early = row('card-inter', '2026-12-01', 10_000, interOnline ?? {}, {
+      status: 'PENDING',
+      providerId: 'credit-1',
+    });
+    expect(matchTransfers([debit(), credit(), early], { today: '2026-12-09' })).toEqual([]);
+  });
+
+  it('never pairs a card credit whose identity is also money out', () => {
+    const out = row('card-inter', '2026-12-07', -10_000, interOnline ?? {}, {
+      providerId: 'credit-1',
+    });
+    expect(matchTransfers([debit(), credit(), out])).toEqual([]);
+  });
+
+  it('still pairs a card credit whose PENDING copy agrees', () => {
+    const d = debit();
+    const c = credit();
+    const copy = row('card-inter', '2026-12-06', 10_000, interOnline ?? {}, {
+      status: 'PENDING',
+      providerId: 'credit-1',
+    });
+    expect(matchTransfers([d, c, copy])).toEqual([[d.id, c.id]]);
+  });
+});
