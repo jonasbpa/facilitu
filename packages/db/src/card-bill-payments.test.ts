@@ -1227,3 +1227,98 @@ describe('review round 3', () => {
     });
   });
 });
+
+describe('review round 4', () => {
+  const credit = (accountId: string, date: string, amountCents: number, extra = {}) =>
+    cardRow({
+      accountId,
+      date,
+      amountCents,
+      descriptionRaw: 'Pagamento recebido',
+      providerCategory: 'Credit card payment',
+      ...extra,
+    });
+  const boleto = (date: string, amount: number) =>
+    bankPayment('login-bb', date, amount, 'Pagamento de Boleto', 'Credit card payment');
+
+  it('R4-1: a listing, its debit and its PENDING copy are one payment, not two', async () => {
+    const world: World = {
+      cards: [card('a', 'login-a', 1, 8), card('b', 'login-b', 1, 8)],
+      rows: [
+        cardRow({ accountId: 'a', date: '2026-11-10', amountCents: -10_000 }),
+        cardRow({ accountId: 'b', date: '2026-11-12', amountCents: -10_000 }),
+        credit('a', '2026-12-07', 10_000, { status: 'PENDING' }),
+      ],
+      bills: [
+        bill('a', '2026-12-08', 10_000, null, [
+          { externalId: 'bp-a', date: '2026-12-07', amountCents: 10_000 },
+        ]),
+        bill('b', '2026-12-08', 10_000),
+      ],
+      // A's own debit, and B's separate payment by boleto.
+      bank: [bankPayment('login-a', '2026-12-07', 10_000), boleto('2026-12-07', 10_000)],
+    };
+    const a = await billsOn(world, '2026-12-09', 'a');
+    const b = await billsOn(world, '2026-12-09', 'b');
+    expect(billOf(a, '2026-12').paidCents).toBe(10_000);
+    expect(billOf(a, '2027-01').paidCents).toBe(0);
+    expect(billOf(b, '2026-12').paidCents).toBe(10_000);
+  });
+
+  it('R4-2: a PENDING credit confirmed by a listing takes the listed date', async () => {
+    const world: World = {
+      cards: [card('a', 'login-a', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'a', date: '2026-11-10', amountCents: -10_000 }),
+        credit('a', '2026-12-07', 1_500, { status: 'PENDING' }),
+      ],
+      bills: [
+        bill('a', '2026-12-07', 10_000, 1_500, [
+          { externalId: 'bp-a', date: '2026-12-09', amountCents: 1_500 },
+        ]),
+      ],
+      bank: [],
+    };
+    expect(billOf(await billsOn(world, '2026-12-14', 'a'), '2026-12')).toMatchObject({
+      status: 'OVERDUE',
+      paidCents: 1_500,
+    });
+  });
+
+  it('R4-2: the listed date also decides the bill across a closing', async () => {
+    const world: World = {
+      cards: [card('a', 'login-a', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'a', date: '2026-10-10', amountCents: -10_000 }),
+        cardRow({ accountId: 'a', date: '2026-11-10', amountCents: -10_000 }),
+        // Dated Nov 30, but the bank says it was paid on Dec 2: December's bill.
+        credit('a', '2026-11-30', 10_000, { status: 'PENDING' }),
+      ],
+      bills: [
+        bill('a', '2026-11-07', 10_000),
+        bill('a', '2026-12-07', 10_000, null, [
+          { externalId: 'bp-a', date: '2026-12-02', amountCents: 10_000 },
+        ]),
+      ],
+      bank: [],
+    };
+    const bills = await billsOn(world, '2026-12-09', 'a');
+    expect(billOf(bills, '2026-11').paidCents).toBe(0);
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 10_000 });
+  });
+
+  it('R4-3: a listing on a card without bill days never takes another card’s debit', async () => {
+    const world: World = {
+      cards: [card('a', 'login-a', 0, 0), card('b', 'login-b', 1, 8)],
+      rows: [cardRow({ accountId: 'b', date: '2026-11-12', amountCents: -10_000 })],
+      bills: [
+        bill('a', '2026-12-08', 10_000, null, [
+          { externalId: 'bp-a', date: '2026-12-07', amountCents: 10_000 },
+        ]),
+        bill('b', '2026-12-08', 10_000),
+      ],
+      bank: [boleto('2026-12-07', 10_000)],
+    };
+    expect(billOf(await billsOn(world, '2026-12-09', 'b'), '2026-12').paidCents).toBe(10_000);
+  });
+});

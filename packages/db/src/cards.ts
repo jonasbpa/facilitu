@@ -233,19 +233,33 @@ export async function loadCardStates(
   // Who owns each piece of evidence is decided once, strongest first: the bank's list of
   // payments on a card's bills (Pluggy payments[]) claims the debit that made it, then confirms
   // a PENDING credit; only then do unpaired credits and debits account for each other.
-  const listings = providerListings(providerBills, movements, provisional, today);
+  const listings = providerListings(providerBills, movements, provisional, daysByAccount, today);
   const { claims, remaining: unclaimedDebits } = claimListedDebits(
     listings,
     bankPayments,
     accounts,
   );
-  const leftoverListings = listings.filter((listing) => !claims.has(listing.id));
-  const confirmedByBank = confirmProvisionalCredits(leftoverListings, movements, provisional);
+  // A listing and its PENDING copy on the card are one payment: with a claimed debit, the
+  // listing counts on the debit's date and the copy is dropped; without one, the copy counts,
+  // on the date the bank says it was paid.
+  const copyOf = matchListingsToProvisional(listings, movements, provisional);
+  const confirmedByBank = new Map<string, DateOnly>();
+  const absorbed = new Set<string>();
+  for (const listing of listings) {
+    const credit = copyOf.get(listing.id);
+    if (!credit) continue;
+    listing.confirms = credit;
+    if (claims.has(listing.id)) absorbed.add(credit);
+    else confirmedByBank.set(credit, listing.date);
+  }
   const unpairedCredits = [...movements.entries()].flatMap(([accountId, list]) =>
     list
       .filter(
         (movement) =>
-          movement.isPayment && !pairOf.has(movement.id) && !confirmedByBank.has(movement.id),
+          movement.isPayment &&
+          !pairOf.has(movement.id) &&
+          !confirmedByBank.has(movement.id) &&
+          !absorbed.has(movement.id),
       )
       .map((movement) => ({ ...movement, accountId })),
   );
@@ -259,9 +273,10 @@ export async function loadCardStates(
       accountId,
       list.filter(
         (movement) =>
-          !provisional.has(movement.id) ||
-          debitDateOfCredit.has(movement.id) ||
-          confirmedByBank.has(movement.id),
+          !absorbed.has(movement.id) &&
+          (!provisional.has(movement.id) ||
+            debitDateOfCredit.has(movement.id) ||
+            confirmedByBank.has(movement.id)),
       ),
     );
   }
@@ -270,7 +285,9 @@ export async function loadCardStates(
       if (!movement.isPayment) continue;
       const pairId = pairOf.get(movement.id);
       const debitDate =
-        (pairId ? debitDateOfPair.get(pairId) : undefined) ?? debitDateOfCredit.get(movement.id);
+        (pairId ? debitDateOfPair.get(pairId) : undefined) ??
+        debitDateOfCredit.get(movement.id) ??
+        confirmedByBank.get(movement.id);
       if (debitDate) movement.date = debitDate;
     }
   }
@@ -445,16 +462,19 @@ export async function loadCardStates(
   const evidence = new Map<CardBill, Received>();
   // Listed payments: a claimed debit counts on its own date, the others on the listed date.
   const stateOf = new Map(states.map((state) => [state.accountId, state]));
+  const unplaced: BankBillPayment[] = [];
   for (const listing of listings) {
-    // A listing that confirmed a PENDING credit is that credit, already counted.
-    if (listing.confirms) continue;
     const claimed = claims.get(listing.id);
+    // A listing that confirmed a PENDING credit is that credit, already counted.
+    if (listing.confirms && !claimed) continue;
     const state = stateOf.get(listing.accountId);
     const date = claimed?.date ?? listing.date;
     const bill = state ? billInWindow(state, date) : undefined;
     if (bill) receive(evidence, bill, date, listing.amountCents);
+    // No bill of this card to put it in: the debit is not this card's to keep.
+    else if (claimed) unplaced.push(claimed);
   }
-  assignBankPayments(states, accounts, openBankPayments, today, evidence);
+  assignBankPayments(states, accounts, [...openBankPayments, ...unplaced], today, evidence);
   for (const state of states) {
     if (!state.days) continue;
     // The card's feed shows payments: then its past bills can be overdue. A bank debit only
@@ -946,7 +966,7 @@ interface Listing {
   accountId: string;
   date: DateOnly;
   amountCents: number;
-  /** The PENDING credit this listing confirmed, if any (set by `confirmProvisionalCredits`). */
+  /** The PENDING copy of this payment on the card, if any (from `matchListingsToProvisional`). */
   confirms?: string;
 }
 
@@ -959,6 +979,7 @@ function providerListings(
   providerBills: readonly { accountId: string; payments: unknown }[],
   movements: ReadonlyMap<string, readonly CardMovement[]>,
   provisional: ReadonlySet<string>,
+  daysByAccount: ReadonlyMap<string, CardDays | null>,
   today: DateOnly,
 ): Listing[] {
   const byCard = new Map<string, Map<string, Listing>>();
@@ -967,6 +988,9 @@ function providerListings(
     for (const entry of bill.payments) {
       const payment = providerPaymentOf(entry);
       if (!payment || payment.date > today) continue;
+      // Only a listing that lands in a bill this card shows may hold evidence (and a debit).
+      const days = daysByAccount.get(bill.accountId);
+      if (!days || !inShownWindow(payment.date, days, today)) continue;
       const list = byCard.get(bill.accountId) ?? new Map<string, Listing>();
       list.set(payment.id, {
         ...payment,
@@ -1041,29 +1065,28 @@ function payerRank(
 }
 
 /**
- * Listed payments that no debit made confirm a PENDING credit of the same card (same amount, a
- * few days apart, one to one): the bank says it was paid. Returns the confirmed credits, and
- * marks each listing with the credit it confirmed.
+ * Each listed payment's PENDING copy on the same card (same amount, a few days apart, one to
+ * one): listing id → credit id.
  */
-function confirmProvisionalCredits(
-  listings: Listing[],
+function matchListingsToProvisional(
+  listings: readonly Listing[],
   movements: ReadonlyMap<string, readonly CardMovement[]>,
   provisional: ReadonlySet<string>,
-): Set<string> {
+): Map<string, string> {
   const credits = [...movements.entries()].flatMap(([accountId, list]) =>
     list
       .filter((movement) => provisional.has(movement.id))
       .map((movement) => ({ ...movement, accountId })),
   );
-  const confirmed = new Set<string>();
-  const pairs = matchCopies(listings, credits, { days: MAX_PAYMENT_LAG_DAYS });
-  for (const listing of listings) {
-    const credit = pairs.get(listing.id);
-    if (!credit) continue;
-    listing.confirms = credit;
-    confirmed.add(credit);
-  }
-  return confirmed;
+  return matchCopies(listings, credits, { days: MAX_PAYMENT_LAG_DAYS });
+}
+
+/** Whether a payment on `date` falls in the window of a bill the card shows (12 back, open). */
+function inShownWindow(date: DateOnly, days: CardDays, today: DateOnly): boolean {
+  // Paid in the cycle after a bill closed: that bill. billForDate gives the cycle's own bill.
+  const month = addMonths(billForDate(date, days).month, -1);
+  const open = openBill(today, days).month;
+  return month >= addMonths(open, -PAST_BILLS) && month <= open;
 }
 
 /** The bill (not projected) whose payment window holds `date`: from its closing to the next. */
