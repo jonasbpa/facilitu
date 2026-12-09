@@ -1504,3 +1504,36 @@ describe('listings of one card identity are one payment (round 18)', () => {
     expect(december.paidCents).toBe(0);
   });
 });
+
+describe('a listing id the bank contradicts taints its whole card identity (round 19)', () => {
+  it('never let another alias settle a payment whose listing the bank contradicts', async () => {
+    // One R$100 payment, two PENDING copies (ids A and B). The bank lists A for R$60 and for
+    // R$100, and B for R$100: the three entries claim one payment with two amounts.
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -10_000 }),
+        interCredit('2026-12-07', 10_000, {
+          status: 'PENDING',
+          providerId: 'inst-1',
+          externalId: 'ext-a',
+        }),
+        interCredit('2026-12-07', 10_000, {
+          status: 'PENDING',
+          providerId: 'inst-1',
+          externalId: 'ext-b',
+        }),
+      ],
+      bills: [
+        bill('inter', '2026-12-07', 10_000, null, [
+          { externalId: 'ext-a', date: '2026-12-07', amountCents: 6_000 },
+          { externalId: 'ext-a', date: '2026-12-07', amountCents: 10_000 },
+          { externalId: 'ext-b', date: '2026-12-07', amountCents: 10_000 },
+        ]),
+      ],
+    };
+    const december = billOf(await billsOn(world, '2026-12-12'), '2026-12');
+    expect(december.paidCents).toBe(0);
+    expect(december.status).toBe('UNCONFIRMED');
+  });
+});

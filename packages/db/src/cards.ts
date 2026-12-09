@@ -466,7 +466,7 @@ export async function loadCardStates(
   const listed = new Map<CardBill, { amountCents: number; onTimeCents: number }>();
   for (const state of states) {
     const payments = counted.get(state.accountId) ?? [];
-    const listings = providerListings(state, providerBills, today);
+    const { listings, conflicting } = providerListings(state, providerBills, today);
     const explained = new Set(
       payments.filter((payment) => listings.some((listing) => payment.aliases.has(listing.id))),
     );
@@ -477,6 +477,8 @@ export async function loadCardStates(
       identities.find((identity) => identity.aliases.has(listing.id));
     const torn = new Set(
       identities.filter((identity) => {
+        // An id the bank reports with two dates or amounts contradicts every alias of it.
+        if ([...identity.aliases].some((id) => conflicting.has(id))) return true;
         const own = listings.filter((listing) => identity.aliases.has(listing.id));
         return own.some(
           (listing) => listing.date !== own[0]?.date || listing.amountCents !== own[0]?.amountCents,
@@ -842,14 +844,15 @@ interface Listing {
 /**
  * Payments the bank lists on a card's bills (Pluggy's `payments[]`): strong evidence that the
  * card was paid on that date. Only those dated up to today that land in a bill the card shows,
- * once per id.
+ * once per id; an id reported with two dates or amounts counts nothing and is returned in
+ * `conflicting`, so the card identity it names counts nothing either.
  */
 function providerListings(
   state: CardState,
   providerBills: readonly { accountId: string; payments: unknown }[],
   today: DateOnly,
-): Listing[] {
-  if (!state.days) return [];
+): { listings: Listing[]; conflicting: Set<string> } {
+  if (!state.days) return { listings: [], conflicting: new Set() };
   const reported = new Map<string, Listing>();
   // An id the bank reports with two dates or amounts is not one known payment: it counts nothing.
   const conflicting = new Set<string>();
@@ -868,10 +871,11 @@ function providerListings(
       reported.set(payment.id, { ...payment, accountId: state.accountId });
     }
   }
-  return [...reported.values()].filter(
+  const listings = [...reported.values()].filter(
     (payment) =>
       !conflicting.has(payment.id) && payment.date <= today && !!billInWindow(state, payment.date),
   );
+  return { listings, conflicting };
 }
 
 /** The bill (not projected) whose payment window holds `date`: from its closing to the next. */
