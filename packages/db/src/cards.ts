@@ -616,6 +616,16 @@ function countPayments(
         byCard.set(group[0]?.accountId ?? '', list);
         continue;
       }
+      // Copies that disagree say nothing of what was paid: a listing of one of their ids is that
+      // identity and settles nothing. Only its ids are known, so it contests no other listing.
+      if (!observationsAgree(group)) {
+        const list = byCard.get(group[0]?.accountId ?? '') ?? [];
+        list.push({
+          aliases: new Set(group.flatMap((credit) => credit.aliases)),
+          evidenceDates: [],
+        });
+        byCard.set(group[0]?.accountId ?? '', list);
+      }
       const [refund] = refunds;
       const days = refund ? daysByAccount.get(refund.accountId) : null;
       // Copies of one refund on both sides of a closing do not say which bill it lowers.
@@ -747,15 +757,27 @@ function providerListings(
 ): Listing[] {
   if (!state.days) return [];
   const reported = new Map<string, Listing>();
+  // An id the bank reports with two dates or amounts is not one known payment: it counts nothing.
+  const conflicting = new Set<string>();
   for (const bill of providerBills) {
     if (bill.accountId !== state.accountId || !Array.isArray(bill.payments)) continue;
     for (const entry of bill.payments) {
       const payment = providerPaymentOf(entry);
-      if (!payment || payment.date > today || !billInWindow(state, payment.date)) continue;
+      if (!payment) continue;
+      const previous = reported.get(payment.id);
+      if (
+        previous &&
+        (previous.date !== payment.date || previous.amountCents !== payment.amountCents)
+      ) {
+        conflicting.add(payment.id);
+      }
       reported.set(payment.id, { ...payment, accountId: state.accountId });
     }
   }
-  return [...reported.values()];
+  return [...reported.values()].filter(
+    (payment) =>
+      !conflicting.has(payment.id) && payment.date <= today && !!billInWindow(state, payment.date),
+  );
 }
 
 /** The bill (not projected) whose payment window holds `date`: from its closing to the next. */

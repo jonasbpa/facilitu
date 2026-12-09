@@ -1330,3 +1330,91 @@ describe('bill status', () => {
     });
   });
 });
+
+describe('a listing settles nothing its identity contradicts (round 16)', () => {
+  /** R$100 of charges billed in December on Inter (closes 1st, due 7th). */
+  const charges = () => [cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -10_000 })];
+
+  it('never let a listing settle an unpaired identity whose copies disagree', async () => {
+    // Two PENDING card credits share an institution id but not the amount; the bank lists one.
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        ...charges(),
+        interCredit('2026-12-03', 10_000, {
+          status: 'PENDING',
+          providerId: 'inst-1',
+          externalId: 'ext-100',
+        }),
+        interCredit('2026-12-03', 6_000, {
+          status: 'PENDING',
+          providerId: 'inst-1',
+          externalId: 'ext-60',
+        }),
+      ],
+      bills: [
+        bill('inter', '2026-12-07', 10_000, null, [
+          { externalId: 'ext-100', date: '2026-12-03', amountCents: 10_000 },
+        ]),
+      ],
+    };
+    const december = billOf(await billsOn(world, '2026-12-12'), '2026-12');
+    expect(december.paidCents).toBe(0);
+    expect(december.status).toBe('UNCONFIRMED');
+  });
+
+  it('still count a listing of an unpaired PENDING credit that agrees with it', async () => {
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        ...charges(),
+        interCredit('2026-12-03', 10_000, {
+          status: 'PENDING',
+          providerId: 'inst-1',
+          externalId: 'ext-100',
+        }),
+      ],
+      bills: [
+        bill('inter', '2026-12-07', 10_000, null, [
+          { externalId: 'ext-100', date: '2026-12-03', amountCents: 10_000 },
+        ]),
+      ],
+    };
+    expect(billOf(await billsOn(world, '2026-12-12'), '2026-12')).toMatchObject({
+      status: 'PAID',
+      paidCents: 10_000,
+    });
+  });
+
+  it('never count a listing id the bank reports with two amounts', async () => {
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: charges(),
+      bills: [
+        bill('inter', '2026-12-07', 10_000, null, [
+          { externalId: 'pay-1', date: '2026-12-03', amountCents: 6_000 },
+          { externalId: 'pay-1', date: '2026-12-03', amountCents: 10_000 },
+        ]),
+      ],
+    };
+    const december = billOf(await billsOn(world, '2026-12-12'), '2026-12');
+    expect(december.paidCents).toBe(0);
+    expect(december.status).toBe('UNCONFIRMED');
+  });
+
+  it('count a listing the bank repeats unchanged on two bills once', async () => {
+    const listing = { externalId: 'pay-1', date: '2026-12-03', amountCents: 10_000 };
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: charges(),
+      bills: [
+        bill('inter', '2026-12-07', 10_000, null, [listing]),
+        bill('inter', '2027-01-07', 0, null, [listing]),
+      ],
+    };
+    expect(billOf(await billsOn(world, '2026-12-12'), '2026-12')).toMatchObject({
+      status: 'PAID',
+      paidCents: 10_000,
+    });
+  });
+});
