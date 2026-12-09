@@ -21,13 +21,15 @@ die() {
   fail "$*"
 }
 
-# An object uploaded but not yet verified; removed (best effort) when the run fails, so a bad copy
-# never lingers. Bucket locks may refuse the delete; it then has no marker and is never trusted.
+# An object this run created and has not verified yet. A failed run removes it (best effort) so a
+# bad copy never lingers, but only while no marker exists for it: an object with a marker may have
+# been verified by an earlier attempt whose reply was lost, and is left alone. Bucket locks may
+# refuse the delete; the object then has no marker and is never trusted.
 UNVERIFIED=
 
 cleanup() {
   if [ -n "$UNVERIFIED" ]; then
-    rclone deletefile "$UNVERIFIED" 2>/dev/null || true
+    discard_unverified "$UNVERIFIED"
   fi
   remove_run_dir
 }
@@ -65,6 +67,12 @@ make_run_dir
 setup_remote
 STAGE=lock
 acquire_run_lock
+# require_lock: stop before the next write if the lock session is gone.
+require_lock() {
+  lock_check || fail "lost the backup lock (database session ended); stopped before writing"
+}
+STAGE=target
+claim_prefix
 STAGE=config
 
 # Recipients are public keys; one per line, from AGE_RECIPIENTS (comma or newline separated).
@@ -85,7 +93,7 @@ fi
 
 NOW=$(date -u +%s)
 STAMP=$(date -u -d "@$NOW" +%Y%m%dT%H%M%SZ)
-NAME="${ARCHIVE_PREFIX}-${STAMP}"
+NAME="${ARCHIVE_PREFIX}-${STAMP}-$(random_hex)"
 FILE="${NAME}${ARCHIVE_SUFFIX}"
 BUNDLE="$RUN_DIR/$NAME"
 ARCHIVE="$RUN_DIR/$FILE"
@@ -119,6 +127,7 @@ dump_database() {
   fi
 }
 retry "$STAGE" dump_database || fail "pg_dump failed or missed tables after ${BACKUP_RETRIES:-3} attempts"
+require_lock
 
 dump_globals() {
   pg_dumpall --globals-only --no-role-passwords --no-password >"$BUNDLE/globals.sql"
@@ -201,6 +210,16 @@ ARCHIVE_BYTES=$(stat -c %s "$ARCHIVE")
 ARCHIVE_SHA=$(sha256sum "$ARCHIVE" | cut -d ' ' -f 1)
 log "archive $FILE: $ARCHIVE_BYTES bytes, sha256 $ARCHIVE_SHA"
 
+# --- prune (optional) -----------------------------------------------------------------------------
+# Before the usage guardrail, so expired archives never keep a full target from taking new ones.
+STAGE=prune
+if is_true "${BACKUP_PRUNE:-false}"; then
+  require_lock
+  # shellcheck source=deploy/backup/lib/prune.sh
+  . "$LIB_DIR/prune.sh"
+  prune_all || fail "pruning old archives failed"
+fi
+
 # --- guardrails -----------------------------------------------------------------------------------
 STAGE=guardrail
 # A weekly or monthly copy is due when its tier has no verified archive from the current period
@@ -222,14 +241,12 @@ monthly_start() {
   fi
   printf '%04d%02d%02d\n' "$_y" "$_m" "$MONTHLY_DAY"
 }
-# tier_due TIER START: 0 when due, 1 when already covered, 2 when the tier cannot be listed.
+# tier_due TIER START: 0 when due, 1 when already covered, 2 when the tier cannot be listed. Only
+# an archive with its marker beside it covers a period: a lone marker or archive does not.
 tier_due() {
-  if ! rclone lsf --files-only --max-depth 1 --include "$MARKER_FILTER" "$REMOTE/$1" \
-    >"$RUN_DIR/tier" 2>"$RUN_DIR/tier.err"; then
-    grep -qi 'directory not found' "$RUN_DIR/tier.err" || return 2
-    : >"$RUN_DIR/tier"
-  fi
-  _latest=$(sed -n "s/^${ARCHIVE_PREFIX}-\([0-9]\{8\}\)T.*/\1/p" "$RUN_DIR/tier" | sort | tail -n 1)
+  list_tier "$1" "$RUN_DIR/tier" || return 2
+  _latest=$(verified_names "$RUN_DIR/tier" | head -n 1)
+  _latest=$(name_stamp "$_latest" | cut -c 1-8)
   [ -z "$_latest" ] || [ "$_latest" -lt "$2" ]
 }
 DUE=1
@@ -276,43 +293,38 @@ STAGE=upload
 # Every attempt re-checks the object it wrote against the local ciphertext's size and SHA-256 (the
 # same ciphertext across retries); an object that merely exists is never taken as verified. Only
 # then is the marker written, and restore latest and prune consider only archives with one.
-upload_daily() {
-  UNVERIFIED="$REMOTE/daily/$FILE"
-  # --immutable never overwrites an existing object with different content.
-  low_priority rclone copyto --immutable "$ARCHIVE" "$REMOTE/daily/$FILE" &&
-    verify_remote "$REMOTE/daily/$FILE" "$ARCHIVE_BYTES" "$ARCHIVE_SHA" &&
-    write_marker "$REMOTE/daily" "$FILE" "$ARCHIVE_SHA" &&
-    UNVERIFIED=
+# put_tier TIER: copies the local ciphertext to TIER/FILE, reads it back and writes its marker.
+# The same ciphertext serves every attempt and tier. A key that already exists before this run
+# created it is a conflict (return 2): it is never overwritten, verified as ours or deleted.
+put_tier() {
+  require_lock
+  if [ "$UNVERIFIED" != "$REMOTE/$1/$FILE" ]; then
+    if remote_exists "$REMOTE/$1/$FILE"; then
+      log "$1/$FILE already exists on the target"
+      return 2
+    fi
+    # --immutable never overwrites an existing object with different content.
+    low_priority rclone copyto --immutable "$ARCHIVE" "$REMOTE/$1/$FILE" || return 1
+    UNVERIFIED="$REMOTE/$1/$FILE"
+  fi
+  verify_remote "$REMOTE/$1/$FILE" "$ARCHIVE_BYTES" "$ARCHIVE_SHA" || return 1
+  require_lock
+  write_marker "$REMOTE/$1" "$FILE" "$ARCHIVE_SHA" || return $?
+  UNVERIFIED=
 }
-retry "$STAGE" upload_daily || fail "upload or verification of the daily copy failed"
+retry "$STAGE" put_tier daily || fail "upload or verification of the daily copy failed"
 TIERS=daily
-
-# copy_tier TIER: weekly and monthly copy the local ciphertext like the daily one.
-copy_tier() {
-  UNVERIFIED="$REMOTE/$1/$FILE"
-  low_priority rclone copyto --immutable "$ARCHIVE" "$REMOTE/$1/$FILE" &&
-    verify_remote "$REMOTE/$1/$FILE" "$ARCHIVE_BYTES" "$ARCHIVE_SHA" &&
-    write_marker "$REMOTE/$1" "$FILE" "$ARCHIVE_SHA" &&
-    UNVERIFIED=
-}
 if $IS_WEEKLY; then
-  retry "$STAGE" copy_tier weekly || fail "upload or verification of the weekly copy failed"
+  retry "$STAGE" put_tier weekly || fail "upload or verification of the weekly copy failed"
   TIERS="$TIERS weekly"
 fi
 if $IS_MONTHLY; then
-  retry "$STAGE" copy_tier monthly || fail "upload or verification of the monthly copy failed"
+  retry "$STAGE" put_tier monthly || fail "upload or verification of the monthly copy failed"
   TIERS="$TIERS monthly"
 fi
 rm -f "$ARCHIVE"
 
-# --- prune (optional) -----------------------------------------------------------------------------
-STAGE=prune
-if is_true "${BACKUP_PRUNE:-false}"; then
-  # shellcheck source=deploy/backup/lib/prune.sh
-  . "$LIB_DIR/prune.sh"
-  prune_all || fail "pruning old archives failed"
-fi
-
+require_lock
 ELAPSED=$(($(date -u +%s) - STARTED))
 log "backup $NAME done in ${ELAPSED}s ($TIERS)"
 # The checksum in the monitor's log is a record kept apart from the storage: before a restore,

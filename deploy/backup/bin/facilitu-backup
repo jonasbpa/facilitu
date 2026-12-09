@@ -87,10 +87,44 @@ run_bounded() {
   return "$_rc"
 }
 
+# previous_slot: prints the epoch of the most recent time in BACKUP_SCHEDULE at or before now.
+previous_slot() {
+  next_run >/dev/null || return 1
+  # The slot before the next one is the latest that has passed: walk back one day at most.
+  _prev=0
+  for _t in $(printf '%s' "${BACKUP_SCHEDULE:-05:35}" | tr ',' ' '); do
+    _h=$(printf '%s' "$_t" | cut -d : -f 1 | sed 's/^0//')
+    _m=$(printf '%s' "$_t" | cut -d : -f 2 | sed 's/^0//')
+    _now=$(date -u +%s)
+    _at=$((_now - _now % 86400 + _h * 3600 + _m * 60))
+    [ "$_at" -gt "$_now" ] && _at=$((_at - 86400))
+    [ "$_at" -gt "$_prev" ] && _prev=$_at
+  done
+  echo "$_prev"
+}
+
+# missed_slot: true when the newest verified daily archive is older than the last scheduled time,
+# so a restart after that time (or a host that was down) runs the missed backup once. Also true
+# when the target cannot be checked: a run then reports the real problem.
+missed_slot() (
+  trap remove_run_dir EXIT
+  load_secrets
+  make_run_dir
+  setup_remote
+  _slot=$(previous_slot) || exit 0
+  list_tier daily "$RUN_DIR/daily" || exit 0
+  _newest=$(name_stamp "$(verified_names "$RUN_DIR/daily" | head -n 1)")
+  [ -z "$_newest" ] && exit 0
+  [ "$(stamp_epoch "$_newest")" -lt "$_slot" ]
+)
+
 schedule() {
   next_run >/dev/null || exit 1
   log "backup schedule: ${BACKUP_SCHEDULE:-05:35} UTC"
   if is_true "${BACKUP_RUN_ON_START:-false}"; then
+    run_bounded || log "backup failed"
+  elif missed_slot; then
+    log "no verified backup since the last scheduled time; catching up now"
     run_bounded || log "backup failed"
   fi
   trap 'log "stopping"; exit 0' INT TERM
@@ -150,6 +184,7 @@ prune() {
   make_run_dir
   setup_remote
   acquire_run_lock
+  claim_prefix
   # shellcheck source=deploy/backup/lib/prune.sh
   . "$LIB_DIR/prune.sh"
   prune_all || die "pruning failed"
