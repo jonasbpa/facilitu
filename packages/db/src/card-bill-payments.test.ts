@@ -684,6 +684,94 @@ describe('one identity, every observation (round 10)', () => {
   });
 });
 
+describe('only clear evidence moves a bill (round 11)', () => {
+  it('apply one refund once, whatever its copies', async () => {
+    // R$100 of purchases; one R$50 refund seen twice under one institution id.
+    const refund = () =>
+      cardRow({
+        accountId: 'inter',
+        date: '2026-11-15',
+        amountCents: 5_000,
+        providerId: 'refund-1',
+        descriptionRaw: 'Estorno',
+        operationType: 'ESTORNO',
+      });
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-11-10', amountCents: -10_000 }),
+        refund(),
+        refund(),
+      ],
+      bills: [],
+    };
+    const december = billOf(await billsOn(world, '2026-12-12'), '2026-12');
+    expect(december.totalCents).toBe(5_000);
+    expect(december.status).not.toBe('PAID');
+  });
+
+  it('never take an unclassified credit for a refund', async () => {
+    // November owes R$100; an "AJUSTE" credit on Nov 13 says nothing about what it is.
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-10-20', amountCents: -10_000 }),
+        cardRow({
+          accountId: 'inter',
+          date: '2026-11-13',
+          amountCents: 10_000,
+          descriptionRaw: 'AJUSTE',
+        }),
+        cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -10_000 }),
+      ],
+      bills: [bill('inter', '2026-11-07', 10_000)],
+    };
+    const bills = await billsOn(world, '2026-12-12');
+    expect(billOf(bills, '2026-11')).toMatchObject({ status: 'UNCONFIRMED', paidCents: 0 });
+    expect(billOf(bills, '2026-12')).toMatchObject({ totalCents: 10_000, status: 'UNCONFIRMED' });
+  });
+
+  it('never date a payment by a PENDING debit', async () => {
+    // R$200 due Dec 7, minimum R$50; the R$50 debit is still PENDING on Dec 7 and the card
+    // posts the payment on Dec 9.
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -20_000 }),
+        interCredit('2026-12-09', 5_000, { transferPairId: 'p' }),
+      ],
+      bills: [bill('inter', '2026-12-07', 20_000, 5_000)],
+      partners: [
+        { transferPairId: 'p', date: new Date('2026-12-07T00:00:00.000Z'), status: 'PENDING' },
+      ],
+    };
+    const december = billOf(await billsOn(world, '2026-12-12'), '2026-12');
+    expect(december).toMatchObject({ paidCents: 5_000, paidOnTimeCents: 0, status: 'UNCONFIRMED' });
+  });
+
+  it('never count an identity seen both as money in and money out', async () => {
+    const charges = [cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -10_000 })];
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        ...charges,
+        interCredit('2026-12-03', 10_000, { providerId: 'inst-1' }),
+        cardRow({
+          accountId: 'inter',
+          date: '2026-12-03',
+          amountCents: -10_000,
+          providerId: 'inst-1',
+        }),
+      ],
+      bills: [bill('inter', '2026-12-07', 10_000)],
+    };
+    const bills = await billsOn(world, '2026-12-12');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'UNCONFIRMED', paidCents: 0 });
+    const without = await billsOn({ ...world, rows: charges }, '2026-12-12');
+    expect(billOf(bills, '2027-01').totalCents).toBe(billOf(without, '2027-01').totalCents);
+  });
+});
+
 describe('one debit is one payment', () => {
   it('never count two pairs whose debits are one payment', async () => {
     const world = interWorld();
