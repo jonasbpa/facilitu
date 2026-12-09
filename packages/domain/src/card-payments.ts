@@ -153,10 +153,21 @@ const OUTBOUND_PAYMENT_OPERATIONS = new Set(['BOLETO', 'PIX', 'TED', 'DOC']);
  */
 export function isExternalBillPayment(signals: PaymentSignals): boolean {
   const operation = signals.operationType?.toUpperCase() ?? '';
-  if (operation === 'BOLETO' || /boleto/.test(fold(signals.descriptionRaw))) return true;
+  if (isBoletoPayment(signals)) return true;
   return (
     fold(signals.providerCategory) === EXPLICIT_PAYMENT_CATEGORY &&
     OUTBOUND_PAYMENT_OPERATIONS.has(operation)
+  );
+}
+
+/**
+ * A boleto: it carries the bill's own barcode, so it pays one specific bill. The only debit
+ * from another card's login that transfer matching pairs for good; a Pix or TED could pay any
+ * card, and a permanent pair must not guess.
+ */
+export function isBoletoPayment(signals: PaymentSignals): boolean {
+  return (
+    signals.operationType?.toUpperCase() === 'BOLETO' || /boleto/.test(fold(signals.descriptionRaw))
   );
 }
 

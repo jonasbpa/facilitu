@@ -1,7 +1,7 @@
 import {
   cardCreditKind,
   isBillPaymentOutflow,
-  isExternalBillPayment,
+  isBoletoPayment,
   isLoanTaggedBillPayment,
   isTransferLikeOutflow,
   type PaymentSignals,
@@ -231,7 +231,7 @@ export function matchTransfers(
         !sameLogin &&
         outflow.connectionId &&
         ownsCard.has(outflow.connectionId) &&
-        !isExternalBillPayment(outflow)
+        !isBoletoPayment(outflow)
       ) {
         continue;
       }

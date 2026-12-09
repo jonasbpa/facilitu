@@ -425,17 +425,30 @@ describe('matchTransfers with card bill payments', () => {
     ]);
   });
 
-  it('review R3-1: an explicit Pix bill payment from a login with its own card pays another card', () => {
+  it('review R4-4: never pairs a cross-bank Pix for good without knowing its destination', () => {
+    // A Pix from a login with its own card can pay any card: which one, the row does not say.
+    // Pairing is permanent, so it is left to bill reads (recomputed each time) instead of
+    // guessing; a boleto pays one specific bill and still pairs.
     const pix = row('checking-a', '2026-12-04', -10_000, {
-      descriptionRaw: 'Pix pagamento de fatura B',
+      descriptionRaw: 'Pix pagamento fatura B',
       providerCategory: 'Credit card payment',
       operationType: 'PIX',
     });
-    const cardB = row('card-b', '2026-12-04', 10_000, interAuto ?? {});
-    expect(matchTransfers([pix, cardB], { cardLogins: ['a', 'b'] })).toEqual([[pix.id, cardB.id]]);
+    const unrelatedC = row('card-c', '2026-12-04', 10_000, interAuto ?? {});
+    const cardB = row('card-b', '2026-12-05', 10_000, interAuto ?? {});
+    const options = { cardLogins: ['a', 'b', 'c'] };
+    expect(matchTransfers([pix, unrelatedC], options)).toEqual([]);
+    expect(matchTransfers([pix, cardB], options)).toEqual([]);
     // Inter's own automatic debit stays with Inter's card.
     const auto = row('checking-a', '2026-12-04', -10_000, interAutoDebit ?? {});
-    expect(matchTransfers([auto, cardB], { cardLogins: ['a', 'b'] })).toEqual([]);
+    expect(matchTransfers([auto, cardB], options)).toEqual([]);
+    // A boleto still pays another bank's card.
+    const boleto = row('checking-a', '2026-12-04', -10_000, {
+      descriptionRaw: 'Pagamento de Boleto',
+      providerCategory: 'Credit card payment',
+      operationType: 'BOLETO',
+    });
+    expect(matchTransfers([boleto, cardB], options)).toEqual([[boleto.id, cardB.id]]);
   });
 
   it('review R3-3: a missing description is not the same text', () => {
