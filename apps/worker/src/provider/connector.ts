@@ -75,6 +75,8 @@ export interface ProviderBill {
   minimumPaymentCents: number | null;
   /** IOF, interest, late fees, positive. */
   financeCharges: { type: string; amountCents: number }[];
+  /** Payments the provider lists on the bill, positive. */
+  payments: { externalId: string; date: DateOnly; amountCents: number }[];
 }
 
 /** A read over a date window (inclusive), page by page. */

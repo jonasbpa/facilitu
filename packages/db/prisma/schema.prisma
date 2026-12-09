@@ -485,7 +485,7 @@ model Transaction {
   ignored           Boolean           @default(false)
   /// The POSTED row a sync took as this PENDING row's replacement. Each POSTED row replaces one
   /// row at most, across syncs, whatever a person later does with this row.
-  replacedById      String?           @db.Uuid
+  replacedById      String?           @unique @db.Uuid
   /// The sync hid this row as replaced (not a person). Only such a row is shown again when the
   /// provider returns it; any change a person makes to `ignored` clears it.
   hiddenBySync      Boolean           @default(false)
@@ -518,7 +518,6 @@ model Transaction {
   @@index([accountId, date])
   @@index([transferPairId])
   @@index([parentId])
-  @@index([replacedById])
 }
 
 /// A bill as the provider reports it (Phase 5). Only provider bills are stored: derived bills
@@ -537,6 +536,9 @@ model CreditCardBill {
   financeChargesCents BigInt   @default(0)
   /// [{ type, amountCents }] as the provider names them (IOF, LATE_PAYMENT_INTEREST, ...).
   financeCharges      Json     @default("[]")
+  /// [{ externalId, date, amountCents }]: payments the provider lists on the bill (Pluggy
+  /// `payments[]`), used when no transaction shows a payment.
+  payments            Json     @default("[]")
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 

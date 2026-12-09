@@ -68,6 +68,8 @@ interface PluggyBill {
   totalAmount?: number | null;
   minimumPaymentAmount?: number | null;
   financeCharges?: { type?: string | null; amount?: number | null }[] | null;
+  /** Payments the institution reports on the bill (docs.pluggy.ai, credit card bills). */
+  payments?: { id?: string | null; paymentDate?: string | null; amount?: number | null }[] | null;
 }
 
 interface Page<T> {
@@ -219,6 +221,12 @@ export const pluggyMappers = {
           type: charge.type ?? 'OTHER',
           amountCents: Math.abs(cents(charge.amount) ?? 0),
         })),
+      payments: (bill.payments ?? []).flatMap((payment) => {
+        const date = payment.paymentDate ? calendarDate(payment.paymentDate) : null;
+        const amountCents = Math.abs(cents(payment.amount) ?? 0);
+        if (!payment.id || !date || amountCents === 0) return [];
+        return [{ externalId: payment.id, date, amountCents }];
+      }),
     };
   },
 };

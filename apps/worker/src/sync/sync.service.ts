@@ -1,6 +1,7 @@
 import { type SyncTriggerName } from '@facilitu/contracts';
 import {
   applyTransferMatching,
+  lockTransferPairs,
   centsToDb,
   type Enrichment,
   enrichTransaction,
@@ -17,8 +18,9 @@ import {
   categoryFitsAmount,
   cleanDescription,
   type DateOnly,
-  type PaymentSignals,
+  foldText,
   fromDateOnly,
+  matchCopies,
   todayIn,
   toDateOnly,
 } from '@facilitu/domain';
@@ -162,6 +164,9 @@ export class SyncService {
               this.db,
               scope,
               async (tx) => {
+                // Before any row lock: matching in another job takes this lock first too, so
+                // taking it here first can never deadlock with it.
+                await lockTransferPairs(tx, connection.workspaceId);
                 const upserted = await this.upsertTransactions(
                   tx,
                   connection.workspaceId,
@@ -348,6 +353,7 @@ export class SyncService {
                 bill.financeCharges.reduce((sum, charge) => sum + charge.amountCents, 0),
               ),
               financeCharges: bill.financeCharges,
+              payments: bill.payments,
             };
             await tx.creditCardBill.upsert({
               where: {
@@ -487,12 +493,21 @@ export class SyncService {
   /**
    * Some banks (Inter, C6) settle a PENDING transaction as a new POSTED one with another id, and
    * the PENDING row would count twice. A PENDING row is hidden (`ignored`, never deleted) only
-   * when the provider no longer returns it for a range it was just read for, and a POSTED
-   * provider row of the same amount within a few days took its place. `replacedById` records
-   * that row: each POSTED row replaces one PENDING row at most, across syncs, and the PENDING
-   * row is restored if the provider returns it again. A row a person showed again is never
-   * hidden a second time. If the PENDING row was paired as a transfer, the pair moves to its
-   * replacement. Returns how many rows it hid.
+   * when all of this holds:
+   *
+   * - the provider no longer returns it for a range it was just read for;
+   * - a POSTED row of the same amount, a few days apart, that the provider returned in this same
+   *   read, took its place, and shows it is the same money: both are bill payments or transfers
+   *   (money out), both are card payments or both refunds (money in), or they carry the same
+   *   merchant or description. Two unrelated purchases of the same amount never stand in for
+   *   each other;
+   * - nobody edited the PENDING row (notes, tags, a category or a spender picked by hand, a
+   *   split), and no person showed it again after an earlier hide.
+   *
+   * `replacedById` records the replacement, unique per POSTED row, so one POSTED row replaces one
+   * PENDING row across syncs; the row is restored if the provider returns it again. A paired
+   * PENDING row hands its pair to the replacement in the same transaction. Runs under the
+   * workspace's transfer-pair lock. Returns how many rows it hid.
    */
   async ignoreStalePending(
     tx: Tx,
@@ -510,11 +525,17 @@ export class SyncService {
         status: 'PENDING',
         ignored: false,
         replacedById: null,
+        isSplit: false,
+        notes: null,
+        spentById: null,
+        tags: { isEmpty: true },
+        OR: [{ categorySource: null }, { categorySource: { not: 'USER' } }],
         externalId: { not: null },
         date: { gte: fromDateOnly(range.from), lte: fromDateOnly(range.to) },
       },
       select: {
         id: true,
+        workspaceId: true,
         externalId: true,
         date: true,
         amountCents: true,
@@ -522,58 +543,109 @@ export class SyncService {
         categoryId: true,
         categorySource: true,
         descriptionRaw: true,
+        merchantKey: true,
         providerCategory: true,
         operationType: true,
       },
       orderBy: [{ date: 'asc' }, { id: 'asc' }],
     });
-    let hidden = 0;
-    for (const row of pending) {
-      if (returned.has(row.externalId ?? '')) continue;
-      const date = toDateOnly(row.date);
-      const candidates = await tx.transaction.findMany({
-        where: {
+    const gone = pending.filter((row) => !returned.has(row.externalId ?? ''));
+    if (gone.length === 0) return 0;
+    // Callers hold the workspace's transfer-pair lock already (taken before any row lock);
+    // taking it again in the same transaction is a no-op that keeps direct calls safe.
+    await lockTransferPairs(tx, gone[0]?.workspaceId ?? '');
+    // Every possible replacement at once: POSTED provider rows of this read, not yet taken.
+    const dates = gone.map((row) => toDateOnly(row.date)).sort();
+    const candidates = await tx.transaction.findMany({
+      where: {
+        accountId,
+        source: 'PROVIDER',
+        externalId: { in: [...returned] },
+        parentId: null,
+        status: 'POSTED',
+        ignored: false,
+        amountCents: { in: [...new Set(gone.map((row) => row.amountCents))] },
+        date: {
+          gte: fromDateOnly(addDays(dates[0] ?? range.from, -STALE_PENDING_DAYS)),
+          lte: fromDateOnly(addDays(dates.at(-1) ?? range.to, STALE_PENDING_DAYS)),
+        },
+      },
+      select: {
+        id: true,
+        date: true,
+        amountCents: true,
+        transferPairId: true,
+        descriptionRaw: true,
+        merchantKey: true,
+        providerCategory: true,
+        operationType: true,
+      },
+      orderBy: [{ date: 'asc' }, { id: 'asc' }],
+    });
+    const taken = new Set(
+      (
+        await tx.transaction.findMany({
+          where: { replacedById: { in: candidates.map((candidate) => candidate.id) } },
+          select: { replacedById: true },
+        })
+      ).map((row) => row.replacedById),
+    );
+    const sameMoney = (
+      row: (typeof gone)[number],
+      candidate: (typeof candidates)[number],
+    ): boolean => {
+      if (row.amountCents > 0n) {
+        const kind = cardCreditKind(row);
+        if (kind !== cardCreditKind(candidate) && kind !== 'UNKNOWN') return false;
+        if (kind === 'PAYMENT' || kind === 'NOT_PAYMENT') return true;
+      } else {
+        const spending = isSpendingOutflow(row);
+        if (spending !== isSpendingOutflow(candidate)) return false;
+        if (!spending) return true;
+      }
+      // Purchases: the same merchant or the same text, nothing less.
+      if (row.merchantKey && row.merchantKey === candidate.merchantKey) return true;
+      return foldText(row.descriptionRaw) === foldText(candidate.descriptionRaw);
+    };
+    const replacements = matchCopies(
+      gone.map((row) => ({
+        ...row,
+        accountId,
+        date: toDateOnly(row.date),
+        amountCents: Number(row.amountCents),
+      })),
+      candidates
+        .filter((candidate) => !taken.has(candidate.id))
+        .map((candidate) => ({
+          ...candidate,
           accountId,
-          id: { not: row.id },
-          source: 'PROVIDER',
-          externalId: { not: null },
-          parentId: null,
-          status: 'POSTED',
-          ignored: false,
-          amountCents: row.amountCents,
-          date: {
-            gte: fromDateOnly(addDays(date, -STALE_PENDING_DAYS)),
-            lte: fromDateOnly(addDays(date, STALE_PENDING_DAYS)),
-          },
+          date: toDateOnly(candidate.date),
+          amountCents: Number(candidate.amountCents),
+        })),
+      {
+        days: STALE_PENDING_DAYS,
+        allow: (row, candidate) => {
+          const original = gone.find((each) => each.id === row.id);
+          const posted = candidates.find((each) => each.id === candidate.id);
+          return Boolean(original && posted && sameMoney(original, posted));
         },
-        select: {
-          id: true,
-          transferPairId: true,
-          descriptionRaw: true,
-          providerCategory: true,
-          operationType: true,
-        },
-        orderBy: [{ date: 'asc' }, { id: 'asc' }],
-      });
-      // A replacement keeps the row's nature: money in, a refund (ESTORNO, "Estorno …") never
-      // replaces a payment nor a payment a refund; money out, spending never replaces a bill
-      // payment or transfer, nor the other way round.
-      const nature = (signals: PaymentSignals) =>
-        row.amountCents > 0n
-          ? cardCreditKind(signals) === 'NOT_PAYMENT'
-          : isSpendingOutflow(signals);
-      const compatible = candidates.filter((candidate) => nature(candidate) === nature(row));
-      if (compatible.length === 0) continue;
-      const taken = await tx.transaction.findMany({
-        where: { replacedById: { in: compatible.map((candidate) => candidate.id) } },
-        select: { replacedById: true },
-      });
-      const takenIds = new Set(taken.map((other) => other.replacedById));
-      const replacement = compatible.find((candidate) => !takenIds.has(candidate.id));
-      if (!replacement) continue;
-      // Conditional: a person who hid or showed the row since it was read keeps their choice.
+      },
+    );
+    let hidden = 0;
+    for (const [rowId, replacementId] of replacements) {
+      const row = gone.find((each) => each.id === rowId);
+      const replacement = candidates.find((each) => each.id === replacementId);
+      if (!row || !replacement) continue;
+      // Conditional: a person who hid, showed or edited the row since it was read keeps it.
       const { count } = await tx.transaction.updateMany({
-        where: { id: row.id, ignored: false, replacedById: null, status: 'PENDING' },
+        where: {
+          id: row.id,
+          ignored: false,
+          replacedById: null,
+          status: 'PENDING',
+          notes: null,
+          OR: [{ categorySource: null }, { categorySource: { not: 'USER' } }],
+        },
         data: {
           ignored: true,
           hiddenBySync: true,
@@ -584,42 +656,55 @@ export class SyncService {
       if (count === 0) continue;
       hidden += 1;
       if (!row.transferPairId) continue;
-      if (replacement.transferPairId === null) {
-        // The payment keeps its identity: its other leg now pairs with the replacement.
-        await tx.transaction.update({
-          where: { id: replacement.id },
-          data: { transferPairId: row.transferPairId },
-        });
-        // Conditional in the same statement: a category a person picks meanwhile stays.
-        await tx.transaction.updateMany({
-          where: {
-            id: replacement.id,
-            OR: [{ categorySource: null }, { categorySource: { not: 'USER' } }],
-          },
-          data: { categoryId: row.categoryId, categorySource: row.categorySource },
-        });
-      } else {
-        // The replacement already has its own pair: release the other leg to match again.
+      // The payment keeps its identity: its other leg now pairs with the replacement, unless the
+      // replacement has a pair of its own by now; then the other leg is free to match again.
+      const { count: moved } = await tx.transaction.updateMany({
+        where: { id: replacement.id, transferPairId: null },
+        data: { transferPairId: row.transferPairId },
+      });
+      if (moved === 0) {
         await tx.transaction.updateMany({
           where: { transferPairId: row.transferPairId },
           data: { transferPairId: null },
         });
+        continue;
       }
+      // Conditional in the same statement: a category a person picks meanwhile stays.
+      await tx.transaction.updateMany({
+        where: {
+          id: replacement.id,
+          OR: [{ categorySource: null }, { categorySource: { not: 'USER' } }],
+        },
+        data: { categoryId: row.categoryId, categorySource: row.categorySource },
+      });
     }
     return hidden;
   }
 
-  /** Removes transactions the provider deleted (webhook `transactions/deleted`). */
+  /**
+   * Removes transactions the provider deleted (webhook `transactions/deleted`). A deleted row's
+   * transfer partner is released first, so it can pair again (with the row the provider creates
+   * in its place) instead of keeping a pair with one leg.
+   */
   async deleteTransactions(connectionId: string, externalIds: readonly string[]): Promise<number> {
     const connection = await this.db.connection.findUnique({ where: { id: connectionId } });
     if (!connection || externalIds.length === 0) return 0;
     const deleted = await withTenant(
       this.db,
       { workspaceId: connection.workspaceId, userId: null },
-      (tx) =>
-        tx.transaction.deleteMany({
-          where: { account: { connectionId }, externalId: { in: [...externalIds] } },
-        }),
+      async (tx) => {
+        const where = { account: { connectionId }, externalId: { in: [...externalIds] } };
+        const rows = await tx.transaction.findMany({ where, select: { transferPairId: true } });
+        const pairIds = rows.flatMap((row) => (row.transferPairId ? [row.transferPairId] : []));
+        if (pairIds.length > 0) {
+          await lockTransferPairs(tx, connection.workspaceId);
+          await tx.transaction.updateMany({
+            where: { transferPairId: { in: pairIds } },
+            data: { transferPairId: null },
+          });
+        }
+        return tx.transaction.deleteMany({ where });
+      },
     );
     if (deleted.count > 0) {
       await this.realtime.publish(connection.workspaceId, 'transactions:changed', {

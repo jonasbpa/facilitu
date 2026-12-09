@@ -231,6 +231,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
         totalCents: 150_000,
         minimumPaymentCents: 22_500,
         financeCharges: [{ type: 'IOF', amountCents: 380 }],
+        payments: [{ externalId: 'pay-1', date: '2026-10-09', amountCents: 120_000 }],
       },
     ];
     await sync.syncConnection(connectionId, 'INITIAL');
@@ -245,6 +246,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
         totalCents: 150_000n,
         minimumPaymentCents: 22_500n,
         financeChargesCents: 380n,
+        payments: [{ externalId: 'pay-1', date: '2026-10-09', amountCents: 120_000 }],
       }),
     ]);
     expect(events.filter((e) => e.event === 'bill:updated')).toHaveLength(1);
@@ -658,6 +660,51 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(byId('refund')?.transferPairId).toBeNull();
   });
 
+  it('review H2: never hides a purchase behind an unrelated one of the same amount', async () => {
+    const restaurant = tx({
+      externalId: 'restaurant',
+      date: recent(2),
+      status: 'PENDING',
+      amountCents: -15000,
+      descriptionRaw: 'RESTAURANTE BOM PRATO',
+      providerCategory: 'Eating out',
+    });
+    const fuel = tx({
+      externalId: 'fuel',
+      date: recent(4),
+      amountCents: -15000,
+      descriptionRaw: 'POSTO SHELL',
+      providerCategory: 'Gas stations',
+    });
+    const other = tx({ externalId: 'other', date: recent(1), amountCents: -999 });
+    provider.transactions = { 'acc-checking': [restaurant, fuel] };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    // The restaurant charge is not in this read; the fuel charge is (and also when it is not).
+    provider.transactions['acc-checking'] = [fuel, other];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    provider.transactions['acc-checking'] = [other];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    const rows = await transactions();
+    expect(rows.find((row) => row.externalId === 'restaurant')).toMatchObject({
+      ignored: false,
+      replacedById: null,
+    });
+  });
+
+  it('review H2: never hides a PENDING row a member edited', async () => {
+    const pending = tx({ externalId: 'p', date: recent(2), status: 'PENDING', amountCents: -5000 });
+    provider.transactions = { 'acc-checking': [pending] };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    await withTenant(db, { workspaceId, userId: null }, (t) =>
+      t.transaction.updateMany({ where: { externalId: 'p' }, data: { notes: 'presente' } }),
+    );
+    provider.transactions['acc-checking'] = [
+      tx({ externalId: 'posted', date: recent(1), amountCents: -5000 }),
+    ];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    expect((await transactions()).find((row) => row.externalId === 'p')?.ignored).toBe(false);
+  });
+
   it('never takes a split part for a replacement', async () => {
     provider.transactions = {
       'acc-checking': [
@@ -806,6 +853,35 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     ]);
   });
 
+  it('review M10: releases the partner of a row the provider deleted', async () => {
+    provider.transactions = {
+      'acc-checking': [
+        tx({
+          externalId: 'debit',
+          date: recent(2),
+          amountCents: -30000,
+          descriptionRaw: 'Pagamento de fatura',
+          providerCategory: 'Transfers',
+        }),
+      ],
+      'acc-card': [
+        tx({
+          externalId: 'credit',
+          date: recent(2),
+          amountCents: 30000,
+          descriptionRaw: 'Pagamento recebido',
+          providerCategory: 'Credit card payment',
+        }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    expect((await transactions()).every((row) => row.transferPairId !== null)).toBe(true);
+    await sync.deleteTransactions(connectionId, ['credit']);
+    expect(await transactions()).toEqual([
+      expect.objectContaining({ externalId: 'debit', transferPairId: null }),
+    ]);
+  });
+
   it('deletes what the provider deleted', async () => {
     provider.transactions = {
       'acc-checking': [tx({ externalId: 't1' }), tx({ externalId: 't2' })],
@@ -844,6 +920,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
         totalCents: 4_500,
         minimumPaymentCents: null,
         financeCharges: [],
+        payments: [],
       },
     ];
     const outcome = await sync.syncConnection(connectionId, 'INITIAL');

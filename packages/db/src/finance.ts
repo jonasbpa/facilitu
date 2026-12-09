@@ -10,6 +10,7 @@ import {
   matchTransfers,
   merchantKeyOf,
   systemCategories,
+  todayIn,
   toDateOnly,
 } from '@facilitu/domain';
 
@@ -117,6 +118,16 @@ export function enrichTransaction(
 }
 
 /**
+ * Serializes everything that creates or moves transfer pairs in a workspace (transfer matching
+ * from each connection's sync and from imports, stale-row hand-overs, unlinking). Taken at the
+ * start of the caller's transaction and held until it ends, so a run reads the pairs the
+ * previous one committed instead of pairing the same credit twice.
+ */
+export async function lockTransferPairs(tx: Tx, workspaceId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`facilitu:transfer-pairs:${workspaceId}`}, 0))`;
+}
+
+/**
  * Pairs transfers between the workspace's own accounts around [from, to] (docs/architecture.md)
  * and gives both legs the transfer or card-payment category, unless a person chose one.
  * Returns how many pairs it created.
@@ -126,7 +137,9 @@ export async function applyTransferMatching(
   workspaceId: string,
   from: DateOnly,
   to: DateOnly,
+  today: DateOnly = todayIn(),
 ): Promise<number> {
+  await lockTransferPairs(tx, workspaceId);
   const candidates = await tx.transaction.findMany({
     where: {
       workspaceId,
@@ -146,9 +159,15 @@ export async function applyTransferMatching(
       providerCategory: true,
       operationType: true,
       categorySource: true,
+      replacedById: true,
+      hiddenBySync: true,
       category: { select: { key: true } },
       account: { select: { type: true, connectionId: true } },
     },
+  });
+  const cardAccounts = await tx.account.findMany({
+    where: { workspaceId, type: 'CREDIT_CARD', connectionId: { not: null } },
+    select: { connectionId: true },
   });
   // Card credits already paired: their PENDING/POSTED copy is the same payment, not another.
   const pairedCardCredits = await tx.transaction.findMany({
@@ -176,8 +195,14 @@ export async function applyTransferMatching(
       operationType: row.operationType,
       categoryKey: row.category?.key ?? null,
       status: row.status,
+      // Visible and still marked as replaced: a person showed it again.
+      userShown: row.replacedById !== null && !row.hiddenBySync,
     })),
     {
+      today,
+      cardLogins: cardAccounts.flatMap((account) =>
+        account.connectionId ? [account.connectionId] : [],
+      ),
       pairedCardCredits: pairedCardCredits.map((row) => ({
         accountId: row.accountId,
         date: toDateOnly(row.date),
@@ -194,10 +219,12 @@ export async function applyTransferMatching(
     const card = legs.some((leg) => leg?.account.type === 'CREDIT_CARD');
     const categoryId = categories.get(card ? 'card_payment' : 'transfer') ?? null;
     const transferPairId = randomUUID();
-    await tx.transaction.updateMany({
-      where: { id: { in: [outflowId, inflowId] } },
+    // Both legs or neither: a leg some other writer paired meanwhile fails the whole run.
+    const { count } = await tx.transaction.updateMany({
+      where: { id: { in: [outflowId, inflowId] }, transferPairId: null },
       data: { transferPairId },
     });
+    if (count !== 2) throw new Error('TRANSFER_PAIR_CONFLICT');
     await tx.transaction.updateMany({
       // A category someone picked by hand stays; SQL `<> 'USER'` alone would skip NULLs.
       where: {

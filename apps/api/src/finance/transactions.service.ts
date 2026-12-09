@@ -14,6 +14,7 @@ import {
   enrichTransaction,
   loadCardStates,
   loadCategorizationContext,
+  lockTransferPairs,
   type Prisma,
   type Tx,
 } from '@facilitu/db';
@@ -574,6 +575,7 @@ export class TransactionsService {
     await this.prisma.tenant(scope, async (tx) => {
       const row = await this.find(tx, scope.workspaceId, transactionId);
       if (!row.transferPairId) return;
+      await lockTransferPairs(tx, scope.workspaceId);
       const legs = { workspaceId: scope.workspaceId, transferPairId: row.transferPairId };
       // Categories the pairing assigned go too; a person's choice stays.
       await tx.transaction.updateMany({

@@ -41,6 +41,10 @@ describe('pluggyMappers', () => {
           { type: 'IOF', amount: 3.8 },
           { type: 'LATE_PAYMENT_INTEREST', amount: 0 },
         ],
+        payments: [
+          { id: 'p1', paymentDate: '2026-10-09T00:00:00.000Z', amount: 980.1 },
+          { id: 'p2', paymentDate: null, amount: 10 },
+        ],
       }),
     ).toEqual({
       externalId: 'b',
@@ -48,6 +52,7 @@ describe('pluggyMappers', () => {
       totalCents: 150_050,
       minimumPaymentCents: 22_500,
       financeCharges: [{ type: 'IOF', amountCents: 380 }],
+      payments: [{ externalId: 'p1', date: '2026-10-09', amountCents: 98_010 }],
     });
   });
 
