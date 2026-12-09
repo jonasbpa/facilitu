@@ -44,6 +44,8 @@ interface CardRowInput {
   status?: 'PENDING' | 'POSTED';
   transferPairId?: string | null;
   categoryKey?: string | null;
+  /** TRANSFER by default, as card_payment is. */
+  categoryKind?: 'EXPENSE' | 'INCOME' | 'TRANSFER';
   categorySource?: string | null;
   installmentNumber?: number | null;
   totalInstallments?: number | null;
@@ -69,7 +71,10 @@ function cardRow(input: CardRowInput) {
     providerCategory: input.providerCategory ?? null,
     operationType: input.operationType ?? null,
     categorySource: input.categorySource ?? null,
-    category: input.categoryKey ? { key: input.categoryKey } : null,
+    category:
+      input.categoryKey || input.categoryKind
+        ? { key: input.categoryKey ?? null, kind: input.categoryKind ?? 'TRANSFER' }
+        : null,
   };
 }
 
@@ -1535,5 +1540,81 @@ describe('a listing id the bank contradicts taints its whole card identity (roun
     const december = billOf(await billsOn(world, '2026-12-12'), '2026-12');
     expect(december.paidCents).toBe(0);
     expect(december.status).toBe('UNCONFIRMED');
+  });
+});
+
+describe('a refund a person categorised lowers the bill (round 29)', () => {
+  const expense = { categoryKey: 'shopping', categoryKind: 'EXPENSE' as const };
+  const reembolsos = { categoryKey: 'refunds', categoryKind: 'INCOME' as const };
+  /** R$300 bought, a neutral R$100 credit, and the R$200 the card asks for paid on the due date. */
+  const december = async (credit: Partial<CardRowInput>) =>
+    billOf(
+      await billsOn(
+        {
+          cards: [card('inter', 'login-inter', 1, 7)],
+          rows: [
+            cardRow({ accountId: 'inter', date: '2026-11-18', amountCents: -30_000 }),
+            cardRow({
+              accountId: 'inter',
+              date: '2026-11-20',
+              amountCents: 10_000,
+              descriptionRaw: 'Loja Azul',
+              ...credit,
+            }),
+            interCredit('2026-12-07', 20_000),
+          ],
+          bills: [],
+        },
+        '2026-12-22',
+      ),
+      '2026-12',
+    );
+
+  it('on an expense category (a custom one too) or Reembolsos', async () => {
+    for (const category of [expense, reembolsos, { categoryKind: 'EXPENSE' as const }]) {
+      expect(await december({ ...category, categorySource: 'USER' })).toMatchObject({
+        totalCents: 20_000,
+        paidCents: 20_000,
+        status: 'PAID',
+      });
+    }
+  });
+
+  it('never on an automatic category, while PENDING, or against the bank', async () => {
+    const unchanged = { totalCents: 30_000, paidCents: 20_000, status: 'UNCONFIRMED' };
+    for (const credit of [
+      { ...expense, categorySource: 'PROVIDER' },
+      { ...reembolsos, categorySource: 'MEMORY' },
+      { ...expense, categorySource: 'USER', status: 'PENDING' as const },
+      { ...expense, categorySource: 'USER', operationType: 'TARIFA' },
+      { ...expense, categorySource: 'USER', descriptionRaw: 'Crédito de atraso' },
+      { ...expense, categorySource: 'USER', descriptionRaw: 'PAGAMENTO ON LINE' },
+    ]) {
+      expect(await december(credit), JSON.stringify(credit)).toMatchObject(unchanged);
+    }
+  });
+
+  it('never pays with an identity whose other copy a person categorised as a refund', async () => {
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-11-18', amountCents: -10_000 }),
+        interCredit('2026-12-07', 10_000, { providerId: 'inst-1' }),
+        cardRow({
+          accountId: 'inter',
+          date: '2026-12-07',
+          amountCents: 10_000,
+          providerId: 'inst-1',
+          descriptionRaw: 'AJUSTE',
+          ...expense,
+          categorySource: 'USER',
+        }),
+      ],
+      bills: [],
+    };
+    expect(billOf(await billsOn(world, '2026-12-22'), '2026-12')).toMatchObject({
+      paidCents: 0,
+      status: 'UNCONFIRMED',
+    });
   });
 });

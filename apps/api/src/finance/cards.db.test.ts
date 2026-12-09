@@ -4,6 +4,8 @@ import {
   BILL_STATUS_VERSION,
   cardDetailSchema,
   cardsOverviewSchema,
+  categorySchema,
+  transactionSchema,
 } from '@facilitu/contracts';
 import { applyTransferMatching, withTenant } from '@facilitu/db';
 import { addDays, addMonths, billOfMonth, openBill, todayIn } from '@facilitu/domain';
@@ -114,6 +116,52 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
       cardDetailSchema.parse(legacy).bills.find((bill) => bill.month === old.month),
     ).toMatchObject({ status: 'CLOSED', totalCents: 10_000, paidCents: 0 });
     expect(legacyOverview.safeParse((await ana.get('/api/cards')).body).success).toBe(true);
+  });
+
+  it('lowers the bill by a credit the member categorised as a refund', async () => {
+    const categories = categorySchema.array().parse((await ana.get('/api/categories')).body);
+    const idOf = (key: string) => categories.find((category) => category.key === key)?.id;
+    const closed = billOfMonth(addMonths(openBill(todayIn(), days).month, -2), days);
+    for (const key of ['shopping', 'refunds']) {
+      const { id: accountId } = await card();
+      const add = async (date: string, amountCents: number, description: string, as?: string) => {
+        const categoryId = as ? idOf(as) : undefined;
+        const response = await ana.post('/api/transactions', {
+          accountId,
+          date,
+          amountCents,
+          description,
+          ...(categoryId ? { categoryId } : {}),
+        });
+        expect(response.status).toBe(201);
+        return transactionSchema.parse(response.body);
+      };
+      const bill = async () =>
+        cardDetailSchema
+          .parse(
+            (
+              await ana.request('GET', `/api/cards/${accountId}`, undefined, {
+                [BILL_STATUS_HEADER]: BILL_STATUS_VERSION,
+              })
+            ).body,
+          )
+          .bills.find((each) => each.month === closed.month);
+      await add(closed.startDate, -30_000, 'Loja Azul', 'shopping');
+      const credit = await add(addDays(closed.startDate, 2), 10_000, 'Loja Azul');
+      await add(closed.dueDate, 20_000, 'Pagamento', 'card_payment');
+      expect(await bill()).toMatchObject({ totalCents: 30_000, status: 'UNCONFIRMED' });
+
+      const edited = await ana.patch(`/api/transactions/${credit.id}`, {
+        categoryId: idOf(key),
+        rememberMerchant: false,
+      });
+      expect(edited.status).toBe(200);
+      expect(await bill(), key).toMatchObject({
+        totalCents: 20_000,
+        paidCents: 20_000,
+        status: 'PAID',
+      });
+    }
   });
 
   it('lists a card without closing days as not configured', async () => {

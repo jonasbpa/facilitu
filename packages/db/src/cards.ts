@@ -5,6 +5,7 @@ import {
   billOfMonth,
   billStatus,
   type CardDays,
+  type CategoryKind,
   type CardPaymentLeg,
   cardCreditKind,
   isChargeReduction,
@@ -139,7 +140,7 @@ export async function loadCardStates(
         providerCategory: true,
         operationType: true,
         categorySource: true,
-        category: { select: { key: true } },
+        category: { select: { key: true, kind: true } },
       },
     }),
     tx.creditCardBill.findMany({
@@ -166,7 +167,7 @@ export async function loadCardStates(
     if (!debit) continue;
     const credit = {
       ...row,
-      categoryKey: row.category?.key ?? null,
+      ...categorySignals(row),
       accountType: 'CREDIT_CARD',
       connectionId: loginOf.get(row.accountId) ?? null,
       date: toDateOnly(row.date),
@@ -225,11 +226,12 @@ export async function loadCardStates(
       // with one card), or a POSTED credit the bank posts as a payment (operation, "Credit card
       // payment", "Transfer - Internal") or a person categorised as one, unless something
       // explicit says refund, fee or cashback (`isConfirmedCardPayment`). A POSTED credit that is
-      // explicitly a refund, cashback or fee reversal reduces the charges; anything else (a
-      // PENDING credit nobody verified, a payment shown only by its text, an unexplained
-      // "AJUSTE") stays out of the bill. Every credit carrying one institution id is one
-      // identity, decided together in `countPayments`.
-      const signals = { ...row, categoryKey: row.category?.key ?? null };
+      // explicitly a refund, cashback or fee reversal, or that a person categorised as a refund
+      // (`isChargeReduction`), reduces the charges; anything else (a PENDING credit nobody
+      // verified, a payment shown only by its text, an unexplained "AJUSTE") stays out of the
+      // bill. Every credit carrying one institution id is one identity, decided together in
+      // `countPayments`.
+      const signals = { ...row, ...categorySignals(row) };
       const debit = pairedDebits.get(row.id);
       const paired = debit !== undefined;
       const confirmed = paired || (row.status === 'POSTED' && isConfirmedCardPayment(signals));
@@ -557,6 +559,11 @@ export async function loadCardStates(
   return { accounts, states };
 }
 
+/** A row's category as the payment and refund checks read it. */
+export const categorySignals = (row: {
+  category: { key: string | null; kind: CategoryKind } | null;
+}) => ({ categoryKey: row.category?.key ?? null, categoryKind: row.category?.kind ?? null });
+
 type PairLeg = CardPaymentLeg & { id: string; accountId: string; providerId: string | null };
 
 /** Days apart a counted card payment and a listing without a shared id may be one payment. */
@@ -742,7 +749,7 @@ async function loadPairLegs(
       providerCategory: true,
       operationType: true,
       categorySource: true,
-      category: { select: { key: true } },
+      category: { select: { key: true, kind: true } },
       account: { select: { type: true, connectionId: true, name: true } },
     },
   });
@@ -764,7 +771,7 @@ async function loadPairLegs(
       descriptionClean: leg.descriptionClean,
       providerCategory: leg.providerCategory,
       operationType: leg.operationType,
-      categoryKey: leg.category?.key ?? null,
+      ...categorySignals(leg),
       categorySource: leg.categorySource,
       // An ignored or split row is not money that moved as one payment.
       usable: !leg.ignored && !leg.isSplit && leg.parentId === null,
@@ -881,6 +888,9 @@ export async function storedCardPairCounts(
           operationType: true,
           descriptionRaw: true,
           descriptionClean: true,
+          providerCategory: true,
+          categorySource: true,
+          category: { select: { key: true, kind: true } },
         },
       })
     : [];
@@ -889,6 +899,7 @@ export async function storedCardPairCounts(
       ? [credit]
       : observations.map((row) => ({
           ...row,
+          ...categorySignals(row),
           date: toDateOnly(row.date),
           amountCents: centsFromDb(row.amountCents),
         })),

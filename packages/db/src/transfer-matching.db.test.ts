@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { loadCardStates } from './cards.js';
+import { loadCardStates, storedCardPairCounts } from './cards.js';
 import { createDbClient } from './client.js';
 import {
   applyTransferMatching,
@@ -249,6 +249,57 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
     );
     expect(created).toBe(0);
     expect((await rows()).every((each) => each.transferPairId === null)).toBe(true);
+  });
+
+  it('never keeps or makes a pair on a card credit whose copy a person made a refund', async () => {
+    // A POSTED copy of the card credit's institution id, outside the matching window's padding
+    // but within a payment's lag of the debit, with neutral text: only its category says refund.
+    const scope = { workspaceId, userId: null };
+    const credit = await db.transaction.update({
+      where: { id: ids.credit ?? '' },
+      data: { providerId: 'inst-x', status: 'PENDING' },
+    });
+    await db.transaction.delete({ where: { id: ids.late ?? '' } });
+    const categories = await withTenant(db, scope, (tx) => ensureSystemCategories(tx, workspaceId));
+    const copy = await db.transaction.create({
+      data: {
+        workspaceId,
+        accountId: credit.accountId,
+        source: 'MANUAL',
+        date: new Date('2026-12-06T00:00:00.000Z'),
+        amountCents: 10_000n,
+        descriptionRaw: 'AJUSTE',
+        description: 'AJUSTE',
+        providerId: 'inst-x',
+        categoryId: categories.get('shopping') ?? null,
+        categorySource: 'PROVIDER',
+      },
+    });
+    // The window ends on Nov 30, so its padding reaches the pair (Dec 4 and 5), not the copy.
+    const match = () =>
+      withTenant(db, scope, (tx) =>
+        applyTransferMatching(tx, workspaceId, '2026-11-29', '2026-11-30', '2026-12-10'),
+      );
+    const choose = (key: string, categorySource: 'USER' | 'PROVIDER') =>
+      db.transaction.update({
+        where: { id: copy.id },
+        data: { categoryId: categories.get(key) ?? null, categorySource },
+      });
+    for (const key of ['shopping', 'refunds']) {
+      await choose(key, 'USER');
+      expect(await match(), key).toBe(0);
+    }
+    // An automatic category says nothing: the credit pairs.
+    await choose('shopping', 'PROVIDER');
+    expect(await match()).toBe(1);
+    const { transferPairId } = await db.transaction.findUniqueOrThrow({ where: { id: credit.id } });
+    const counts = () =>
+      withTenant(db, scope, (tx) =>
+        storedCardPairCounts(tx, workspaceId, transferPairId ?? '', '2026-12-10'),
+      );
+    expect(await counts()).toBe(true);
+    await choose('shopping', 'USER');
+    expect(await counts()).toBe(false);
   });
 
   it('never pairs a debit whose account a person renamed while the run was matching', async () => {

@@ -1,3 +1,4 @@
+import type { CategoryKind } from './categories.js';
 import { foldText } from './text.js';
 
 /**
@@ -32,6 +33,8 @@ export interface PaymentSignals {
   operationType?: string | null;
   /** Our category key, when the row has one. */
   categoryKey?: string | null;
+  /** That category's kind; a household's own categories have no key. */
+  categoryKind?: CategoryKind | null;
   /**
    * Who set that category. Only a person's choice (USER) is strong evidence: a card_payment set
    * by an old match (RULE) may be wrong, so it weighs less than fee or refund evidence.
@@ -113,17 +116,35 @@ export function cardCreditKind(signals: PaymentSignals): CardCreditKind {
 const CHARGE_REDUCTION_OPERATIONS = new Set(['ESTORNO', 'CASHBACK']);
 /** Text of a charge given back (a fee reversal included), not of debt relief or credit. */
 const CHARGE_REDUCTION_TEXT = /estorno|refund|reembolso|devolucao|cashback|chargeback/;
+/** Text of a credit that is neither a payment nor a refund: debt relief, a converted limit. */
+const OTHER_CREDIT_TEXT = new RegExp(
+  `encerramento de divida|limite convertido|${CREDIT_TEXT.source}`,
+);
+
+/**
+ * Whether a person categorised a card credit as a refund: an expense category it nets against
+ * (ADR 0017) or "Reembolsos". An automatic category never says so, and what the bank says the
+ * credit is (a payment, a fee, contracted credit, debt relief) beats the person's category.
+ */
+function chosenAsRefund(signals: PaymentSignals): boolean {
+  if (signals.categorySource !== 'USER') return false;
+  if (signals.categoryKind !== 'EXPENSE' && signals.categoryKey !== 'refunds') return false;
+  if (CARD_NOT_PAYMENT_OPERATIONS.has(signals.operationType?.toUpperCase() ?? '')) return false;
+  return !eitherText(signals, OTHER_CREDIT_TEXT) && cardCreditKind(signals) !== 'PAYMENT';
+}
 
 /**
  * Whether a credit on a card explicitly gives back something charged: a refund or cashback
- * operation, or, without any operation, refund wording ("Estorno Tarifa Anuidade"). Contracted
- * credit, late-fee credit ("Crédito de atraso"), debt renegotiation or a converted limit are
- * not: they are neither a payment nor a refund, and stay out of the bill.
+ * operation, refund wording without any operation ("Estorno Tarifa Anuidade"), or a refund
+ * category a person chose. Contracted credit, late-fee credit ("Crédito de atraso"), debt
+ * renegotiation or a converted limit are not: they are neither a payment nor a refund, and stay
+ * out of the bill.
  */
 export function isChargeReduction(signals: PaymentSignals): boolean {
   const operation = signals.operationType?.toUpperCase() ?? '';
-  if (operation) return CHARGE_REDUCTION_OPERATIONS.has(operation);
-  return eitherText(signals, CHARGE_REDUCTION_TEXT);
+  if (CHARGE_REDUCTION_OPERATIONS.has(operation)) return true;
+  if (!operation && eitherText(signals, CHARGE_REDUCTION_TEXT)) return true;
+  return chosenAsRefund(signals);
 }
 
 /**

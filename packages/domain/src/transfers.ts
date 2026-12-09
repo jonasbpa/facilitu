@@ -113,9 +113,10 @@ export interface IdentityObservation extends CardObservation {
 /**
  * Whether every row of one card identity (the rows sharing a card and an institution id, the
  * paired credit included) agrees as the bill reads them with the debit that would pay it: one
- * positive amount (money out under the id contests it), no POSTED refund, and every date and
- * the debit's within `maxDays` of each other. Otherwise the bill counts nothing of it, so it
- * never pairs, and a pair moved onto it is released.
+ * positive amount (money out under the id contests it), no POSTED refund (by the bank or by a
+ * person's category, `isChargeReduction`), and every date and the debit's within `maxDays` of
+ * each other. Otherwise the bill counts nothing of it, so it never pairs, and a pair moved onto
+ * it is released.
  */
 export function cardIdentityAgrees(
   observations: readonly CardObservation[],

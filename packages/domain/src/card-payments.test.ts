@@ -944,3 +944,85 @@ describe('raw and cleaned descriptions are both evidence (round 28)', () => {
     expect(isCardPaymentCorrection({ ...read, text: 'Estorno tarifa', ...operation })).toBe(false);
   });
 });
+
+describe('a refund category a person chose is explicit evidence (round 29)', () => {
+  const shopping = { categoryKey: 'shopping', categoryKind: 'EXPENSE' as const };
+  const refunds = { categoryKey: 'refunds', categoryKind: 'INCOME' as const };
+  const custom = { categoryKey: null, categoryKind: 'EXPENSE' as const };
+  const chosen = { categorySource: 'USER' };
+
+  it('takes a neutral credit for a refund on an expense category or Reembolsos', () => {
+    for (const category of [shopping, refunds, custom]) {
+      const credit = { descriptionRaw: 'LOJA AZUL', ...category, ...chosen };
+      expect(isChargeReduction(credit), category.categoryKind).toBe(true);
+      // An operation that says nothing about the credit does not contradict the person.
+      expect(isChargeReduction({ ...credit, operationType: 'OUTROS' })).toBe(true);
+      expect(isConfirmedCardPayment(credit)).toBe(false);
+    }
+  });
+
+  it('never takes an automatic category, or any other one, for a refund', () => {
+    for (const categorySource of ['RULE', 'MEMORY', 'PROVIDER', 'LLM', null]) {
+      for (const category of [shopping, refunds]) {
+        expect(
+          isChargeReduction({ descriptionRaw: 'LOJA AZUL', ...category, categorySource }),
+          String(categorySource),
+        ).toBe(false);
+      }
+    }
+    for (const category of [
+      { categoryKey: 'salary', categoryKind: 'INCOME' as const },
+      { categoryKey: 'transfer', categoryKind: 'TRANSFER' as const },
+      { categoryKey: 'card_payment', categoryKind: 'TRANSFER' as const },
+      { categoryKey: null, categoryKind: null },
+    ]) {
+      expect(isChargeReduction({ descriptionRaw: 'LOJA AZUL', ...category, ...chosen })).toBe(
+        false,
+      );
+    }
+  });
+
+  it('never lets the category override what the bank says the credit is', () => {
+    for (const credit of [
+      { descriptionRaw: 'LOJA AZUL', operationType: 'PAGAMENTO_FATURA' },
+      { descriptionRaw: 'LOJA AZUL', operationType: 'TARIFA' },
+      { descriptionRaw: 'LOJA AZUL', operationType: 'OPERACOES_CREDITO_CONTRATADAS_CARTAO' },
+      { descriptionRaw: 'LOJA AZUL', providerCategory: 'Credit card payment' },
+      { descriptionRaw: 'PAGAMENTO ON LINE', providerCategory: 'Shopping' },
+      { descriptionRaw: 'Crédito de atraso', providerCategory: 'Bank fees' },
+      { descriptionRaw: 'Ajuste', descriptionClean: 'Crédito de atraso' },
+      { descriptionRaw: 'Encerramento de dívida' },
+      { descriptionRaw: 'Limite convertido em saldo' },
+    ]) {
+      for (const category of [shopping, refunds]) {
+        expect(
+          isChargeReduction({ ...credit, ...category, ...chosen }),
+          JSON.stringify(credit),
+        ).toBe(false);
+      }
+    }
+  });
+
+  it('never pairs a card credit whose POSTED copy a person categorised as a refund', () => {
+    const debit = row('checking-inter', '2026-12-07', -10_000, interOut ?? {});
+    const credit = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, {
+      status: 'PENDING',
+      providerId: 'credit-1',
+    });
+    const copy = (categorySource: string) => ({
+      id: 'copy',
+      accountId: 'card-inter',
+      providerId: 'credit-1',
+      date: '2026-12-07',
+      amountCents: 10_000,
+      status: 'POSTED' as const,
+      descriptionRaw: 'AJUSTE',
+      ...shopping,
+      categorySource,
+    });
+    const match = (categorySource: string) =>
+      matchTransfers([debit, credit], { identityObservations: [copy(categorySource)] });
+    expect(match('PROVIDER')).toEqual([[debit.id, credit.id]]);
+    expect(match('USER')).toEqual([]);
+  });
+});

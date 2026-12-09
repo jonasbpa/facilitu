@@ -15,7 +15,7 @@ import {
 } from '@facilitu/domain';
 
 import { loadAmbiguousCardLogins } from './card-logins.js';
-import { storedCardPairCounts } from './cards.js';
+import { categorySignals, storedCardPairCounts } from './cards.js';
 import type { CategorySource } from './generated/prisma/enums.js';
 import { asSystem, type Tx } from './tenant.js';
 
@@ -216,7 +216,7 @@ export async function applyTransferMatching(
       providerId: true,
       replacedById: true,
       hiddenBySync: true,
-      category: { select: { key: true } },
+      category: { select: { key: true, kind: true } },
       account: { select: { type: true, connectionId: true, name: true } },
     },
   });
@@ -268,6 +268,9 @@ export async function applyTransferMatching(
             descriptionRaw: true,
             descriptionClean: true,
             operationType: true,
+            providerCategory: true,
+            categorySource: true,
+            category: { select: { key: true, kind: true } },
           },
         });
   const byId = new Map(candidates.map((row) => [row.id, row]));
@@ -284,7 +287,7 @@ export async function applyTransferMatching(
       descriptionClean: row.descriptionClean,
       providerCategory: row.providerCategory,
       operationType: row.operationType,
-      categoryKey: row.category?.key ?? null,
+      ...categorySignals(row),
       categorySource: row.categorySource,
       merchantKey: row.merchantKey,
       providerId: row.providerId,
@@ -298,6 +301,7 @@ export async function applyTransferMatching(
       pairedIdentities,
       identityObservations: identityObservations.map((row) => ({
         ...row,
+        ...categorySignals(row),
         date: toDateOnly(row.date),
         amountCents: Number(row.amountCents),
       })),
