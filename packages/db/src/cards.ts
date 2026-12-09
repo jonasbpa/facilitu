@@ -470,11 +470,27 @@ export async function loadCardStates(
     const explained = new Set(
       payments.filter((payment) => listings.some((listing) => payment.aliases.has(listing.id))),
     );
+    // Listings of the ids of one unconfirmed card identity are one payment: counted once when
+    // they agree on the date and amount, not at all when they do not.
+    const identities = unconfirmed.get(state.accountId) ?? [];
+    const identityOf = (listing: Listing) =>
+      identities.find((identity) => identity.aliases.has(listing.id));
+    const torn = new Set(
+      identities.filter((identity) => {
+        const own = listings.filter((listing) => identity.aliases.has(listing.id));
+        return own.some(
+          (listing) => listing.date !== own[0]?.date || listing.amountCents !== own[0]?.amountCents,
+        );
+      }),
+    );
+    const spent = new Set<UnconfirmedIdentity>();
     for (const listing of listings) {
       if (payments.some((payment) => payment.aliases.has(listing.id))) continue;
+      const identity = identityOf(listing);
+      if (identity && (torn.has(identity) || spent.has(identity))) continue;
       // The card row with the listing's id must be the same payment: its amount, a few days
       // apart, never a refund.
-      const contradicted = (unconfirmed.get(state.accountId) ?? []).some(
+      const contradicted = identities.some(
         (identity) =>
           identity.aliases.has(listing.id) &&
           (identity.amountCents !== listing.amountCents ||
@@ -493,6 +509,7 @@ export async function loadCardStates(
       if (contested) continue;
       const bill = billInWindow(state, listing.date);
       if (!bill) continue;
+      if (identity) spent.add(identity);
       const entry = listed.get(bill) ?? { amountCents: 0, onTimeCents: 0 };
       entry.amountCents += listing.amountCents;
       if (listing.date <= nextBusinessDay(bill.dueDate)) entry.onTimeCents += listing.amountCents;

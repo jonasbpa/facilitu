@@ -1462,3 +1462,45 @@ describe('a listing settles nothing its exact card row contradicts (round 17)', 
     expect(december.status).not.toBe('PAID');
   });
 });
+
+describe('listings of one card identity are one payment (round 18)', () => {
+  const world = (listingDates: [string, string]): World => ({
+    cards: [card('inter', 'login-inter', 1, 7)],
+    rows: [
+      cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -20_000 }),
+      interCredit('2026-12-07', 10_000, {
+        status: 'PENDING',
+        providerId: 'inst-1',
+        externalId: 'ext-a',
+      }),
+      interCredit('2026-12-07', 10_000, {
+        status: 'PENDING',
+        providerId: 'inst-1',
+        externalId: 'ext-b',
+      }),
+    ],
+    bills: [
+      bill('inter', '2026-12-07', 20_000, null, [
+        { externalId: 'ext-a', date: listingDates[0], amountCents: 10_000 },
+        { externalId: 'ext-b', date: listingDates[1], amountCents: 10_000 },
+      ]),
+    ],
+  });
+
+  it('count two listings of the copies of one payment once', async () => {
+    const december = billOf(
+      await billsOn(world(['2026-12-07', '2026-12-07']), '2026-12-12'),
+      '2026-12',
+    );
+    expect(december.paidCents).toBe(10_000);
+    expect(december.status).not.toBe('PAID');
+  });
+
+  it('count nothing when the listings of one payment disagree on the date', async () => {
+    const december = billOf(
+      await billsOn(world(['2026-12-07', '2026-12-08']), '2026-12-12'),
+      '2026-12',
+    );
+    expect(december.paidCents).toBe(0);
+  });
+});
