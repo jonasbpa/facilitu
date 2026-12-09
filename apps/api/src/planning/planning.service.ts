@@ -333,13 +333,13 @@ export class PlanningService {
     const bills: ForecastBill[] = cards.states.flatMap((state) =>
       state.bills
         // A bill past its due date is never counted again: without strong evidence of payment
-        // (UNCONFIRMED) the app does not guess that it is still owed.
+        // (UNCONFIRMED) the app does not guess that it is still owed. What a confirmed payment
+        // already covered (an advance carried into an open bill too) is not scheduled again.
         .filter((bill) => bill.status !== 'PAID' && bill.dueDate >= today)
         .map((bill) => ({
           accountId: state.accountId,
           dueDate: bill.dueDate,
-          amountCents:
-            bill.status === 'CLOSED' ? bill.totalCents - bill.paidCents : bill.totalCents,
+          amountCents: Math.max(0, bill.totalCents - bill.paidCents),
         })),
     );
     const result = forecastCashFlow({
