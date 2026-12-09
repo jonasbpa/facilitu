@@ -185,8 +185,8 @@ export async function loadCardStates(
   const daysByAccount = new Map(accounts.map((account) => [account.id, daysOf(account)]));
   const installmentRows: InstallmentMovement[] = [];
   const movements = new Map<string, CardMovement[]>();
-  /** Confirmed card payment rows, grouped by institution id after the loop. */
-  const confirmedRows: ConfirmedRow[] = [];
+  /** Every card credit, grouped by institution id after the loop. */
+  const credits: CreditObservation[] = [];
   for (const row of current) {
     const date = toDateOnly(row.date);
     const amountCents = centsFromDb(row.amountCents);
@@ -200,29 +200,31 @@ export async function loadCardStates(
       // payment", "Transfer - Internal") or a person categorised as one, unless something
       // explicit says refund, fee or cashback (`isConfirmedCardPayment`). A POSTED credit that is
       // not a payment (a refund) reduces the charges; anything else (a PENDING credit nobody
-      // verified, a payment shown only by its text) stays out of the bill.
+      // verified, a payment shown only by its text) stays out of the bill. Every credit carrying
+      // one institution id is one identity, decided together in `countPayments`.
       const signals = { ...row, categoryKey: row.category?.key ?? null };
       const debit = pairedDebits.get(row.id);
       const paired = debit !== undefined;
       const confirmed = paired || (row.status === 'POSTED' && isConfirmedCardPayment(signals));
-      if (confirmed) {
-        confirmedRows.push({
-          id: row.id,
-          accountId: row.accountId,
-          providerId: row.providerId,
-          aliases: [row.externalId, row.providerId].filter((id): id is string => !!id),
-          amountCents,
-          // A payment belongs to the bill that closed before the money left the bank.
-          date: debit ? debit.date : date,
-          // Every date the payment was seen on, for the listing check below.
-          evidenceDates: debit ? [date, debit.date] : [date],
-          categoryId: row.categoryId,
-        });
-        continue;
-      }
       // A credit that may be a payment (even one an old match tagged) is not a refund either.
-      if (row.status === 'PENDING' || cardCreditKind(signals) === 'PAYMENT') continue;
-      list.push({ id: row.id, date, amountCents, isPayment: false, categoryId: row.categoryId });
+      const paymentLike = cardCreditKind(signals) === 'PAYMENT';
+      credits.push({
+        id: row.id,
+        accountId: row.accountId,
+        providerId: row.providerId,
+        aliases: [row.externalId, row.providerId].filter((id): id is string => !!id),
+        amountCents,
+        date,
+        debitDate: debit?.date ?? null,
+        categoryId: row.categoryId,
+        kind: confirmed
+          ? 'PAYMENT'
+          : paymentLike
+            ? 'UNVERIFIED_PAYMENT'
+            : row.status === 'PENDING'
+              ? 'UNVERIFIED'
+              : 'REFUND',
+      });
       continue;
     }
     list.push({ id: row.id, date, amountCents, isPayment: false, categoryId: row.categoryId });
@@ -244,7 +246,7 @@ export async function loadCardStates(
       });
     }
   }
-  const counted = countPayments(confirmedRows, movements);
+  const counted = countPayments(credits, movements);
   const plans = groupInstallments(installmentRows, daysByAccount);
   const installmentIds = new Set(installmentRows.map((row) => row.id));
   billLateInstallments(movements, installmentRows, plans, daysByAccount);
@@ -458,22 +460,30 @@ type PairLeg = CardPaymentLeg & { id: string; accountId: string; providerId: str
 /** Days apart a counted card payment and a listing without a shared id may be one payment. */
 const MAX_PAYMENT_LAG_DAYS = 5;
 
-/** A card credit confirmed as a payment, before its copies are grouped. */
-interface ConfirmedRow {
+/**
+ * A credit on a card, before the observations of one institution id are grouped: a confirmed
+ * payment (a qualified pair, or a POSTED credit the bank posts as a payment), a credit that may
+ * be a payment but proves nothing (UNVERIFIED_PAYMENT), a PENDING credit that is neither
+ * (UNVERIFIED), or a POSTED refund that lowers the charges.
+ */
+interface CreditObservation {
   id: string;
   accountId: string;
   providerId: string | null;
   aliases: string[];
   amountCents: number;
+  /** The date the card shows. */
   date: DateOnly;
-  evidenceDates: DateOnly[];
+  /** The date of the bank debit it pairs with, when it pairs. */
+  debitDate: DateOnly | null;
   categoryId: string | null;
+  kind: 'PAYMENT' | 'UNVERIFIED_PAYMENT' | 'UNVERIFIED' | 'REFUND';
 }
 
 /**
  * A payment on a card: one institution id (or one row without it), known by every id and date
- * it was seen with. When its copies disagree (another amount, or dates too far apart) it pays
- * nothing, but still explains and contests listings.
+ * any of its observations was seen with, confirmed or not. When it pays nothing (its
+ * observations disagree) it still explains and contests listings.
  */
 interface CountedPayment {
   aliases: Set<string>;
@@ -481,42 +491,72 @@ interface CountedPayment {
 }
 
 /**
- * One real payment is one unit of evidence (docs/architecture.md): confirmed rows sharing an
- * institution id on a card are one payment, counted once, on the date of its earliest copy.
- * Copies that disagree on the amount, or that lie further apart than one payment's lag, count
- * nothing. Adds each counted payment to its card's movements.
+ * One real payment is one unit of evidence (docs/architecture.md): the credits sharing an
+ * institution id on a card are one identity, whatever their status or classification. An
+ * identity with a confirmed observation pays once, on the date the money left: the date of the
+ * debit it paired with, else the date of its confirmed card rows. It pays nothing, and lowers
+ * nothing as a refund, when its observations disagree: another amount, dates further apart than
+ * one payment's lag, two debit dates or two confirmed card dates without one, or one observation
+ * a payment and another a refund. A refund lowers the charges only when no observation of its
+ * identity looks like a payment. Adds each counted payment and each uncontested refund to its
+ * card's movements.
  */
 function countPayments(
-  rows: readonly ConfirmedRow[],
+  credits: readonly CreditObservation[],
   movements: Map<string, CardMovement[]>,
 ): Map<string, CountedPayment[]> {
-  const groups = new Map<string, ConfirmedRow[]>();
-  for (const row of rows) {
-    const key = row.providerId ? `${row.accountId}|${row.providerId}` : `row|${row.id}`;
+  const groups = new Map<string, CreditObservation[]>();
+  for (const credit of credits) {
+    const key = credit.providerId ? `${credit.accountId}|${credit.providerId}` : `row|${credit.id}`;
     const group = groups.get(key) ?? [];
-    group.push(row);
+    group.push(credit);
     groups.set(key, group);
   }
   const byCard = new Map<string, CountedPayment[]>();
   for (const group of groups.values()) {
-    const [first] = [...group].sort(
-      (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id),
+    const confirmed = group
+      .filter((credit) => credit.kind === 'PAYMENT')
+      .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+    const refunds = group.filter((credit) => credit.kind === 'REFUND');
+    const [first] = confirmed;
+    if (!first) {
+      if (group.some((credit) => credit.kind === 'UNVERIFIED_PAYMENT')) continue;
+      for (const refund of refunds) {
+        movements.get(refund.accountId)?.push({
+          id: refund.id,
+          date: refund.date,
+          amountCents: refund.amountCents,
+          isPayment: false,
+          categoryId: refund.categoryId,
+        });
+      }
+      continue;
+    }
+    const seen = group.flatMap((credit) =>
+      credit.debitDate ? [credit.date, credit.debitDate] : [credit.date],
     );
-    if (!first) continue;
-    const agree =
-      group.every((row) => row.amountCents === first.amountCents) &&
-      group.every((row) => Math.abs(daysBetween(row.date, first.date)) <= MAX_PAYMENT_LAG_DAYS);
     const payment: CountedPayment = {
-      aliases: new Set(group.flatMap((row) => row.aliases)),
-      evidenceDates: [...new Set(group.flatMap((row) => row.evidenceDates))],
+      aliases: new Set(group.flatMap((credit) => credit.aliases)),
+      evidenceDates: [...new Set(seen)],
     };
     const list = byCard.get(first.accountId) ?? [];
     list.push(payment);
     byCard.set(first.accountId, list);
-    if (!agree) continue;
+
+    // A payment belongs to the bill that closed before the money left the bank.
+    const debitDates = new Set(confirmed.flatMap((credit) => credit.debitDate ?? []));
+    const settledOn = debitDates.size > 0 ? debitDates : new Set(confirmed.map((c) => c.date));
+    const [date] = settledOn;
+    const sorted = [...seen].sort();
+    const agree =
+      refunds.length === 0 &&
+      settledOn.size === 1 &&
+      group.every((credit) => credit.amountCents === first.amountCents) &&
+      daysBetween(sorted[0] ?? first.date, sorted.at(-1) ?? first.date) <= MAX_PAYMENT_LAG_DAYS;
+    if (!agree || !date) continue;
     movements.get(first.accountId)?.push({
       id: first.id,
-      date: first.date,
+      date,
       amountCents: first.amountCents,
       isPayment: true,
       categoryId: first.categoryId,

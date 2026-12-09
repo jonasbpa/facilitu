@@ -583,6 +583,104 @@ describe('one payment is one unit of evidence across bills', () => {
   });
 });
 
+describe('one identity, every observation (round 10)', () => {
+  /** R$100 of charges billed in November and in December on Inter (closes 1st, due 7th). */
+  const charges = () => [
+    cardRow({ accountId: 'inter', date: '2026-10-20', amountCents: -10_000 }),
+    cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -10_000 }),
+  ];
+
+  it('never let an unpaired alias move a paired payment to the bill before its debit', async () => {
+    // A R$100 debit leaves on Dec 2 and pairs with a PENDING card credit that day. The bank also
+    // shows a POSTED copy of that credit (same institution id) dated Nov 30.
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        ...charges(),
+        interCredit('2026-11-30', 10_000, { providerId: 'inst-1', externalId: 'posted' }),
+        interCredit('2026-12-02', 10_000, {
+          status: 'PENDING',
+          providerId: 'inst-1',
+          externalId: 'pending',
+          transferPairId: 'p',
+        }),
+      ],
+      bills: [bill('inter', '2026-11-07', 10_000), bill('inter', '2026-12-07', 10_000)],
+      partners: [{ transferPairId: 'p', date: new Date('2026-12-02T00:00:00.000Z') }],
+    };
+    const bills = await billsOn(world, '2026-12-12');
+    expect(billOf(bills, '2026-11').paidCents).toBe(0);
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 10_000 });
+  });
+
+  it('never let a listing of an unpaired PENDING copy count a counted payment again', async () => {
+    // One R$100 payment: POSTED on Nov 30, a PENDING copy (same institution id, unpaired) on
+    // Dec 3, and the bank lists the PENDING copy's id on Dec 6.
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        ...charges(),
+        interCredit('2026-11-30', 10_000, { providerId: 'inst-1', externalId: 'posted' }),
+        interCredit('2026-12-03', 10_000, {
+          status: 'PENDING',
+          providerId: 'inst-1',
+          externalId: 'pending',
+        }),
+      ],
+      bills: [
+        bill('inter', '2026-11-07', 10_000),
+        bill('inter', '2026-12-07', 10_000, null, [
+          { externalId: 'pending', date: '2026-12-06', amountCents: 10_000 },
+        ]),
+      ],
+    };
+    const bills = await billsOn(world, '2026-12-12');
+    expect(billOf(bills, '2026-11').paidCents + billOf(bills, '2026-12').paidCents).toBe(10_000);
+    expect(billOf(bills, '2026-12').status).not.toBe('PAID');
+  });
+
+  it('never count an identity as a payment and a refund at once', async () => {
+    const observation = (operationType: string, descriptionRaw: string) =>
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-03',
+        amountCents: 10_000,
+        providerId: 'inst-1',
+        descriptionRaw,
+        operationType,
+      });
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        ...charges(),
+        observation('PAGAMENTO_FATURA', 'Pagamento'),
+        observation('ESTORNO', 'Estorno'),
+      ],
+      bills: [bill('inter', '2026-12-07', 10_000)],
+    };
+    const bills = await billsOn(world, '2026-12-12');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'UNCONFIRMED', paidCents: 0 });
+    // Nor a refund on the open bill.
+    const without = await billsOn({ ...world, rows: charges() }, '2026-12-12');
+    expect(billOf(bills, '2027-01').totalCents).toBe(billOf(without, '2027-01').totalCents);
+    // A refund whose identity also looks like an unverified payment lowers nothing either.
+    const unverified = cardRow({
+      accountId: 'inter',
+      date: '2026-12-03',
+      amountCents: 10_000,
+      providerId: 'inst-1',
+      descriptionRaw: 'Pagamento',
+      categoryKey: 'card_payment',
+      categorySource: 'RULE',
+    });
+    const contested = await billsOn(
+      { ...world, rows: [...charges(), unverified, observation('ESTORNO', 'Estorno')] },
+      '2026-12-12',
+    );
+    expect(billOf(contested, '2027-01').totalCents).toBe(billOf(without, '2027-01').totalCents);
+  });
+});
+
 describe('one debit is one payment', () => {
   it('never count two pairs whose debits are one payment', async () => {
     const world = interWorld();
