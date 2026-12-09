@@ -5,7 +5,8 @@ import {
   cardDetailSchema,
   cardsOverviewSchema,
 } from '@facilitu/contracts';
-import { addMonths, billOfMonth, openBill, todayIn } from '@facilitu/domain';
+import { applyTransferMatching, withTenant } from '@facilitu/db';
+import { addDays, addMonths, billOfMonth, openBill, todayIn } from '@facilitu/domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -125,5 +126,59 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
     const conta = await ana.post('/api/accounts', { type: 'CHECKING', name: 'Conta' });
     const id = accountSchema.parse(conta.body).id;
     expect((await ana.get(`/api/cards/${id}`)).status).toBe(404);
+  });
+  it('releases a card payment pair when its debit account is renamed away from the bank', async () => {
+    // Inter's bill payment text counts only on an account named after Inter.
+    const checking = accountSchema.parse(
+      (await ana.post('/api/accounts', { type: 'CHECKING', name: 'BANCO INTER TITULAR' })).body,
+    );
+    const inter = accountSchema.parse(
+      (await ana.post('/api/accounts', { type: 'CREDIT_CARD', name: 'Inter', ...days })).body,
+    );
+    const row = await t.prisma.account.findUniqueOrThrow({ where: { id: checking.id } });
+    const { workspaceId } = row;
+    const connection = await t.prisma.connection.create({
+      data: { workspaceId, ownerId: row.ownerId, externalId: 'item-inter' },
+    });
+    await t.prisma.account.updateMany({
+      where: { id: { in: [checking.id, inter.id] } },
+      data: { connectionId: connection.id },
+    });
+    const date = new Date(`${addDays(todayIn(), -1)}T00:00:00.000Z`);
+    const legs = [
+      {
+        accountId: checking.id,
+        amountCents: -10_000n,
+        descriptionRaw: 'Pagamento efetuado - Pagamento Fatura - TITULAR',
+        providerCategory: 'Transfers',
+        status: 'POSTED' as const,
+      },
+      {
+        accountId: inter.id,
+        amountCents: 10_000n,
+        descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+        providerCategory: 'Transfer - Internal',
+        status: 'PENDING' as const,
+      },
+    ];
+    for (const leg of legs) {
+      await t.prisma.transaction.create({
+        data: { workspaceId, source: 'MANUAL', date, description: leg.descriptionRaw, ...leg },
+      });
+    }
+    const scope = { workspaceId, userId: null };
+    await withTenant(t.prisma, scope, (tx) =>
+      applyTransferMatching(tx, workspaceId, addDays(todayIn(), -3), todayIn()),
+    );
+    const pairs = () =>
+      t.prisma.transaction
+        .findMany({ select: { transferPairId: true } })
+        .then((all) => all.map((each) => each.transferPairId));
+    expect((await pairs()).every((pair) => pair !== null)).toBe(true);
+
+    expect((await ana.patch(`/api/accounts/${checking.id}`, { name: 'Despesas' })).status).toBe(
+      200,
+    );
+    expect((await pairs()).every((pair) => pair === null)).toBe(true);
   });
 });

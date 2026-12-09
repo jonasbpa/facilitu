@@ -5,7 +5,8 @@ import type {
   UpdateAccountRequest,
 } from '@facilitu/contracts';
 import { hasRole } from '@facilitu/contracts';
-import { centsToDb } from '@facilitu/db';
+import { centsToDb, changeAccountKeepingPairs } from '@facilitu/db';
+import { todayIn } from '@facilitu/domain';
 import { Injectable } from '@nestjs/common';
 
 import type { AuthContext } from '../auth/auth.context.js';
@@ -161,22 +162,28 @@ export class AccountsService {
       if (input.balanceCents !== undefined && account.source === 'PROVIDER') {
         throw new ApiException('NOT_EDITABLE');
       }
-      return tx.account.update({
-        where: { id: account.id },
-        data: {
-          ...(input.name !== undefined ? { name: input.name } : {}),
-          ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
-          ...(input.closingDay !== undefined ? { closingDay: input.closingDay } : {}),
-          ...(input.dueDay !== undefined ? { dueDay: input.dueDay } : {}),
-          ...(input.archived !== undefined
-            ? { archivedAt: input.archived ? new Date() : null }
-            : {}),
-          ...(input.balanceCents !== undefined
-            ? { balanceCents: centsToDb(input.balanceCents), balanceUpdatedAt: new Date() }
-            : {}),
-        },
-        include: ownerName,
-      });
+      const update = () =>
+        tx.account.update({
+          where: { id: account.id },
+          data: {
+            ...(input.name !== undefined ? { name: input.name } : {}),
+            ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
+            ...(input.closingDay !== undefined ? { closingDay: input.closingDay } : {}),
+            ...(input.dueDay !== undefined ? { dueDay: input.dueDay } : {}),
+            ...(input.archived !== undefined
+              ? { archivedAt: input.archived ? new Date() : null }
+              : {}),
+            ...(input.balanceCents !== undefined
+              ? { balanceCents: centsToDb(input.balanceCents), balanceUpdatedAt: new Date() }
+              : {}),
+          },
+          include: ownerName,
+        });
+      // The name says which bank's bill payment text counts on the account: a rename takes the
+      // transfer-pair lock and releases the card payment pairs it stops counting.
+      return input.name !== undefined && input.name !== account.name
+        ? changeAccountKeepingPairs(tx, scope.workspaceId, account.id, todayIn(), update)
+        : update();
     });
     this.realtime.emit(scope.workspaceId, 'transactions:changed', { reason: 'edit' });
     return toAccount(row);

@@ -2,7 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { loadCardStates } from './cards.js';
 import { createDbClient } from './client.js';
-import { applyTransferMatching, ensureSystemCategories } from './finance.js';
+import {
+  applyTransferMatching,
+  changeAccountKeepingPairs,
+  ensureSystemCategories,
+} from './finance.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { withTenant } from './tenant.js';
 import { prepareTestDatabase, testDatabaseUrl, truncateAll } from './testing.js';
@@ -244,6 +248,63 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
       applyTransferMatching(tx, workspaceId, '2026-12-01', '2026-12-10', '2026-12-10'),
     );
     expect(created).toBe(0);
+    expect((await rows()).every((each) => each.transferPairId === null)).toBe(true);
+  });
+
+  it('never pairs a debit whose account a person renamed while the run was matching', async () => {
+    // The bank's bill payment text counts only on an account named after the bank. The run reads
+    // its candidates; before it writes, a person renames the checking accounts (another
+    // transaction, which commits). The run must not pair them.
+    const scope = { workspaceId, userId: null };
+    const run = withTenant(db, scope, (tx) => {
+      let first = true;
+      const transaction = new Proxy(tx.transaction, {
+        get(target, key, receiver) {
+          if (key !== 'findMany') return Reflect.get(target, key, receiver) as unknown;
+          return async (args: Parameters<typeof target.findMany>[0]) => {
+            const found = await target.findMany(args);
+            if (first) {
+              first = false;
+              await db.account.updateMany({
+                where: { workspaceId, type: 'CHECKING' },
+                data: { name: 'Despesas' },
+              });
+            }
+            return found;
+          };
+        },
+      });
+      const paused = new Proxy(tx, {
+        get: (target, key, receiver) =>
+          key === 'transaction' ? transaction : (Reflect.get(target, key, receiver) as unknown),
+      });
+      return applyTransferMatching(paused, workspaceId, '2026-12-01', '2026-12-10', '2026-12-31');
+    });
+    await expect(run).rejects.toThrow('TRANSFER_PAIR_CONFLICT');
+    expect((await rows()).every((each) => each.transferPairId === null)).toBe(true);
+  });
+
+  it('releases a card payment pair when its debit account is renamed away from the bank', async () => {
+    const scope = { workspaceId, userId: null };
+    await withTenant(db, scope, (tx) =>
+      applyTransferMatching(tx, workspaceId, '2026-12-01', '2026-12-10', '2026-12-10'),
+    );
+    const paired = (await rows()).filter((each) => each.transferPairId !== null);
+    expect(paired).toHaveLength(2);
+    const debit = await db.transaction.findFirstOrThrow({
+      where: { id: { in: paired.map((each) => each.id) }, amountCents: { lt: 0n } },
+    });
+    const rename = (name: string) =>
+      withTenant(db, scope, (tx) =>
+        changeAccountKeepingPairs(tx, workspaceId, debit.accountId, '2026-12-10', () =>
+          tx.account.update({ where: { id: debit.accountId }, data: { name } }),
+        ),
+      );
+    // Still named after the bank: the pair still counts and stays.
+    await rename('NUBANK CONTA');
+    expect((await rows()).filter((each) => each.transferPairId !== null)).toHaveLength(2);
+    // Renamed away from it: the bill would no longer count the pair, so no row keeps it.
+    await rename('Despesas');
     expect((await rows()).every((each) => each.transferPairId === null)).toBe(true);
   });
 

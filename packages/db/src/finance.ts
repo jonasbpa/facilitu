@@ -15,6 +15,7 @@ import {
 } from '@facilitu/domain';
 
 import { loadAmbiguousCardLogins } from './card-logins.js';
+import { storedCardPairCounts } from './cards.js';
 import type { CategorySource } from './generated/prisma/enums.js';
 import type { Tx } from './tenant.js';
 
@@ -126,6 +127,48 @@ export function enrichTransaction(
  */
 export async function lockTransferPairs(tx: Tx, workspaceId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`facilitu:transfer-pairs:${workspaceId}`}, 0))`;
+}
+
+/**
+ * Applies a change to an account that card payment pairs depend on (its name says which bank's
+ * bill payment text counts on it) under the workspace's transfer-pair lock, so matching never
+ * pairs on the old name while it changes, and releases every card payment pair on the account
+ * that counted before the change and no longer does. Pairs that did not count are left alone.
+ */
+export async function changeAccountKeepingPairs<T>(
+  tx: Tx,
+  workspaceId: string,
+  accountId: string,
+  today: DateOnly,
+  change: () => Promise<T>,
+): Promise<T> {
+  await lockTransferPairs(tx, workspaceId);
+  const onAccount = await tx.transaction.findMany({
+    where: { workspaceId, accountId, transferPairId: { not: null } },
+    select: { transferPairId: true },
+  });
+  const cardPairs = await tx.transaction.findMany({
+    where: {
+      workspaceId,
+      transferPairId: { in: onAccount.flatMap((row) => row.transferPairId ?? []) },
+      account: { is: { type: 'CREDIT_CARD' } },
+    },
+    select: { transferPairId: true },
+  });
+  const pairIds = [...new Set(cardPairs.flatMap((row) => row.transferPairId ?? []))];
+  const counted: string[] = [];
+  for (const pairId of pairIds) {
+    if (await storedCardPairCounts(tx, workspaceId, pairId, today)) counted.push(pairId);
+  }
+  const result = await change();
+  for (const pairId of counted) {
+    if (await storedCardPairCounts(tx, workspaceId, pairId, today)) continue;
+    await tx.transaction.updateMany({
+      where: { workspaceId, transferPairId: pairId },
+      data: { transferPairId: null },
+    });
+  }
+  return result;
 }
 
 /**
@@ -260,8 +303,8 @@ export async function applyTransferMatching(
     const transferPairId = randomUUID();
     // Both legs or neither: a leg another writer paired, hid, split or changed meanwhile (a
     // person's edit takes no pair lock) fails the whole run. Each leg must still be the row
-    // that was matched: unpaired, shown, unsplit, same account, date, amount and category (a
-    // person's card_payment category may be its only evidence).
+    // that was matched: unpaired, shown, unsplit, same account (and its name, login and type),
+    // date, amount and category (a person's card_payment category may be its only evidence).
     const { count } = await tx.transaction.updateMany({
       where: {
         transferPairId: null,
@@ -278,6 +321,14 @@ export async function applyTransferMatching(
                   amountCents: leg.amountCents,
                   categoryId: leg.categoryId,
                   categorySource: leg.categorySource,
+                  // A bank's bill payment text counts only on an account named after the bank.
+                  account: {
+                    is: {
+                      name: leg.account.name,
+                      connectionId: leg.account.connectionId,
+                      type: leg.account.type,
+                    },
+                  },
                 },
               ]
             : [],
