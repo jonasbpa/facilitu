@@ -7,6 +7,7 @@ import {
   enrichTransaction,
   loadCategorizationContext,
   type PrismaClient,
+  storedCardPairCounts,
   type Tx,
   withTenant,
 } from '@facilitu/db';
@@ -659,6 +660,16 @@ export class SyncService {
         },
         data: { categoryId: row.categoryId, categorySource: row.categorySource },
       });
+      // A card payment pair stays only while the bill counts it with the replacement (one
+      // settled more days after the debit than a payment's lag does not): otherwise the other
+      // leg is released, never kept in a pair the bill rejects.
+      const counts = await storedCardPairCounts(tx, row.workspaceId, row.transferPairId, range.to);
+      if (counts === false) {
+        await tx.transaction.updateMany({
+          where: { transferPairId: row.transferPairId },
+          data: { transferPairId: null },
+        });
+      }
     }
     return hidden;
   }

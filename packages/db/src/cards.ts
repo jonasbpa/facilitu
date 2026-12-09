@@ -738,6 +738,28 @@ function pairedDebit(
   return other?.usable ? other : undefined;
 }
 
+/**
+ * Whether a stored pair with a leg on a card is a card bill payment the bill counts, by the same
+ * check as the loader (`isCardPaymentPair` on exactly two usable legs); null when no leg is on a
+ * card. Sync asks it before keeping a pair it moved to another row.
+ */
+export async function storedCardPairCounts(
+  tx: Tx,
+  workspaceId: string,
+  pairId: string,
+  today: DateOnly,
+): Promise<boolean | null> {
+  const legs = (await loadPairLegs(tx, workspaceId, [pairId])).get(pairId) ?? [];
+  if (!legs.some((leg) => leg.accountType === 'CREDIT_CARD')) return null;
+  const credit = legs.find((leg) => leg.accountType === 'CREDIT_CARD' && leg.amountCents > 0);
+  const debit = credit?.usable ? pairedDebit(legs, credit.id) : undefined;
+  if (!credit || !debit) return false;
+  return isCardPaymentPair(debit, credit, {
+    today,
+    ambiguousLogins: await loadAmbiguousCardLogins(tx),
+  });
+}
+
 interface Listing {
   id: string;
   accountId: string;

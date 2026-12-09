@@ -1,4 +1,10 @@
-import { applyTransferMatching, createDbClient, type PrismaClient, withTenant } from '@facilitu/db';
+import {
+  applyTransferMatching,
+  createDbClient,
+  loadCardStates,
+  type PrismaClient,
+  withTenant,
+} from '@facilitu/db';
 import { addDays, todayIn } from '@facilitu/domain';
 import { prepareTestDatabase, testDatabaseUrl, truncateAll } from '@facilitu/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -869,7 +875,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect((await transactions()).find((row) => row.externalId === 'gone')?.ignored).toBe(false);
   });
 
-  it('moves a replaced card credit’s pair to its replacement, whatever the dates', async () => {
+  it('moves a replaced card credit’s pair to its replacement while the pair still pays', async () => {
     provider.transactions = {
       'acc-checking': [
         tx({
@@ -897,12 +903,12 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     const pairId = before.find((row) => row.externalId === 'debit')?.transferPairId;
     expect(pairId).toBeTruthy();
 
-    // Settled six days after the debit: too far for matching, the pair moves instead.
+    // Settled five days after the debit: the pair moves to it.
     provider.transactions['acc-card'] = [
       tx({
         externalId: 'posted-credit',
         providerId: 'pid-credit',
-        date: recent(1),
+        date: recent(2),
         amountCents: 25000,
         descriptionRaw: 'Pagamento recebido',
         providerCategory: 'Credit card payment',
@@ -914,6 +920,58 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(byId('pending-credit')).toMatchObject({ ignored: true, transferPairId: null });
     expect(byId('posted-credit')?.transferPairId).toBe(pairId);
     expect(byId('debit')?.transferPairId).toBe(pairId);
+  });
+
+  it('releases the debit when the replacement no longer pays the bill with it', async () => {
+    // Inter: a POSTED bill payment and the card's text-only PENDING credit a day later.
+    provider.checkingName = 'BANCO INTER TITULAR';
+    const pending = tx({
+      externalId: 'pending-credit',
+      providerId: 'pid-credit',
+      date: recent(7),
+      amountCents: 25000,
+      status: 'PENDING',
+      descriptionRaw: 'Pagamento on line',
+      providerCategory: null,
+    });
+    provider.transactions = {
+      'acc-checking': [
+        tx({
+          externalId: 'debit',
+          date: recent(8),
+          amountCents: -25000,
+          descriptionRaw: 'Pagamento efetuado - Pagamento Fatura',
+          providerCategory: 'Transfers',
+        }),
+      ],
+      'acc-card': [pending],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    expect((await transactions()).find((row) => row.externalId === 'debit')?.transferPairId).toBe(
+      (await transactions()).find((row) => row.externalId === 'pending-credit')?.transferPairId,
+    );
+    expect(
+      (await transactions()).find((row) => row.externalId === 'debit')?.transferPairId,
+    ).toBeTruthy();
+
+    // It settles five days after the PENDING copy, six after the debit: no longer one payment
+    // the bill can count, so no row keeps the pair.
+    provider.transactions['acc-card'] = [
+      { ...pending, externalId: 'posted-credit', date: recent(2), status: 'POSTED' },
+    ];
+    expect(await sync.syncConnection(connectionId, 'MANUAL')).toMatchObject({
+      status: 'SUCCEEDED',
+    });
+    const rows = await transactions();
+    const byId = (id: string) => rows.find((row) => row.externalId === id);
+    expect(byId('pending-credit')).toMatchObject({ ignored: true, transferPairId: null });
+    expect(byId('posted-credit')?.transferPairId).toBeNull();
+    expect(byId('debit')?.transferPairId).toBeNull();
+    // Storage and the bill agree: no stored pair the loader would reject.
+    const { states } = await withTenant(db, { workspaceId, userId: null }, (t) =>
+      loadCardStates(t, workspaceId, todayIn()),
+    );
+    expect(states.flatMap((state) => state.bills).every((bill) => bill.paidCents === 0)).toBe(true);
   });
 
   it('restores an ignored PENDING row the provider returns again', async () => {
