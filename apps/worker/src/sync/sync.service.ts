@@ -149,69 +149,86 @@ export class SyncService {
       let transactionsUpserted = 0;
       /** Accounts whose transaction read was refused as incomplete: nothing written for them. */
       const refused: string[] = [];
-      for (const account of accounts) {
-        if (readsTransactions(capabilities, account.type)) {
-          const transactions = await readAllTransactions(
-            reader,
-            { externalId: account.externalId ?? '', type: account.type },
-            { from, to: today },
-          ).catch((error: unknown) => {
-            if (!(error instanceof IncompleteReadError)) throw error;
-            return null;
-          });
-          if (transactions) {
-            transactionsUpserted += await withTenant(
-              this.db,
-              scope,
-              async (tx) => {
-                // Before any row lock: matching in another job takes this lock first too, so
-                // taking it here first can never deadlock with it.
-                await lockTransferPairs(tx, connection.workspaceId);
-                const upserted = await this.upsertTransactions(
-                  tx,
-                  connection.workspaceId,
-                  account.id,
-                  transactions,
-                );
-                await this.ignoreStalePending(tx, account.id, transactions, { from, to: today });
-                // In the transaction that commits this account's rows: a later account's read may
-                // fail and end the run, and these rows may already give two paired debits one
-                // institution id. The pass after every account covers the read order.
-                await releaseContestedDebitPairs(tx, connection.workspaceId, null, today);
-                return upserted;
-              },
-              { timeout: WRITE_TIMEOUT_MS },
-            );
-          } else {
-            // The other accounts, bills and transfer matching still run; the run fails at the end.
-            this.logger.warn(`Transactions of account ${account.id} refused: paging did not end`);
-            refused.push(account.id);
-          }
-        }
-        if (!account.closingDay || !account.dueDay) {
-          const fresh = providerAccounts.find(
-            (candidate) => candidate.externalId === account.externalId,
-          );
-          if (fresh && (fresh.closingDay || fresh.dueDay)) {
-            await withTenant(this.db, scope, (tx) =>
-              tx.account.update({
-                where: { id: account.id },
-                data: {
-                  closingDay: account.closingDay ?? fresh.closingDay,
-                  dueDay: account.dueDay ?? fresh.dueDay,
+      /** Whether an account's rows were committed in this run. */
+      let wroteRows = false;
+      // Two card payment pairs may rest on one debit identity only once every read of the run
+      // has been written: one account's rows alone may show a conflict the next account's rows
+      // resolve (or create). So the contested pairs are released once, after all reads, on the
+      // success path before matching and, when a read fails, on the rows already committed.
+      const releaseContested = (tx: Tx) =>
+        lockTransferPairs(tx, connection.workspaceId).then(() =>
+          releaseContestedDebitPairs(tx, connection.workspaceId, null, today),
+        );
+      let billAccounts: Awaited<ReturnType<SyncService['syncBills']>>;
+      try {
+        for (const account of accounts) {
+          if (readsTransactions(capabilities, account.type)) {
+            const transactions = await readAllTransactions(
+              reader,
+              { externalId: account.externalId ?? '', type: account.type },
+              { from, to: today },
+            ).catch((error: unknown) => {
+              if (!(error instanceof IncompleteReadError)) throw error;
+              return null;
+            });
+            if (transactions) {
+              transactionsUpserted += await withTenant(
+                this.db,
+                scope,
+                async (tx) => {
+                  // Before any row lock: matching in another job takes this lock first too, so
+                  // taking it here first can never deadlock with it.
+                  await lockTransferPairs(tx, connection.workspaceId);
+                  const upserted = await this.upsertTransactions(
+                    tx,
+                    connection.workspaceId,
+                    account.id,
+                    transactions,
+                  );
+                  await this.ignoreStalePending(tx, account.id, transactions, { from, to: today });
+                  wroteRows = true;
+                  return upserted;
                 },
-              }),
+                { timeout: WRITE_TIMEOUT_MS },
+              );
+            } else {
+              // The other accounts, bills and transfer matching still run; the run fails at the end.
+              this.logger.warn(`Transactions of account ${account.id} refused: paging did not end`);
+              refused.push(account.id);
+            }
+          }
+          if (!account.closingDay || !account.dueDay) {
+            const fresh = providerAccounts.find(
+              (candidate) => candidate.externalId === account.externalId,
             );
+            if (fresh && (fresh.closingDay || fresh.dueDay)) {
+              await withTenant(this.db, scope, (tx) =>
+                tx.account.update({
+                  where: { id: account.id },
+                  data: {
+                    closingDay: account.closingDay ?? fresh.closingDay,
+                    dueDay: account.dueDay ?? fresh.dueDay,
+                  },
+                }),
+              );
+            }
           }
         }
-      }
 
-      const billAccounts = await this.syncBills(
-        reader,
-        capabilities,
-        connection.workspaceId,
-        accounts,
-      );
+        billAccounts = await this.syncBills(reader, capabilities, connection.workspaceId, accounts);
+      } catch (error) {
+        if (wroteRows) {
+          // The run fails and is retried; the rows it committed must not keep contested pairs.
+          await withTenant(this.db, scope, releaseContested, { timeout: WRITE_TIMEOUT_MS }).catch(
+            (cleanup: unknown) => {
+              this.logger.warn(
+                `Contested pair cleanup after a failed read failed: ${String(cleanup)}`,
+              );
+            },
+          );
+        }
+        throw error;
+      }
 
       await withTenant(
         this.db,
@@ -220,8 +237,7 @@ export class SyncService {
           // After every account is written, whatever the order: a read may give two paired
           // debits one institution id, or make a card credit qualify again for a pair resting on
           // such an id. The bill then counts none of those pairs, so none keeps hiding its debit.
-          await lockTransferPairs(tx, connection.workspaceId);
-          await releaseContestedDebitPairs(tx, connection.workspaceId, null, today);
+          await releaseContested(tx);
           return applyTransferMatching(tx, connection.workspaceId, from, today);
         },
         { timeout: WRITE_TIMEOUT_MS },
