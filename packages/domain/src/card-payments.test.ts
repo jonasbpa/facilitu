@@ -495,7 +495,9 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
 
 describe('strong evidence: both legs carry a qualified bill payment descriptor', () => {
   it('knows each bank bill payment debit, and nothing that only mentions a fatura', () => {
-    for (const shapes of Object.values(banks)) {
+    // A boleto under "Credit card payment" (BB) does not say which card it paid.
+    const { bb, ...own } = banks;
+    for (const shapes of Object.values(own)) {
       for (const out of shapes.out) {
         expect(isQualifiedBillPaymentDebit(out), out.descriptionRaw ?? undefined).toBe(true);
       }
@@ -504,9 +506,15 @@ describe('strong evidence: both legs carry a qualified bill payment descriptor',
       isQualifiedBillPaymentDebit({ descriptionRaw: 'C6 BANK', providerCategory: 'Loans' }),
     ).toBe(true);
     expect(
-      isQualifiedBillPaymentDebit({ operationType: 'PAGAMENTO_FATURA', descriptionRaw: 'X' }),
+      isQualifiedBillPaymentDebit({
+        operationType: 'PAGAMENTO_FATURA',
+        descriptionRaw: 'Pagamento de fatura',
+      }),
     ).toBe(true);
     const weak: PaymentSignals[] = [
+      ...bb.out,
+      // The operation alone says some bill was paid, not which.
+      { operationType: 'PAGAMENTO_FATURA', descriptionRaw: 'X' },
       { descriptionRaw: 'Pagamento de fatura de energia', providerCategory: null },
       { descriptionRaw: 'Pagamento de fatura de energia', providerCategory: 'Transfers' },
       { descriptionRaw: 'Pix pagamento fatura', providerCategory: 'Transfers' },
@@ -651,6 +659,30 @@ describe('strong evidence: ambiguous destinations and bounded descriptors', () =
       status: 'PENDING',
     });
     expect(matchTransfers([out, card])).toEqual([]);
+  });
+});
+
+describe('a debit names the card it paid only by its bank descriptor', () => {
+  it('never pairs a boleto that names another issuer, whatever its category', () => {
+    // An Inter checking boleto paying a Nubank bill, and an unrelated Inter PENDING payment credit.
+    const boleto = {
+      descriptionRaw: 'Pagamento de boleto da fatura Nubank',
+      operationType: 'BOLETO',
+      providerCategory: 'Credit card payment',
+    };
+    expect(isQualifiedBillPaymentDebit(boleto)).toBe(false);
+    // "Credit card payment" alone says some card bill was paid, not which.
+    expect(isQualifiedBillPaymentDebit({ ...boleto, operationType: null })).toBe(false);
+    expect(isQualifiedBillPaymentDebit({ ...boleto, operationType: 'PAGAMENTO_FATURA' })).toBe(
+      false,
+    );
+    const out = row('checking-inter', '2026-12-03', -10_000, boleto);
+    const credit = row('card-inter', '2026-12-03', 10_000, interAuto ?? {}, { status: 'PENDING' });
+    expect(matchTransfers([out, credit])).toEqual([]);
+    // The bank's own descriptor under that category still qualifies.
+    expect(
+      isQualifiedBillPaymentDebit({ ...(interOut ?? {}), providerCategory: 'Credit card payment' }),
+    ).toBe(true);
   });
 });
 

@@ -13,8 +13,8 @@ import { foldText } from './text.js';
  *   "Transfers", Nubank as "Pagamento recebido" under "Credit card payment".
  *
  * Checking side: Inter "Pagamento efetuado - Pagamento Fatura", Nubank "Pagamento de fatura",
- * C6 "Pgto Fat Cartao C6" or a bare "C6 BANK" under "Loans", BB "Pagamento de Boleto" under
- * "Credit card payment".
+ * C6 "Pgto Fat Cartao C6" or a bare "C6 BANK" under "Loans". A boleto under "Credit card
+ * payment" (BB "Pagamento de Boleto") does not say which card it paid.
  */
 export interface PaymentSignals {
   descriptionRaw?: string | null;
@@ -143,18 +143,20 @@ interface Descriptor {
   categories: readonly string[];
 }
 
+/** Categories a bank's own bill payment debit comes under. */
+const DEBIT_CATEGORIES = ['', 'transfers', EXPLICIT_PAYMENT_CATEGORY];
 /** Bill payment debits: Inter (online, automatic debit), Nubank, C6. */
 const QUALIFIED_DEBITS: readonly Descriptor[] = [
   {
     text: /^pagamento efetuado - (pagamento fatura|fatura cartao inter)( - [a-z .']+)?$/,
-    categories: ['', 'transfers'],
+    categories: DEBIT_CATEGORIES,
   },
   {
     text: /^debito automatico fatura - debito automatico fatura( cartao inter)?$/,
-    categories: ['', 'transfers'],
+    categories: DEBIT_CATEGORIES,
   },
-  { text: /^pagamento de fatura$/, categories: ['', 'transfers'] },
-  { text: /^pgto fat cartao c6$/, categories: ['', 'transfers'] },
+  { text: /^pagamento de fatura$/, categories: DEBIT_CATEGORIES },
+  { text: /^pgto fat cartao c6$/, categories: DEBIT_CATEGORIES },
   // C6's own bill payment, tagged as a loan: only this bare text.
   { text: /^c6 bank$/, categories: ['loans'] },
 ];
@@ -175,17 +177,17 @@ const describedAs = (signals: PaymentSignals, descriptors: readonly Descriptor[]
 };
 
 /**
- * Whether a debit is strong evidence of paying a card bill: the bill payment operation, the
- * provider's "Credit card payment" category, a person's card_payment category, or a bank's
- * known bill payment description. Any other operation the provider reports vetoes the text, and
- * free text that only mentions a "fatura" never is.
+ * Whether a debit is strong evidence of paying its own bank login's card: a person's
+ * card_payment category, or a bank's known bill payment description (under no operation or the
+ * bill payment one). The operation and the "Credit card payment" category alone only say that
+ * some card bill was paid, perhaps another issuer's by boleto or Pix, so they never are. Any
+ * other operation the provider reports vetoes the text, and free text that only mentions a
+ * "fatura" never is.
  */
 export function isQualifiedBillPaymentDebit(signals: PaymentSignals): boolean {
-  const operation = signals.operationType?.toUpperCase() ?? '';
-  if (operation === 'PAGAMENTO_FATURA') return true;
-  if (fold(signals.providerCategory) === EXPLICIT_PAYMENT_CATEGORY) return true;
   if (chosenAsPayment(signals)) return true;
-  if (operation) return false;
+  const operation = signals.operationType?.toUpperCase() ?? '';
+  if (operation && operation !== 'PAGAMENTO_FATURA') return false;
   return describedAs(signals, QUALIFIED_DEBITS);
 }
 

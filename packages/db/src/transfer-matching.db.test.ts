@@ -214,6 +214,45 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
     }
   });
 
+  it('never pairs a boleto that names another issuer with this login card', async () => {
+    // An Inter checking boleto paid a Nubank bill; the Inter card has an unrelated PENDING
+    // payment credit of the same amount.
+    const legs = await db.transaction.findMany({
+      where: { id: { in: [ids.early ?? '', ids.credit ?? ''] } },
+    });
+    const checking = legs.find((leg) => leg.id === ids.early)?.accountId ?? '';
+    const card = legs.find((leg) => leg.id === ids.credit)?.accountId ?? '';
+    await db.transaction.deleteMany({});
+    const add = (accountId: string, amountCents: bigint, data: Record<string, unknown>) =>
+      db.transaction.create({
+        data: {
+          workspaceId,
+          accountId,
+          source: 'PROVIDER',
+          date: new Date('2026-12-03T00:00:00.000Z'),
+          amountCents,
+          descriptionRaw: String(data.descriptionRaw),
+          description: String(data.descriptionRaw),
+          ...data,
+        },
+      });
+    await add(checking, -10_000n, {
+      descriptionRaw: 'Pagamento de boleto da fatura Nubank',
+      operationType: 'BOLETO',
+      providerCategory: 'Credit card payment',
+    });
+    await add(card, 10_000n, {
+      descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+      providerCategory: 'Transfer - Internal',
+      status: 'PENDING',
+    });
+    const created = await withTenant(db, { workspaceId, userId: null }, (tx) =>
+      applyTransferMatching(tx, workspaceId, '2026-12-01', '2026-12-10', '2026-12-31'),
+    );
+    expect(created).toBe(0);
+    expect((await rows()).every((each) => each.transferPairId === null)).toBe(true);
+  });
+
   it('never pairs a row of a debit paired long before, whatever the window', async () => {
     const scope = { workspaceId, userId: null };
     await withTenant(db, scope, (tx) =>
