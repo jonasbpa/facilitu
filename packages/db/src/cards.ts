@@ -129,6 +129,7 @@ export async function loadCardStates(
         amountCents: true,
         description: true,
         descriptionRaw: true,
+        descriptionClean: true,
         merchantKey: true,
         categoryId: true,
         transferPairId: true,
@@ -737,6 +738,7 @@ async function loadPairLegs(
       isSplit: true,
       parentId: true,
       descriptionRaw: true,
+      descriptionClean: true,
       providerCategory: true,
       operationType: true,
       categorySource: true,
@@ -759,6 +761,7 @@ async function loadPairLegs(
       amountCents: centsFromDb(leg.amountCents),
       status: leg.status,
       descriptionRaw: leg.descriptionRaw,
+      descriptionClean: leg.descriptionClean,
       providerCategory: leg.providerCategory,
       operationType: leg.operationType,
       categoryKey: leg.category?.key ?? null,
@@ -877,6 +880,7 @@ export async function storedCardPairCounts(
           status: true,
           operationType: true,
           descriptionRaw: true,
+          descriptionClean: true,
         },
       })
     : [];

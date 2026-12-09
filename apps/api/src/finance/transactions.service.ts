@@ -538,6 +538,8 @@ export class TransactionsService {
               amountCents: centsToDb(part.amountCents),
               status: parent.status,
               descriptionRaw: parent.descriptionRaw,
+              descriptionClean: parent.descriptionClean,
+              descriptionIsFallback: parent.descriptionIsFallback,
               description: part.description ?? parent.description,
               merchantName: parent.merchantName,
               merchantKey: parent.merchantKey,

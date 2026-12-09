@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cardCreditKind,
   isBillPaymentOutflow,
+  isCardPaymentCorrection,
   isChargeReduction,
   isCardPaymentPair,
   isConfirmedCardPayment,
@@ -896,5 +897,50 @@ describe('a card identity whose copies disagree never pairs (round 17)', () => {
       providerId: 'credit-1',
     });
     expect(matchTransfers([d, c, copy])).toEqual([[d.id, c.id]]);
+  });
+});
+
+describe('raw and cleaned descriptions are both evidence (round 28)', () => {
+  it('reads refund and credit wording from either text', () => {
+    const credit = { descriptionRaw: 'Ajuste', providerCategory: 'Transfer - Internal' };
+    expect(isConfirmedCardPayment({ ...credit, descriptionClean: 'Ajuste' })).toBe(true);
+    for (const descriptionClean of ['Estorno tarifa', 'Crédito de atraso']) {
+      expect(isConfirmedCardPayment({ ...credit, descriptionClean })).toBe(false);
+      expect(isQualifiedCardPaymentCredit({ ...credit, descriptionClean })).toBe(false);
+      expect(cardCreditKind({ ...credit, descriptionClean })).toBe('NOT_PAYMENT');
+    }
+    expect(isChargeReduction({ ...credit, descriptionClean: 'Estorno tarifa' })).toBe(true);
+    expect(isChargeReduction({ ...credit, descriptionClean: 'Crédito de atraso' })).toBe(false);
+  });
+
+  it('never pairs a card credit whose cleaned text is a refund', () => {
+    const debit = row('checking-inter', '2026-12-07', -10_000, interOut ?? {});
+    const credit = row('card-inter', '2026-12-07', 10_000, interAuto ?? {});
+    expect(matchTransfers([debit, credit])).toEqual([[debit.id, credit.id]]);
+    expect(matchTransfers([debit, { ...credit, descriptionClean: 'Estorno tarifa' }])).toEqual([]);
+  });
+
+  it('takes one text as a correction only when the bank newly says payment', () => {
+    const read = {
+      text: 'Pagamento recebido',
+      previousText: 'Ajuste',
+      operationType: null,
+      previousOperationType: null,
+    };
+    const operation = { operationType: 'PAGAMENTO_FATURA' };
+    expect(isCardPaymentCorrection(read)).toBe(true);
+    expect(isCardPaymentCorrection({ ...read, previousText: null })).toBe(false);
+    expect(isCardPaymentCorrection({ ...read, previousText: 'PAGAMENTO RECEBIDO' })).toBe(false);
+    expect(isCardPaymentCorrection({ ...read, text: 'Ajuste de saldo' })).toBe(false);
+    expect(isCardPaymentCorrection({ ...read, previousText: null, ...operation })).toBe(true);
+    expect(
+      isCardPaymentCorrection({
+        ...read,
+        previousText: null,
+        ...operation,
+        previousOperationType: 'PAGAMENTO',
+      }),
+    ).toBe(false);
+    expect(isCardPaymentCorrection({ ...read, text: 'Estorno tarifa', ...operation })).toBe(false);
   });
 });

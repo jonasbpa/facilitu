@@ -157,22 +157,26 @@ export function pluggyAmountCents(
 const cents = (value: number | null | undefined) =>
   value === null || value === undefined ? null : toCents(value);
 
-/** Maps Pluggy objects to the provider-neutral shapes. Exported for tests. */
 /**
- * The transaction's description: the raw one, else Pluggy's cleaned one. A blank raw description
- * or the placeholder is no description, so a populated fallback wins; only when neither says
- * anything is it the placeholder, which sync reads as omitted and keeps what it knows.
+ * The transaction's two descriptions, kept apart: sync merges each on its own. A blank text or
+ * the placeholder is no text. `descriptionRaw` falls back to the cleaned text, and says so; only
+ * when neither has text is it the placeholder.
  */
-function descriptionOf(transaction: Pick<PluggyTransaction, 'descriptionRaw' | 'description'>) {
+function descriptionsOf(transaction: Pick<PluggyTransaction, 'descriptionRaw' | 'description'>) {
   const usable = (text: string | null | undefined) => {
     const trimmed = text?.trim();
-    return trimmed && trimmed !== MISSING_DESCRIPTION ? trimmed : undefined;
+    return trimmed && trimmed !== MISSING_DESCRIPTION ? trimmed : null;
   };
-  return (
-    usable(transaction.descriptionRaw) ?? usable(transaction.description) ?? MISSING_DESCRIPTION
-  );
+  const raw = usable(transaction.descriptionRaw);
+  const clean = usable(transaction.description);
+  return {
+    descriptionRaw: raw ?? clean ?? MISSING_DESCRIPTION,
+    descriptionClean: clean,
+    descriptionIsFallback: raw === null,
+  };
 }
 
+/** Maps Pluggy objects to the provider-neutral shapes. Exported for tests. */
 export const pluggyMappers = {
   item(item: PluggyItem): ProviderItem {
     const status = statusMap[item.status ?? ''] ?? 'ERROR';
@@ -217,7 +221,7 @@ export const pluggyMappers = {
       date: todayIn(HOUSEHOLD_TIME_ZONE, new Date(transaction.date)),
       amountCents: pluggyAmountCents(transaction.amount, transaction.type, type),
       status: transaction.status === 'PENDING' ? 'PENDING' : 'POSTED',
-      descriptionRaw: descriptionOf(transaction),
+      ...descriptionsOf(transaction),
       merchantName: transaction.merchant?.name || transaction.merchant?.businessName || null,
       providerCategory: transaction.category ?? null,
       operationType: transaction.operationType || null,

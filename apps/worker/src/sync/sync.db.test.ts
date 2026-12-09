@@ -23,6 +23,7 @@ import {
   type SyncRequest,
 } from '../provider/connector.js';
 import { ConnectorRegistry } from '../provider/connector-registry.js';
+import { pluggyMappers } from '../provider/pluggy.connector.js';
 import type { RealtimePublisher } from '../realtime/realtime.publisher.js';
 import { SyncService } from './sync.service.js';
 
@@ -48,6 +49,8 @@ const tx = (
   amountCents: -8990,
   status: 'POSTED',
   descriptionRaw: 'SUPERMERCADO DIA',
+  descriptionClean: null,
+  descriptionIsFallback: false,
   merchantName: null,
   providerCategory: 'Groceries',
   operationType: null,
@@ -1348,6 +1351,103 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
       (await db.transaction.findFirstOrThrow({ where: { externalId: 'card-credit' } }))
         .operationType,
     ).toBe('CASHBACK');
+  });
+
+  describe('raw and cleaned descriptions, from Pluggy payload to bill', () => {
+    type Payload = Parameters<typeof pluggyMappers.transaction>[0];
+    const REFUND = 'Estorno tarifa';
+    /** Syncs one R$100 POSTED card credit and returns what the bills count as paid. */
+    const paidAfter = async (payload: Partial<Payload>) => {
+      provider.transactions = {
+        'acc-card': [
+          pluggyMappers.transaction(
+            {
+              id: 'card-credit',
+              providerId: 'pid-credit',
+              date: `${recent(2)}T12:00:00.000Z`,
+              amount: -100,
+              type: 'CREDIT',
+              status: 'POSTED',
+              category: 'Transfer - Internal',
+              ...payload,
+            },
+            'CREDIT_CARD',
+          ),
+        ],
+      };
+      expect(await sync.syncConnection(connectionId, 'MANUAL')).toMatchObject({
+        status: 'SUCCEEDED',
+      });
+      const { states } = await withTenant(db, { workspaceId, userId: null }, (t) =>
+        loadCardStates(t, workspaceId, todayIn()),
+      );
+      return states.flatMap((state) => state.bills).reduce((sum, bill) => sum + bill.paidCents, 0);
+    };
+    const stored = () => db.transaction.findFirstOrThrow({ where: { externalId: 'card-credit' } });
+
+    for (const blank of ['   ', '-']) {
+      const label = JSON.stringify(blank);
+
+      it(`keeps a raw refund when the raw text becomes ${label} and the cleaned one stays`, async () => {
+        const full = { descriptionRaw: REFUND, description: 'Ajuste' };
+        expect(await paidAfter(full)).toBe(0);
+        expect(await paidAfter({ ...full, descriptionRaw: blank })).toBe(0);
+        // Repeating the partial read never wears the refund out.
+        expect(await paidAfter({ ...full, descriptionRaw: blank })).toBe(0);
+        expect((await stored()).descriptionRaw).toBe(REFUND);
+        expect(await paidAfter(full)).toBe(0);
+      });
+
+      for (const before of [undefined, 'Ajuste', 'Pagamento recebido']) {
+        it(`takes an explicit payment correction with raw text ${label}, cleaned before: ${String(before)}`, async () => {
+          expect(await paidAfter({ descriptionRaw: REFUND, description: before })).toBe(0);
+          const corrected = {
+            descriptionRaw: blank,
+            description: 'Pagamento recebido',
+            operationType: 'PAGAMENTO_FATURA',
+          };
+          expect(await paidAfter(corrected)).toBe(10000);
+          expect(await paidAfter(corrected)).toBe(10000);
+          // The bank names the refund again: its raw text is explicit and wins.
+          expect(await paidAfter({ ...corrected, descriptionRaw: REFUND })).toBe(0);
+        });
+      }
+    }
+
+    it('keeps a raw refund when both texts said so and only the cleaned one turns neutral', async () => {
+      expect(await paidAfter({ descriptionRaw: REFUND, description: REFUND })).toBe(0);
+      expect(await paidAfter({ descriptionRaw: ' ', description: 'Ajuste' })).toBe(0);
+      expect(await paidAfter({ descriptionRaw: ' ', description: 'Ajuste de saldo' })).toBe(0);
+    });
+
+    it('keeps a refund stored before the cleaned text was', async () => {
+      expect(await paidAfter({ descriptionRaw: REFUND, description: 'Pagamento recebido' })).toBe(
+        0,
+      );
+      await db.$executeRaw`UPDATE "Transaction" SET "descriptionClean" = NULL, "descriptionIsFallback" = false`;
+      expect(await paidAfter({ descriptionRaw: ' ', description: 'Pagamento recebido' })).toBe(0);
+    });
+
+    it('takes a cleaned text the bank changed to its own payment wording', async () => {
+      expect(await paidAfter({ descriptionRaw: REFUND, description: 'Ajuste' })).toBe(0);
+      expect(await paidAfter({ descriptionRaw: ' ', description: 'Pagamento recebido' })).toBe(
+        10000,
+      );
+    });
+
+    it('reads a refund from the cleaned text too, and keeps it when that text is omitted', async () => {
+      expect(await paidAfter({ descriptionRaw: 'Ajuste', description: REFUND })).toBe(0);
+      expect(await paidAfter({ descriptionRaw: 'Ajuste' })).toBe(0);
+      expect(await paidAfter({ descriptionRaw: 'Ajuste', description: 'Ajuste' })).toBe(10000);
+    });
+
+    it('follows the cleaned text of a row the bank never gave a raw one', async () => {
+      await paidAfter({ description: 'Ajuste' });
+      await paidAfter({ description: 'Ajuste de saldo' });
+      expect((await stored()).descriptionRaw).toBe('Ajuste de saldo');
+      await paidAfter({});
+      expect((await stored()).descriptionRaw).toBe('Ajuste de saldo');
+    });
   });
 
   it('restores an ignored PENDING row the provider returns again', async () => {

@@ -207,6 +207,7 @@ export async function applyTransferMatching(
       amountCents: true,
       status: true,
       descriptionRaw: true,
+      descriptionClean: true,
       providerCategory: true,
       operationType: true,
       categoryId: true,
@@ -265,6 +266,7 @@ export async function applyTransferMatching(
             amountCents: true,
             status: true,
             descriptionRaw: true,
+            descriptionClean: true,
             operationType: true,
           },
         });
@@ -279,6 +281,7 @@ export async function applyTransferMatching(
       date: toDateOnly(row.date),
       amountCents: Number(row.amountCents),
       descriptionRaw: row.descriptionRaw,
+      descriptionClean: row.descriptionClean,
       providerCategory: row.providerCategory,
       operationType: row.operationType,
       categoryKey: row.category?.key ?? null,

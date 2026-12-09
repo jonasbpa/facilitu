@@ -18,6 +18,8 @@ import { foldText } from './text.js';
  */
 export interface PaymentSignals {
   descriptionRaw?: string | null;
+  /** The provider's cleaned text, kept apart: refund or credit wording in either one counts. */
+  descriptionClean?: string | null;
   /** Provider category name (Pluggy's English taxonomy). */
   providerCategory?: string | null;
   /**
@@ -68,6 +70,9 @@ const BILL_PAYMENT_TEXT =
   /fatura|pgto fat|pagto fat|pag(amento|to)? (de )?cart(ao)? de credito|pagamento (de )?cartao/;
 
 const fold = (value: string | null | undefined) => (value ? foldText(value) : '');
+/** Whether the raw or the cleaned description has this wording. */
+const eitherText = (signals: PaymentSignals, wording: RegExp) =>
+  wording.test(fold(signals.descriptionRaw)) || wording.test(fold(signals.descriptionClean));
 const chosenAsPayment = (signals: PaymentSignals) =>
   signals.categoryKey === 'card_payment' && signals.categorySource === 'USER';
 
@@ -78,9 +83,8 @@ const chosenAsPayment = (signals: PaymentSignals) =>
 function vetoesPayment(signals: PaymentSignals): boolean {
   const operation = signals.operationType?.toUpperCase() ?? '';
   if (CARD_NOT_PAYMENT_OPERATIONS.has(operation)) return true;
-  const text = fold(signals.descriptionRaw);
-  if (REFUND_TEXT.test(text)) return true;
-  if (CREDIT_TEXT.test(text) && !CARD_PAYMENT_OPERATIONS.has(operation)) return true;
+  if (eitherText(signals, REFUND_TEXT)) return true;
+  if (eitherText(signals, CREDIT_TEXT) && !CARD_PAYMENT_OPERATIONS.has(operation)) return true;
   return FEE_CATEGORIES.has(fold(signals.providerCategory));
 }
 
@@ -94,15 +98,14 @@ export function cardCreditKind(signals: PaymentSignals): CardCreditKind {
   if (CARD_NOT_PAYMENT_OPERATIONS.has(operation)) return 'NOT_PAYMENT';
   if (CARD_PAYMENT_OPERATIONS.has(operation)) return 'PAYMENT';
   const category = fold(signals.providerCategory);
-  const text = fold(signals.descriptionRaw);
   // The provider's explicit payment category, or a person's choice, beats the text ("Crédito de
   // pagamento de fatura").
   if (category === EXPLICIT_PAYMENT_CATEGORY || chosenAsPayment(signals)) return 'PAYMENT';
-  if (NOT_PAYMENT_TEXT.test(text)) return 'NOT_PAYMENT';
+  if (eitherText(signals, NOT_PAYMENT_TEXT)) return 'NOT_PAYMENT';
   if (CARD_PAYMENT_CATEGORIES.has(category)) return 'PAYMENT';
   if (FEE_CATEGORIES.has(category)) return 'NOT_PAYMENT';
   if (signals.categoryKey === 'card_payment') return 'PAYMENT';
-  if (CARD_PAYMENT_TEXT.test(text)) return 'PAYMENT';
+  if (eitherText(signals, CARD_PAYMENT_TEXT)) return 'PAYMENT';
   return 'UNKNOWN';
 }
 
@@ -120,7 +123,7 @@ const CHARGE_REDUCTION_TEXT = /estorno|refund|reembolso|devolucao|cashback|charg
 export function isChargeReduction(signals: PaymentSignals): boolean {
   const operation = signals.operationType?.toUpperCase() ?? '';
   if (operation) return CHARGE_REDUCTION_OPERATIONS.has(operation);
-  return CHARGE_REDUCTION_TEXT.test(fold(signals.descriptionRaw));
+  return eitherText(signals, CHARGE_REDUCTION_TEXT);
 }
 
 /**
@@ -242,6 +245,30 @@ export function isQualifiedCardPaymentCredit(signals: PaymentSignals): boolean {
   if (chosenAsPayment(signals)) return true;
   if (operation) return false;
   return describedAs(signals, QUALIFIED_CREDITS);
+}
+
+/**
+ * Whether a read that carries only one of a credit's two descriptions (raw or cleaned) corrects
+ * it into a payment, so the omitted one is out of date: the text has no refund or credit wording,
+ * and either the read newly reports a payment operation, or the bank changed this same text to a
+ * known card payment description. Text that was already there, or whose earlier value is not
+ * known, is no correction.
+ */
+export function isCardPaymentCorrection(read: {
+  text: string;
+  previousText: string | null;
+  operationType: string | null;
+  previousOperationType: string | null;
+}): boolean {
+  if (NOT_PAYMENT_TEXT.test(fold(read.text))) return false;
+  const pays = (operation: string | null) =>
+    CARD_PAYMENT_OPERATIONS.has(operation?.toUpperCase() ?? '');
+  if (pays(read.operationType) && !pays(read.previousOperationType)) return true;
+  return (
+    read.previousText !== null &&
+    fold(read.previousText) !== fold(read.text) &&
+    describedAs({ descriptionRaw: read.text }, QUALIFIED_CREDITS)
+  );
 }
 
 /** An outflow the bank tags as a loan: C6 tags its own bill payments this way. */

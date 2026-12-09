@@ -32,7 +32,6 @@ import { DB } from '../db/db.module.js';
 import {
   type ConnectionReader,
   type ConnectorCapabilities,
-  MISSING_DESCRIPTION,
   ProviderError,
   type ProviderAccountRef,
   type ProviderTransaction,
@@ -41,6 +40,7 @@ import {
 } from '../provider/connector.js';
 import { ConnectorRegistry } from '../provider/connector-registry.js';
 import { RealtimePublisher } from '../realtime/realtime.publisher.js';
+import { mergeDescriptions } from './descriptions.js';
 
 export interface SyncOutcome {
   status: 'SUCCEEDED' | 'FAILED' | 'SKIPPED';
@@ -422,6 +422,8 @@ export class SyncService {
         date: true,
         status: true,
         descriptionRaw: true,
+        descriptionClean: true,
+        descriptionIsFallback: true,
         description: true,
         merchantName: true,
         providerCategory: true,
@@ -460,6 +462,8 @@ export class SyncService {
             amountCents: centsToDb(row.amountCents),
             status: row.status,
             descriptionRaw: row.descriptionRaw,
+            descriptionClean: row.descriptionClean,
+            descriptionIsFallback: row.descriptionIsFallback,
             merchantName: row.merchantName,
             providerCategory: row.providerCategory,
             operationType: row.operationType,
@@ -484,10 +488,7 @@ export class SyncService {
       // because one read was partial). A new value the bank sends still replaces it.
       const row: ProviderTransaction = {
         ...read,
-        descriptionRaw:
-          read.descriptionRaw === MISSING_DESCRIPTION
-            ? current.descriptionRaw
-            : read.descriptionRaw,
+        ...mergeDescriptions(current, read),
         merchantName: read.merchantName ?? current.merchantName,
         providerCategory: read.providerCategory ?? current.providerCategory,
         operationType: read.operationType ?? current.operationType,
@@ -509,6 +510,8 @@ export class SyncService {
         current.status === row.status &&
         current.operationType === row.operationType &&
         current.providerId === row.providerId &&
+        current.descriptionClean === row.descriptionClean &&
+        current.descriptionIsFallback === row.descriptionIsFallback &&
         current.replacedById === null
       ) {
         continue;
@@ -522,6 +525,8 @@ export class SyncService {
           operationType: row.operationType,
           providerId: row.providerId,
           providerBillId: row.providerBillId,
+          descriptionClean: row.descriptionClean,
+          descriptionIsFallback: row.descriptionIsFallback,
           ...(textChanged || flipped ? refreshedText(current, row, accountId, context) : {}),
         },
       });

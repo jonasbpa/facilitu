@@ -62,7 +62,12 @@ export interface ProviderTransaction {
   /** Our sign convention: negative = money out. */
   amountCents: number;
   status: 'PENDING' | 'POSTED';
+  /** The bank's raw text, else the cleaned one, else `MISSING_DESCRIPTION`. */
   descriptionRaw: string;
+  /** The provider's own cleaned text, null when it sent none. */
+  descriptionClean: string | null;
+  /** Whether `descriptionRaw` is not the bank's raw text, because this read had none. */
+  descriptionIsFallback: boolean;
   merchantName: string | null;
   providerCategory: string | null;
   /** Provider operation type (Pluggy `operationType`), when reported. */

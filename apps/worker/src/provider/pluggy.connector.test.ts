@@ -162,6 +162,29 @@ describe('pluggyMappers', () => {
     expect(map(undefined, undefined)).toBe('-');
   });
 
+  it('keeps the raw and the cleaned description apart', () => {
+    const map = (texts: { descriptionRaw?: string; description?: string }) =>
+      pluggyMappers.transaction(
+        { id: 't', date: '2026-11-04T12:00:00.000Z', amount: 100, type: 'CREDIT', ...texts },
+        'CREDIT_CARD',
+      );
+    expect(map({ descriptionRaw: 'Estorno tarifa', description: ' Ajuste ' })).toMatchObject({
+      descriptionRaw: 'Estorno tarifa',
+      descriptionClean: 'Ajuste',
+      descriptionIsFallback: false,
+    });
+    expect(map({ descriptionRaw: '-', description: 'Ajuste' })).toMatchObject({
+      descriptionRaw: 'Ajuste',
+      descriptionClean: 'Ajuste',
+      descriptionIsFallback: true,
+    });
+    expect(map({ descriptionRaw: ' ', description: '-' })).toMatchObject({
+      descriptionRaw: '-',
+      descriptionClean: null,
+      descriptionIsFallback: true,
+    });
+  });
+
   it('reports a missing balance as null, never zero', () => {
     expect(pluggyMappers.account({ id: 'a', type: 'BANK', balance: null }).balance).toBeNull();
     expect(pluggyMappers.account({ id: 'a', type: 'BANK' }).balance).toBeNull();
