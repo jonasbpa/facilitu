@@ -7,7 +7,7 @@ import {
   transactionPageSchema,
   transactionSchema,
 } from '@facilitu/contracts';
-import { withTenant } from '@facilitu/db';
+import { ensureSystemCategories, lockTransferPairs, type Tx, withTenant } from '@facilitu/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -499,6 +499,62 @@ describe.skipIf(!hasServices)('finance api (PostgreSQL + Redis)', () => {
     expect((await ana.upload('/api/imports', form)).body).toMatchObject({
       code: 'IMPORT_UNREADABLE',
     });
+  });
+
+  it('never deadlocks a first import with a sync creating the same categories', async () => {
+    // A fresh workspace has no system categories yet. The import creates them; while it runs, a
+    // sync takes the transfer-pair lock and creates them too. Both take the lock first, so one
+    // waits for the other instead of each holding what the other needs.
+    const card = await account(ana, { type: 'CREDIT_CARD', name: 'Cartão' });
+    const { workspaceId } = await t.prisma.account.findUniqueOrThrow({ where: { id: card.id } });
+    const ofx = [
+      'OFXHEADER:100',
+      '',
+      '<OFX><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><BANKTRANLIST>',
+      '<STMTTRN><DTPOSTED>20261102<TRNAMT>-55.90<FITID>n1<MEMO>NETFLIX.COM</STMTTRN>',
+      '</BANKTRANLIST></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>',
+    ].join('\n');
+    const original = t.prisma.tenant.bind(t.prisma);
+    let sync: Promise<unknown> | undefined;
+    t.prisma.tenant = ((scope, run, options) =>
+      original(
+        scope,
+        (tx) => {
+          const transaction = new Proxy(tx.transaction, {
+            get(target, key, receiver) {
+              if (key !== 'createMany') return Reflect.get(target, key, receiver) as unknown;
+              return async (args: Parameters<typeof target.createMany>[0]) => {
+                const created = await target.createMany(args);
+                sync = withTenant(t.prisma, { workspaceId, userId: null }, async (other) => {
+                  await lockTransferPairs(other, workspaceId);
+                  await ensureSystemCategories(other, workspaceId);
+                });
+                await new Promise((resolve) => setTimeout(resolve, 300));
+                return created;
+              };
+            },
+          });
+          return run(
+            new Proxy(tx, {
+              get: (target, key, receiver) =>
+                key === 'transaction'
+                  ? transaction
+                  : (Reflect.get(target, key, receiver) as unknown),
+            }) as Tx,
+          );
+        },
+        options,
+      )) as typeof t.prisma.tenant;
+    try {
+      const form = new FormData();
+      form.set('accountId', card.id);
+      form.set('file', new Blob([ofx]), 'fatura.ofx');
+      const response = await ana.upload('/api/imports', form);
+      expect(response.status).toBe(201);
+      await expect(sync).resolves.toBeUndefined();
+    } finally {
+      t.prisma.tenant = original;
+    }
   });
 
   it('exports the filtered list as a pt-BR CSV', async () => {
