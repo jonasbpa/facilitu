@@ -153,58 +153,26 @@ services:
     tmpfs: [/tmp]
     networks: [web]
 
-  # Optional encrypted database backups (SELF_HOSTING.md#backups). Off unless the backup profile
-  # is enabled (COMPOSE_PROFILES=backup) or the service is named on the command line. Plaintext
-  # dumps live only in the private tmpfs at /work; only age-encrypted archives leave it.
+  # Optional encrypted database backups with the shared db-backup image (SELF_HOSTING.md#backups).
+  # Off unless .env sets COMPOSE_PROFILES=backup. Its target, age recipient and alert settings live
+  # in backup.env next to this file, so no other service sees them. Plaintext dumps only exist in
+  # the tmpfs while a run lasts.
   backup:
     <<: *service
-    image: facilitu-backup:current
+    image: ghcr.io/jonasbpa/db-backup:0.1.0
     profiles: [backup]
+    env_file: backup.env
     environment:
+      BACKUP_NAME: facilitu
       PGHOST: postgres
-      # A dump-only role (SELF_HOSTING.md#backups) keeps the owner's credential out of this
-      # container; without one it falls back to the database owner.
+      # A dump-only role (SELF_HOSTING.md#use-a-dump-only-database-role) keeps the owner's
+      # credential out of this container; without one it connects as the database owner.
       PGUSER: ${BACKUP_PGUSER:-${POSTGRES_USER:?}}
       PGPASSWORD: ${BACKUP_PGPASSWORD:-${POSTGRES_PASSWORD:?}}
-      PGDATABASE: ${POSTGRES_DB:?}
-      BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-05:35}
-      BACKUP_RUN_ON_START: ${BACKUP_RUN_ON_START:-false}
-      AGE_RECIPIENTS: ${AGE_RECIPIENTS:-}
-      BACKUP_TARGET: ${BACKUP_TARGET:-s3}
-      BACKUP_S3_PROVIDER: ${BACKUP_S3_PROVIDER:-Other}
-      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
-      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
-      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
-      BACKUP_PREFIX: ${BACKUP_PREFIX:-}
-      BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
-      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
-      BACKUP_LOCAL_DIR: /backups
-      BACKUP_WEEKLY_DAY: ${BACKUP_WEEKLY_DAY:-1}
-      BACKUP_MONTHLY_DAY: ${BACKUP_MONTHLY_DAY:-1}
-      BACKUP_PRUNE: ${BACKUP_PRUNE:-false}
-      BACKUP_KEEP_DAILY_DAYS: ${BACKUP_KEEP_DAILY_DAYS:-7}
-      BACKUP_KEEP_WEEKLY_DAYS: ${BACKUP_KEEP_WEEKLY_DAYS:-28}
-      BACKUP_KEEP_MONTHLY_DAYS: ${BACKUP_KEEP_MONTHLY_DAYS:-184}
-      BACKUP_VERIFY: ${BACKUP_VERIFY:-download}
-      BACKUP_ZSTD_LEVEL: ${BACKUP_ZSTD_LEVEL:-10}
-      BACKUP_PG_LOCK_TIMEOUT: ${BACKUP_PG_LOCK_TIMEOUT:-5s}
-      BACKUP_RETRIES: ${BACKUP_RETRIES:-3}
-      BACKUP_RETRY_DELAY: ${BACKUP_RETRY_DELAY:-60}
-      BACKUP_MAX_RUNTIME: ${BACKUP_MAX_RUNTIME:-3600}
-      BACKUP_WARN_ARCHIVE_BYTES: ${BACKUP_WARN_ARCHIVE_BYTES:-100000000}
-      BACKUP_MAX_ARCHIVE_BYTES: ${BACKUP_MAX_ARCHIVE_BYTES:-225000000}
-      BACKUP_MAX_TARGET_BYTES: ${BACKUP_MAX_TARGET_BYTES:-6000000000}
-      # Off by default: Redis holds BullMQ queues and caches the app rebuilds (SELF_HOSTING.md).
-      BACKUP_REDIS_RDB: ${BACKUP_REDIS_RDB:-false}
-      BACKUP_REDIS_HOST: redis
-      HC_PING_URL: ${HC_PING_URL:-}
-      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
     read_only: true
     tmpfs:
-      - /work:size=${BACKUP_TMPFS_SIZE:-1g},mode=0700,uid=10001,gid=10001
-    volumes:
-      # Used only with BACKUP_TARGET=local; a bind mount in an override can replace it.
-      - backup-local:/backups
+      - /tmp:size=1g,mode=1777
+    cap_drop: [ALL]
     networks: [backend, egress]
     depends_on:
       postgres:
@@ -213,7 +181,7 @@ services:
 networks:
   # No internet access for PostgreSQL and Redis. The api and worker also join egress to call
   # external APIs (Pluggy, email) and, for the api, to publish its loopback port. The optional
-  # backup service joins egress to upload archives and send alerts.
+  # backup service joins egress to upload archives and ping its monitor.
   backend:
     internal: true
   egress: {}
@@ -222,4 +190,3 @@ networks:
 volumes:
   postgres-data:
   redis-data:
-  backup-local:

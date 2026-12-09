@@ -4,8 +4,3 @@ updates:
     directory: /
     schedule:
       interval: weekly
-  # The backup image's digest-pinned Alpine base.
-  - package-ecosystem: docker
-    directory: /deploy/backup
-    schedule:
-      interval: weekly

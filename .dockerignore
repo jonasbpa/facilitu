@@ -10,6 +10,7 @@
 **/.env
 **/.env.*
 !**/.env.example
+**/backup.env
 .git
 .github
 .vscode

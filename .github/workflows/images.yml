@@ -1,10 +1,10 @@
 name: Images
 
-# Builds the api, worker, migrate, web and backup images of a release for linux/amd64 and
-# linux/arm64 and pushes them to GHCR as ghcr.io/<owner>/facilitu-<service>:<version> (and :latest
-# for the newest release). Each architecture builds on a native runner; a merge job joins them
-# into one multi-arch tag and attests its build provenance, and a last job lists the images in the
-# release notes.
+# Builds the api, worker, migrate and web images of a release for linux/amd64 and linux/arm64 and
+# pushes them to GHCR as ghcr.io/<owner>/facilitu-<service>:<version> (and :latest for the newest
+# release). Each architecture builds on a native runner; a merge job joins them into one
+# multi-arch tag and attests its build provenance, and a last job lists the images in the release
+# notes.
 #
 # A release published by Release Please with its GitHub App token, or by hand, runs this through
 # the release event. Without the app, release.yml calls it directly, because a release created with
@@ -180,36 +180,18 @@ jobs:
           outputs: type=image,name=${{ env.REGISTRY }}/facilitu-web,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=release-${{ matrix.arch }}
 
-      # The optional backup service (SELF_HOSTING.md#backups) has its own small context.
-      - id: backup
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: deploy/backup
-          file: deploy/backup/Dockerfile
-          platforms: ${{ env.PLATFORM }}
-          build-args: VERSION=${{ env.VERSION }}
-          labels: |
-            ${{ steps.labels.outputs.value }}
-            org.opencontainers.image.title=facilitu-backup
-            org.opencontainers.image.description=Facilitu encrypted database backups (pg_dump, age, rclone)
-          outputs: type=image,name=${{ env.REGISTRY }}/facilitu-backup,push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=release-backup-${{ matrix.arch }}
-          cache-to: type=gha,scope=release-backup-${{ matrix.arch }},mode=max
-
       - name: Record digests
         env:
           API: ${{ steps.api.outputs.digest }}
           WORKER: ${{ steps.worker.outputs.digest }}
           MIGRATE: ${{ steps.migrate.outputs.digest }}
           WEB: ${{ steps.web.outputs.digest }}
-          BACKUP: ${{ steps.backup.outputs.digest }}
         run: |
           mkdir -p "$RUNNER_TEMP/digests"
           printf '%s' "$API" > "$RUNNER_TEMP/digests/api"
           printf '%s' "$WORKER" > "$RUNNER_TEMP/digests/worker"
           printf '%s' "$MIGRATE" > "$RUNNER_TEMP/digests/migrate"
           printf '%s' "$WEB" > "$RUNNER_TEMP/digests/web"
-          printf '%s' "$BACKUP" > "$RUNNER_TEMP/digests/backup"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -230,7 +212,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        service: [api, worker, migrate, web, backup]
+        service: [api, worker, migrate, web]
     env:
       IMAGE: ${{ needs.prepare.outputs.registry }}/facilitu-${{ matrix.service }}
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -310,22 +292,14 @@ jobs:
             echo "Multi-arch images on GitHub Container Registry. Run them with [\`deploy/compose.release.yml\`]($SOURCE/blob/$TAG/deploy/compose.release.yml) as described in [SELF_HOSTING.md]($SOURCE/blob/$TAG/SELF_HOSTING.md#run-a-released-version)."
           } > "$section"
 
-          for service in api worker migrate web backup; do
+          for service in api worker migrate web; do
             name="facilitu-$service"
             repo="${REGISTRY#ghcr.io/}/$name"
             token=$(curl -fsS "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token)
-            status=$(curl -sS -o "$RUNNER_TEMP/index.json" -w '%{http_code}' \
+            curl -fsS -o "$RUNNER_TEMP/index.json" \
               -H "Authorization: Bearer $token" \
               -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
-              "https://ghcr.io/v2/$repo/manifests/$VERSION")
-            # Releases from before the optional backup image have none; any other gap is an error.
-            if [ "$service" = backup ] && [ "$status" = 404 ]; then
-              continue
-            fi
-            if [ "$status" != 200 ]; then
-              echo "Manifest lookup for $name:$VERSION returned HTTP $status" >&2
-              exit 1
-            fi
+              "https://ghcr.io/v2/$repo/manifests/$VERSION"
             # The digest of a manifest is the sha256 of its exact bytes.
             digest="sha256:$(sha256sum "$RUNNER_TEMP/index.json" | cut -d' ' -f1)"
             platforms=$(jq -r '[.manifests[].platform | select(. != null and .os != "unknown")
