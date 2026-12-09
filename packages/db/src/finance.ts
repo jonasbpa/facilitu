@@ -159,6 +159,7 @@ export async function applyTransferMatching(
       descriptionRaw: true,
       providerCategory: true,
       operationType: true,
+      categoryId: true,
       categorySource: true,
       merchantKey: true,
       providerId: true,
@@ -223,7 +224,8 @@ export async function applyTransferMatching(
     const transferPairId = randomUUID();
     // Both legs or neither: a leg another writer paired, hid, split or changed meanwhile (a
     // person's edit takes no pair lock) fails the whole run. Each leg must still be the row
-    // that was matched: unpaired, shown, unsplit, same account, date and amount.
+    // that was matched: unpaired, shown, unsplit, same account, date, amount and category (a
+    // person's card_payment category may be its only evidence).
     const { count } = await tx.transaction.updateMany({
       where: {
         transferPairId: null,
@@ -238,6 +240,8 @@ export async function applyTransferMatching(
                   accountId: leg.accountId,
                   date: leg.date,
                   amountCents: leg.amountCents,
+                  categoryId: leg.categoryId,
+                  categorySource: leg.categorySource,
                 },
               ]
             : [],

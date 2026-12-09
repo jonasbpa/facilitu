@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { loadCardStates } from './cards.js';
 import { createDbClient } from './client.js';
-import { applyTransferMatching } from './finance.js';
+import { applyTransferMatching, ensureSystemCategories } from './finance.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { withTenant } from './tenant.js';
 import { prepareTestDatabase, testDatabaseUrl, truncateAll } from './testing.js';
@@ -147,6 +147,78 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
     });
     await expect(run).rejects.toThrow('TRANSFER_PAIR_CONFLICT');
     expect((await rows()).every((each) => each.transferPairId === null)).toBe(true);
+  });
+
+  it('never pairs a debit whose category a person cleared while the run was matching', async () => {
+    // The debit's only payment evidence is a person's card_payment category. The run reads its
+    // candidates; before it writes, the person clears that category (another transaction, which
+    // commits). The run must neither pair it nor overwrite the edit.
+    const card = (await db.transaction.findFirst({ where: { id: ids.credit ?? '' } }))?.accountId;
+    const checking = (await db.transaction.findFirst({ where: { id: ids.early ?? '' } }))
+      ?.accountId;
+    const categories = await withTenant(db, { workspaceId, userId: null }, (tx) =>
+      ensureSystemCategories(tx, workspaceId),
+    );
+    const debit = await db.transaction.create({
+      data: {
+        workspaceId,
+        accountId: checking ?? '',
+        source: 'MANUAL',
+        date: new Date('2026-12-20T00:00:00.000Z'),
+        amountCents: -7_000n,
+        descriptionRaw: 'Pix enviado',
+        description: 'Pix enviado',
+        categoryId: categories.get('card_payment') ?? null,
+        categorySource: 'USER',
+      },
+    });
+    const credit = await db.transaction.create({
+      data: {
+        workspaceId,
+        accountId: card ?? '',
+        source: 'MANUAL',
+        date: new Date('2026-12-20T00:00:00.000Z'),
+        amountCents: 7_000n,
+        status: 'PENDING',
+        descriptionRaw: 'Pagamento recebido',
+        description: 'Pagamento recebido',
+      },
+    });
+    const scope = { workspaceId, userId: null };
+    const run = withTenant(db, scope, (tx) => {
+      let first = true;
+      const transaction = new Proxy(tx.transaction, {
+        get(target, key, receiver) {
+          if (key !== 'findMany') return Reflect.get(target, key, receiver) as unknown;
+          return async (args: Parameters<typeof target.findMany>[0]) => {
+            const found = await target.findMany(args);
+            if (first) {
+              first = false;
+              // What TransactionsService.update writes when a person clears the category.
+              await db.transaction.update({
+                where: { id: debit.id },
+                data: { categoryId: null, categorySource: null },
+              });
+            }
+            return found;
+          };
+        },
+      });
+      const paused = new Proxy(tx, {
+        get: (target, key, receiver) =>
+          key === 'transaction' ? transaction : (Reflect.get(target, key, receiver) as unknown),
+      });
+      return applyTransferMatching(paused, workspaceId, '2026-12-18', '2026-12-22', '2026-12-31');
+    });
+    await expect(run).rejects.toThrow('TRANSFER_PAIR_CONFLICT');
+    const after = await db.transaction.findMany({
+      where: { id: { in: [debit.id, credit.id] } },
+      select: { transferPairId: true, categoryId: true, categorySource: true },
+    });
+    expect(after.every((each) => each.transferPairId === null)).toBe(true);
+    expect(after.every((each) => each.categoryId === null && each.categorySource === null)).toBe(
+      true,
+    );
   });
 
   it('never pairs a card payment on a login with more than one card', async () => {
