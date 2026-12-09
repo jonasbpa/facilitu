@@ -5,10 +5,11 @@ import {
   billOfMonth,
   billStatus,
   type CardDays,
+  type CardPaymentLeg,
   cardCreditKind,
   carryOverpayments,
+  isCardPaymentPair,
   isStructuredCardPayment,
-  matchCopies,
   type CardMovement,
   cleanDescription,
   closingDateFromDue,
@@ -119,6 +120,7 @@ export async function loadCardStates(
         id: true,
         accountId: true,
         externalId: true,
+        providerId: true,
         date: true,
         amountCents: true,
         description: true,
@@ -131,8 +133,6 @@ export async function loadCardStates(
         status: true,
         providerCategory: true,
         operationType: true,
-        replacedById: true,
-        hiddenBySync: true,
         categorySource: true,
         category: { select: { key: true } },
       },
@@ -147,65 +147,65 @@ export async function loadCardStates(
   const pairIds = [
     ...new Set(current.flatMap((row) => (row.transferPairId ? [row.transferPairId] : []))),
   ];
-  const debitOfPair = await loadPairedDebits(tx, workspaceId, pairIds);
+  const legsOfPair = await loadPairLegs(tx, workspaceId, pairIds);
   const loginOf = new Map(accounts.map((account) => [account.id, account.connectionId ?? null]));
 
   const daysByAccount = new Map(accounts.map((account) => [account.id, daysOf(account)]));
   const installmentRows: InstallmentMovement[] = [];
   const movements = new Map<string, CardMovement[]>();
-  /** Counted payments, for the PENDING/POSTED copy check below. */
-  const payments: (CardMovement & {
-    accountId: string;
-    paired: boolean;
-    status: string;
-    shown: boolean;
-  })[] = [];
+  /** Counted payments by their institution ids, so one payment returned twice counts once. */
+  const countedIds = new Map<string, Set<string>>();
   for (const row of current) {
     const date = toDateOnly(row.date);
     const amountCents = centsFromDb(row.amountCents);
     const list = movements.get(row.accountId) ?? [];
     movements.set(row.accountId, list);
     if (amountCents > 0) {
-      // A credit settles a bill only on strong evidence (docs/architecture.md): it paired with
-      // a bill payment of the card's own bank login whose money already left, or the bank posts
-      // it as a payment (operation, "Credit card payment", "Transfer - Internal"), or a person
-      // categorised it as one. A refund never pays. A payment shown only by its text, a PENDING
-      // credit nobody paired, or a pair whose debit is still scheduled is not confirmed: it
-      // stays out of the bill, neither payment nor charge.
-      const kind = cardCreditKind({ ...row, categoryKey: row.category?.key ?? null });
-      // Only a pair with a bill payment of the card's own bank login is evidence: an older
-      // match with another login's money (a savings box, a Pix) proves nothing.
-      const debit = row.transferPairId ? debitOfPair.get(row.transferPairId) : undefined;
-      const login = loginOf.get(row.accountId) ?? null;
-      const ownDebit = debit !== undefined && login !== null && debit.connectionId === login;
-      const debitDate = ownDebit ? debit.date : undefined;
-      const paired = ownDebit && debit.date <= today;
-      const scheduled = ownDebit && debit.date > today;
-      const chosen = row.category?.key === 'card_payment' && row.categorySource === 'USER';
+      // A credit settles a bill only on strong evidence (docs/architecture.md): a stored pair
+      // whose two legs pass the same check as matching (`isCardPaymentPair`: a qualified bill
+      // payment of the card's own bank login, exact amount, at least one leg POSTED), or a
+      // POSTED credit the bank posts as a payment (operation, "Credit card payment", "Transfer -
+      // Internal") or a person categorised as one. A POSTED credit that is not a payment (a
+      // refund) reduces the charges; anything else (a PENDING credit nobody verified, a payment
+      // shown only by its text) stays out of the bill, neither payment nor charge.
+      const signals = { ...row, categoryKey: row.category?.key ?? null };
+      const credit = {
+        ...signals,
+        accountType: 'CREDIT_CARD',
+        connectionId: loginOf.get(row.accountId) ?? null,
+        date,
+        amountCents,
+        status: row.status,
+      };
+      const debit = row.transferPairId
+        ? pairedDebit(legsOfPair.get(row.transferPairId) ?? [], row.id)
+        : undefined;
+      const paired = debit !== undefined && isCardPaymentPair(debit, credit, { today });
       const confirmed =
-        kind !== 'NOT_PAYMENT' &&
-        !scheduled &&
-        (paired || (row.status === 'POSTED' && (isStructuredCardPayment(row) || chosen)));
+        paired ||
+        (row.status === 'POSTED' &&
+          (isStructuredCardPayment(signals) ||
+            (signals.categoryKey === 'card_payment' && row.categorySource === 'USER')));
       if (confirmed) {
+        const ids = countedIds.get(row.accountId) ?? new Set<string>();
+        countedIds.set(row.accountId, ids);
+        // The same payment the bank returned twice (PENDING and POSTED, one institution id).
+        if (row.providerId && ids.has(`provider:${row.providerId}`)) continue;
+        if (row.providerId) ids.add(`provider:${row.providerId}`);
+        if (row.externalId) ids.add(row.externalId);
+        if (row.providerId) ids.add(row.providerId);
         // A payment belongs to the bill that closed before the money left the bank.
-        const movement = {
+        list.push({
           id: row.id,
-          date: paired && debitDate ? debitDate : date,
+          date: paired ? debit.date : date,
           amountCents,
           isPayment: true,
           categoryId: row.categoryId,
-        };
-        list.push(movement);
-        payments.push({
-          ...movement,
-          accountId: row.accountId,
-          paired,
-          status: row.status,
-          shown: row.replacedById !== null && !row.hiddenBySync,
         });
         continue;
       }
-      if (kind === 'PAYMENT' || scheduled) continue;
+      // A credit that may be a payment (even one an old match tagged) is not a refund either.
+      if (row.status === 'PENDING' || cardCreditKind(signals) === 'PAYMENT') continue;
       list.push({ id: row.id, date, amountCents, isPayment: false, categoryId: row.categoryId });
       continue;
     }
@@ -226,22 +226,6 @@ export async function loadCardStates(
         installmentNumber: parsed.number,
         totalInstallments: parsed.total,
       });
-    }
-  }
-  // The bank may return one payment twice, PENDING and POSTED: a PENDING copy that paired and an
-  // unpaired POSTED copy the bank tags as a payment are one payment, counted once (the pair).
-  const copies = matchCopies(
-    payments.filter((payment) => payment.status === 'PENDING' && payment.paired),
-    payments.filter((payment) => payment.status === 'POSTED' && !payment.paired && !payment.shown),
-    { days: MAX_PAYMENT_LAG_DAYS },
-  );
-  const dropped = new Set(copies.values());
-  if (dropped.size > 0) {
-    for (const [accountId, list] of movements) {
-      movements.set(
-        accountId,
-        list.filter((movement) => !dropped.has(movement.id)),
-      );
     }
   }
   const plans = groupInstallments(installmentRows, daysByAccount);
@@ -398,7 +382,8 @@ export async function loadCardStates(
   // Payments the bank lists on its bills (Pluggy payments[]) that no counted card credit shows.
   const listed = new Map<CardBill, { amountCents: number; onTimeCents: number }>();
   for (const state of states) {
-    for (const listing of providerListings(state, providerBills, rows, movements, today)) {
+    const counted = countedIds.get(state.accountId) ?? new Set<string>();
+    for (const listing of providerListings(state, providerBills, counted, today)) {
       const bill = billInWindow(state, listing.date);
       if (!bill) continue;
       const entry = listed.get(bill) ?? { amountCents: 0, onTimeCents: 0 };
@@ -433,29 +418,66 @@ export async function loadCardStates(
   return { accounts, states };
 }
 
-/** Days apart two records of one payment may be (a PENDING and a POSTED copy, a listing). */
-const MAX_PAYMENT_LAG_DAYS = 5;
+type PairLeg = CardPaymentLeg & { id: string };
 
-/** The bank-side leg of each transfer pair (the debit that paid a card): date and bank login. */
-async function loadPairedDebits(
+/** Every leg of each transfer pair, as `isCardPaymentPair` needs it, by pair id. */
+async function loadPairLegs(
   tx: Tx,
   workspaceId: string,
   pairIds: readonly string[],
-): Promise<Map<string, { date: DateOnly; connectionId: string | null }>> {
+): Promise<Map<string, (PairLeg & { usable: boolean })[]>> {
   if (pairIds.length === 0) return new Map();
   const legs = await tx.transaction.findMany({
-    where: { workspaceId, transferPairId: { in: [...pairIds] }, amountCents: { lt: 0 } },
-    select: { transferPairId: true, date: true, account: { select: { connectionId: true } } },
+    where: { workspaceId, transferPairId: { in: [...pairIds] } },
+    select: {
+      id: true,
+      transferPairId: true,
+      date: true,
+      amountCents: true,
+      status: true,
+      ignored: true,
+      isSplit: true,
+      parentId: true,
+      descriptionRaw: true,
+      providerCategory: true,
+      operationType: true,
+      categorySource: true,
+      category: { select: { key: true } },
+      account: { select: { type: true, connectionId: true } },
+    },
   });
-  const debits = new Map<string, { date: DateOnly; connectionId: string | null }>();
+  const byPair = new Map<string, (PairLeg & { usable: boolean })[]>();
   for (const leg of legs) {
     if (!leg.transferPairId) continue;
-    debits.set(leg.transferPairId, {
-      date: toDateOnly(leg.date),
+    const list = byPair.get(leg.transferPairId) ?? [];
+    list.push({
+      id: leg.id,
+      accountType: leg.account.type,
       connectionId: leg.account.connectionId,
+      date: toDateOnly(leg.date),
+      amountCents: centsFromDb(leg.amountCents),
+      status: leg.status,
+      descriptionRaw: leg.descriptionRaw,
+      providerCategory: leg.providerCategory,
+      operationType: leg.operationType,
+      categoryKey: leg.category?.key ?? null,
+      categorySource: leg.categorySource,
+      // An ignored or split row is not money that moved as one payment.
+      usable: !leg.ignored && !leg.isSplit && leg.parentId === null,
     });
+    byPair.set(leg.transferPairId, list);
   }
-  return debits;
+  return byPair;
+}
+
+/** The other leg of a card credit's pair, only when the pair is exactly that leg and the credit. */
+function pairedDebit(
+  legs: readonly (PairLeg & { usable: boolean })[],
+  creditId: string,
+): PairLeg | undefined {
+  if (legs.length !== 2 || !legs.some((leg) => leg.id === creditId)) return undefined;
+  const other = legs.find((leg) => leg.id !== creditId);
+  return other?.usable ? other : undefined;
 }
 
 interface Listing {
@@ -468,14 +490,13 @@ interface Listing {
 /**
  * Payments the bank lists on a card's bills (Pluggy's `payments[]`): strong evidence that the
  * card was paid on that date. Only those dated up to today that land in a bill the card shows,
- * and not already shown by the card itself: a card transaction with the listing's own id, or
- * a counted payment credit of the same amount a few days apart (one to one).
+ * and not already counted: a counted payment credit with the listing's own id. Amount and date
+ * alone never make two records one payment.
  */
 function providerListings(
   state: CardState,
   providerBills: readonly { accountId: string; payments: unknown }[],
-  rows: readonly { accountId: string; externalId: string | null }[],
-  movements: ReadonlyMap<string, readonly CardMovement[]>,
+  countedIds: ReadonlySet<string>,
   today: DateOnly,
 ): Listing[] {
   if (!state.days) return [];
@@ -488,18 +509,7 @@ function providerListings(
       reported.set(payment.id, { ...payment, accountId: state.accountId });
     }
   }
-  if (reported.size === 0) return [];
-  const ownIds = new Set(
-    rows.flatMap((row) =>
-      row.accountId === state.accountId && row.externalId ? [row.externalId] : [],
-    ),
-  );
-  const listings = [...reported.values()].filter((listing) => !ownIds.has(listing.id));
-  const counted = (movements.get(state.accountId) ?? [])
-    .filter((movement) => movement.isPayment)
-    .map((movement) => ({ ...movement, accountId: state.accountId }));
-  const shown = new Set(matchCopies(listings, counted, { days: MAX_PAYMENT_LAG_DAYS }).keys());
-  return listings.filter((listing) => !shown.has(listing.id));
+  return [...reported.values()].filter((listing) => !countedIds.has(listing.id));
 }
 
 /** The bill (not projected) whose payment window holds `date`: from its closing to the next. */

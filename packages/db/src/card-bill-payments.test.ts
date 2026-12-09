@@ -37,6 +37,7 @@ interface CardRowInput {
   date: string;
   amountCents: number;
   externalId?: string | null;
+  providerId?: string | null;
   descriptionRaw?: string;
   providerCategory?: string | null;
   operationType?: string | null;
@@ -46,8 +47,6 @@ interface CardRowInput {
   categorySource?: string | null;
   installmentNumber?: number | null;
   totalInstallments?: number | null;
-  replacedById?: string | null;
-  hiddenBySync?: boolean;
 }
 
 function cardRow(input: CardRowInput) {
@@ -56,6 +55,7 @@ function cardRow(input: CardRowInput) {
     id: nextId(),
     accountId: input.accountId,
     externalId: input.externalId ?? null,
+    providerId: input.providerId ?? null,
     date: new Date(`${input.date}T00:00:00.000Z`),
     amountCents: BigInt(input.amountCents),
     description: descriptionRaw,
@@ -68,8 +68,6 @@ function cardRow(input: CardRowInput) {
     status: input.status ?? 'POSTED',
     providerCategory: input.providerCategory ?? null,
     operationType: input.operationType ?? null,
-    replacedById: input.replacedById ?? null,
-    hiddenBySync: input.hiddenBySync ?? false,
     categorySource: input.categorySource ?? null,
     category: input.categoryKey ? { key: input.categoryKey } : null,
   };
@@ -109,8 +107,23 @@ interface World {
   cards: ReturnType<typeof card>[];
   rows: ReturnType<typeof cardRow>[];
   bills: ReturnType<typeof bill>[];
-  /** Bank-side legs of transfer pairs: the debits that paid a card (login-inter by default). */
-  partners?: { transferPairId: string; date: Date; login?: string }[];
+  /**
+   * Bank-side legs of transfer pairs: the debits that paid a card. By default an Inter bill
+   * payment from login-inter, POSTED, of the exact opposite amount of the card leg.
+   */
+  partners?: Partner[];
+}
+
+interface Partner {
+  transferPairId: string;
+  date: Date;
+  login?: string;
+  amountCents?: number;
+  status?: 'PENDING' | 'POSTED';
+  ignored?: boolean;
+  accountType?: string;
+  descriptionRaw?: string;
+  providerCategory?: string | null;
 }
 
 interface FakeWhere {
@@ -129,11 +142,45 @@ function fakeTx(world: World): Tx {
       findMany: ({ where }: { where: FakeWhere }) => {
         if (where.transferPairId) {
           const ids = where.transferPairId.in;
-          return Promise.resolve(
-            (world.partners ?? [])
-              .filter((leg) => ids.includes(leg.transferPairId))
-              .map((leg) => ({ ...leg, account: { connectionId: leg.login ?? 'login-inter' } })),
-          );
+          const cardLegs = world.rows
+            .filter((row) => row.transferPairId && ids.includes(row.transferPairId))
+            .map((row) => ({
+              ...row,
+              ignored: false,
+              isSplit: false,
+              parentId: null,
+              account: {
+                type: 'CREDIT_CARD',
+                connectionId: world.cards.find((each) => each.id === row.accountId)?.connectionId,
+              },
+            }));
+          const bankLegs = (world.partners ?? [])
+            .filter((leg) => ids.includes(leg.transferPairId))
+            .map((leg, index) => {
+              const credit = cardLegs.find((row) => row.transferPairId === leg.transferPairId);
+              return {
+                id: `partner-${leg.transferPairId}-${String(index)}`,
+                transferPairId: leg.transferPairId,
+                date: leg.date,
+                amountCents: BigInt(leg.amountCents ?? -Number(credit?.amountCents ?? 0n)),
+                status: leg.status ?? 'POSTED',
+                ignored: leg.ignored ?? false,
+                isSplit: false,
+                parentId: null,
+                descriptionRaw:
+                  leg.descriptionRaw ?? 'Pagamento efetuado - Pagamento Fatura - TITULAR',
+                providerCategory:
+                  leg.providerCategory === undefined ? 'Transfers' : leg.providerCategory,
+                operationType: null,
+                categorySource: null,
+                category: null,
+                account: {
+                  type: leg.accountType ?? 'CHECKING',
+                  connectionId: leg.login ?? 'login-inter',
+                },
+              };
+            });
+          return Promise.resolve([...cardLegs, ...bankLegs]);
         }
         return Promise.resolve(world.rows);
       },
@@ -345,16 +392,21 @@ describe('card credits', () => {
     expect(billOf(bills, '2026-12')).toMatchObject({ status: 'PAID', paidCents: 10_000 });
   });
 
-  it('count a PENDING/POSTED copy of one payment once', async () => {
+  it('count a PENDING/POSTED copy of one payment once, by the institution id', async () => {
     const world = interWorld();
     world.rows.push(
-      interCredit('2026-12-07', 105_561, { status: 'PENDING', transferPairId: 'pd' }),
+      interCredit('2026-12-07', 105_561, {
+        status: 'PENDING',
+        transferPairId: 'pd',
+        providerId: 'inst-1',
+      }),
       cardRow({
         accountId: 'inter',
         date: '2026-12-08',
         amountCents: 105_561,
         descriptionRaw: 'Pagamento recebido',
         providerCategory: 'Credit card payment',
+        providerId: 'inst-1',
       }),
     );
     world.partners?.push({ transferPairId: 'pd', date: new Date('2026-12-07T00:00:00.000Z') });
@@ -364,7 +416,188 @@ describe('card credits', () => {
   });
 });
 
+describe('stored pairs count only when both legs are strong evidence', () => {
+  const pending = (pair: string) =>
+    interCredit('2026-12-07', 105_561, { status: 'PENDING', transferPairId: pair });
+  const at = (day: string) => new Date(`${day}T00:00:00.000Z`);
+  const cases: [string, Partner][] = [
+    ['an ignored debit', { transferPairId: 'x', date: at('2026-12-07'), ignored: true }],
+    [
+      'a grocery debit',
+      {
+        transferPairId: 'x',
+        date: at('2026-12-07'),
+        descriptionRaw: 'SUPERMERCADO',
+        providerCategory: 'Groceries',
+      },
+    ],
+    [
+      'a debit of another amount',
+      { transferPairId: 'x', date: at('2026-12-07'), amountCents: -100_000 },
+    ],
+    [
+      'a PENDING debit with a PENDING credit',
+      { transferPairId: 'x', date: at('2026-12-07'), status: 'PENDING' },
+    ],
+    [
+      'a debit on another card',
+      { transferPairId: 'x', date: at('2026-12-07'), accountType: 'CREDIT_CARD' },
+    ],
+    ['a debit long before the credit', { transferPairId: 'x', date: at('2026-11-20') }],
+  ];
+  for (const [name, partner] of cases) {
+    it(`never pay with ${name}`, async () => {
+      const world = interWorld();
+      world.rows.push(pending('x'));
+      world.partners?.push(partner);
+      expect(billOf(await billsOn(world, '2026-12-08'), '2026-12')).toMatchObject({
+        status: 'UNCONFIRMED',
+        paidCents: 0,
+      });
+    });
+  }
+
+  it('never pay with an unknown credit, whatever debit it paired with', async () => {
+    const world = interWorld();
+    world.rows.push(
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-07',
+        amountCents: 105_561,
+        status: 'PENDING',
+        descriptionRaw: 'AJUSTE',
+        transferPairId: 'x',
+      }),
+    );
+    world.partners?.push({ transferPairId: 'x', date: at('2026-12-07') });
+    expect(billOf(await billsOn(world, '2026-12-08'), '2026-12').paidCents).toBe(0);
+  });
+
+  it('never pay with a pair of more than two legs', async () => {
+    const world = interWorld();
+    world.rows.push(pending('x'));
+    world.partners?.push(
+      { transferPairId: 'x', date: at('2026-12-07') },
+      { transferPairId: 'x', date: at('2026-12-07') },
+    );
+    expect(billOf(await billsOn(world, '2026-12-08'), '2026-12').paidCents).toBe(0);
+  });
+});
+
+describe('unverified PENDING credits', () => {
+  it('never erase a derived bill', async () => {
+    const world: World = {
+      cards: [card('x', 'login-x', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'x', date: '2026-11-10', amountCents: -10_000 }),
+        cardRow({
+          accountId: 'x',
+          date: '2026-11-20',
+          amountCents: 10_000,
+          status: 'PENDING',
+          descriptionRaw: 'CREDITO',
+        }),
+      ],
+      bills: [],
+    };
+    expect(billOf(await billsOn(world, '2026-12-09', 'x'), '2026-12')).toMatchObject({
+      totalCents: 10_000,
+      paidCents: 0,
+      status: 'UNCONFIRMED',
+    });
+  });
+
+  it('a POSTED refund still reduces the charges', async () => {
+    const world: World = {
+      cards: [card('x', 'login-x', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'x', date: '2026-11-10', amountCents: -10_000 }),
+        cardRow({
+          accountId: 'x',
+          date: '2026-11-20',
+          amountCents: 4_000,
+          descriptionRaw: 'ESTORNO',
+        }),
+      ],
+      bills: [],
+    };
+    expect(billOf(await billsOn(world, '2026-12-09', 'x'), '2026-12').totalCents).toBe(6_000);
+  });
+});
+
 describe('payments the bank lists on its bills', () => {
+  it('count when the card row with their id was not counted', async () => {
+    const world = interWorld();
+    world.rows.push(
+      cardRow({
+        accountId: 'inter',
+        externalId: 'reported-1',
+        date: '2026-12-07',
+        amountCents: 105_561,
+        status: 'PENDING',
+        descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+        providerCategory: 'Transfer - Internal',
+      }),
+    );
+    world.bills.push(
+      bill('inter', '2027-01-07', 0, null, [
+        { externalId: 'reported-1', date: '2026-12-07', amountCents: 105_561 },
+      ]),
+    );
+    expect(billOf(await billsOn(world, '2026-12-09'), '2026-12')).toMatchObject({
+      status: 'PAID',
+      paidCents: 105_561,
+    });
+  });
+
+  it('add to a different counted payment of the same amount', async () => {
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -20_000 }),
+        cardRow({
+          accountId: 'inter',
+          date: '2026-12-04',
+          amountCents: 10_000,
+          descriptionRaw: 'Pagamento recebido',
+          providerCategory: 'Credit card payment',
+        }),
+      ],
+      bills: [
+        bill('inter', '2026-12-07', 20_000, null, [
+          { externalId: 'other', date: '2026-12-06', amountCents: 10_000 },
+        ]),
+      ],
+    };
+    expect(billOf(await billsOn(world, '2026-12-09'), '2026-12')).toMatchObject({
+      status: 'PAID',
+      paidCents: 20_000,
+    });
+  });
+
+  it('two payments of one amount a few days apart both count', async () => {
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -20_000 }),
+        interCredit('2026-12-04', 10_000, { status: 'PENDING', transferPairId: 'p1' }),
+        cardRow({
+          accountId: 'inter',
+          date: '2026-12-06',
+          amountCents: 10_000,
+          descriptionRaw: 'Pagamento recebido',
+          providerCategory: 'Credit card payment',
+        }),
+      ],
+      bills: [bill('inter', '2026-12-07', 20_000)],
+      partners: [{ transferPairId: 'p1', date: new Date('2026-12-04T00:00:00.000Z') }],
+    };
+    expect(billOf(await billsOn(world, '2026-12-09'), '2026-12')).toMatchObject({
+      status: 'PAID',
+      paidCents: 20_000,
+    });
+  });
+
   it('are not counted twice when the card shows the same payment', async () => {
     const world = interWorld();
     world.rows.push(
