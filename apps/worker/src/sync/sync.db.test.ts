@@ -129,8 +129,14 @@ class FakeConnector implements BankConnector {
     return this.cardFirst ? accounts.reverse() : accounts;
   }
 
+  /** Accounts whose transaction reads fail with a retryable provider error. */
+  failingReads = new Set<string>();
+
   private page(account: ProviderAccountRef, request: SyncRequest) {
     this.pageCalls += 1;
+    if (this.failingReads.has(account.externalId)) {
+      throw new ProviderError('PROVIDER_UNAVAILABLE', true);
+    }
     if (this.stuckPaging.has(account.externalId)) return { items: [], nextPageToken: 'same' };
     const index = Number(request.pageToken ?? 0);
     if (index === 0) this.ranges.push({ from: request.from, to: request.to });
@@ -1122,6 +1128,48 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
       expect(rows.filter((row) => row.transferPairId !== null)).toHaveLength(0);
     });
   }
+
+  it('releases debits made contested even when a later account read fails', async () => {
+    // Inter: two bill payments pair with their card credits. The next read gives both debits
+    // one institution id, then the card read fails: the ids are written, so the pairs resting on
+    // them must go too, even though the run fails.
+    provider.checkingName = 'BANCO INTER TITULAR';
+    const debit = (externalId: string, daysAgo: number, amountCents: number) =>
+      tx({
+        externalId,
+        date: recent(daysAgo),
+        amountCents: -amountCents,
+        descriptionRaw: 'Pagamento efetuado - Pagamento Fatura',
+        providerCategory: 'Transfers',
+      });
+    const credit = (externalId: string, daysAgo: number, amountCents: number) =>
+      tx({
+        externalId,
+        date: recent(daysAgo),
+        amountCents,
+        status: 'PENDING',
+        descriptionRaw: 'Pagamento on line',
+        providerCategory: null,
+      });
+    const debits = [debit('debit-1', 7, 10000), debit('debit-2', 6, 15000)];
+    provider.transactions = {
+      'acc-checking': debits,
+      'acc-card': [credit('credit-1', 6, 10000), credit('credit-2', 5, 15000)],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    expect((await transactions()).filter((row) => row.transferPairId !== null)).toHaveLength(4);
+
+    provider.transactions['acc-checking'] = debits.map((row) => ({
+      ...row,
+      providerId: 'pid-debit',
+    }));
+    provider.failingReads.add('acc-card');
+    // A retryable provider error fails the run and reaches the queue for a retry.
+    await expect(sync.syncConnection(connectionId, 'MANUAL')).rejects.toThrow(ProviderError);
+    const rows = await transactions();
+    expect(rows.find((row) => row.externalId === 'debit-1')?.providerId).toBe('pid-debit');
+    expect(rows.filter((row) => row.transferPairId !== null)).toHaveLength(0);
+  });
 
   it('restores an ignored PENDING row the provider returns again', async () => {
     const pending = tx({

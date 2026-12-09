@@ -174,6 +174,10 @@ export class SyncService {
                   transactions,
                 );
                 await this.ignoreStalePending(tx, account.id, transactions, { from, to: today });
+                // In the transaction that commits this account's rows: a later account's read may
+                // fail and end the run, and these rows may already give two paired debits one
+                // institution id. The pass after every account covers the read order.
+                await releaseContestedDebitPairs(tx, connection.workspaceId, null, today);
                 return upserted;
               },
               { timeout: WRITE_TIMEOUT_MS },
