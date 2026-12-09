@@ -4,12 +4,12 @@ import {
   cardCreditKind,
   isBillPaymentOutflow,
   isCardPaymentPair,
+  isConfirmedCardPayment,
   isQualifiedBillPaymentDebit,
   isQualifiedCardPaymentCredit,
   isStructuredCardPayment,
   matchTransfers,
   type PaymentSignals,
-  sameOutflow,
   type TransferCandidate,
 } from './index.js';
 
@@ -126,15 +126,33 @@ describe('card payment signals per bank', () => {
     );
   });
 
-  it('trusts an explicit payment category over refund-like text', () => {
+  it('lets a refund veto beat any category, even one a person chose', () => {
     const credit = {
       descriptionRaw: 'Crédito de pagamento de fatura',
       providerCategory: 'Credit card payment',
     };
-    expect(isQualifiedCardPaymentCredit(credit)).toBe(true);
-    expect(isStructuredCardPayment(credit)).toBe(true);
-    // An explicit non-payment operation still wins.
-    expect(isQualifiedCardPaymentCredit({ ...credit, operationType: 'ESTORNO' })).toBe(false);
+    // When in doubt, unconfirmed: refund-like text vetoes the payment category.
+    expect(isQualifiedCardPaymentCredit(credit)).toBe(false);
+    expect(isStructuredCardPayment(credit)).toBe(false);
+    expect(isConfirmedCardPayment(credit)).toBe(false);
+    const chosen = { categoryKey: 'card_payment', categorySource: 'USER' };
+    const refunds: PaymentSignals[] = [
+      { descriptionRaw: 'PAGAMENTO', operationType: 'ESTORNO', ...chosen },
+      { descriptionRaw: 'ESTORNO COMPRA', providerCategory: 'Credit card payment', ...chosen },
+      { descriptionRaw: 'Anuidade', providerCategory: 'Credit card fees', ...chosen },
+      { descriptionRaw: 'Cashback', operationType: 'CASHBACK', ...chosen },
+    ];
+    for (const refund of refunds) {
+      expect(isConfirmedCardPayment(refund), refund.descriptionRaw ?? undefined).toBe(false);
+      expect(isQualifiedCardPaymentCredit(refund), refund.descriptionRaw ?? undefined).toBe(false);
+    }
+    expect(isConfirmedCardPayment({ descriptionRaw: 'Crédito', ...chosen })).toBe(true);
+    expect(
+      isConfirmedCardPayment({
+        descriptionRaw: 'Pagamento recebido',
+        providerCategory: 'Credit card payment',
+      }),
+    ).toBe(true);
   });
 
   it('tells a bare C6 bill payment from a loan installment, quickly on any text', () => {
@@ -329,50 +347,98 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
 
   it('pairs a PENDING/POSTED copy of one card payment once', () => {
     const bill = row('checking-inter', '2026-12-07', -20_000, interOut ?? {});
-    const pending = row('card-inter', '2026-12-07', 20_000, interAuto ?? {}, { status: 'PENDING' });
-    const posted = row('card-inter', '2026-12-08', 20_000, interAuto ?? {}, { status: 'POSTED' });
+    const pending = row('card-inter', '2026-12-07', 20_000, interAuto ?? {}, {
+      status: 'PENDING',
+      providerId: 'pid-1',
+    });
+    const posted = row('card-inter', '2026-12-08', 20_000, interAuto ?? {}, {
+      status: 'POSTED',
+      providerId: 'pid-1',
+    });
     expect(matchTransfers([bill, pending, posted])).toEqual([[bill.id, posted.id]]);
     // The PENDING copy already paired in an earlier sync: the POSTED copy is that payment.
     expect(
       matchTransfers([bill, posted], {
         pairedCardCredits: [
-          { accountId: 'card-inter', date: '2026-12-07', amountCents: 20_000, status: 'PENDING' },
+          {
+            accountId: 'card-inter',
+            date: '2026-12-07',
+            amountCents: 20_000,
+            status: 'PENDING',
+            providerId: 'pid-1',
+          },
         ],
       }),
     ).toEqual([]);
   });
 
-  it('reconciles copies one to one, in any order, and keeps a copy a person showed', () => {
-    const first = row('card-inter', '2026-12-01', 10_000, interAuto ?? {}, { status: 'PENDING' });
-    const second = row('card-inter', '2026-12-06', 10_000, interAuto ?? {}, { status: 'PENDING' });
+  it('takes a credit for a copy only by a shared institution id, and keeps a shown copy', () => {
+    const first = row('card-inter', '2026-12-01', 10_000, interAuto ?? {}, {
+      status: 'PENDING',
+      providerId: 'a',
+    });
+    const second = row('card-inter', '2026-12-06', 10_000, interAuto ?? {}, {
+      status: 'PENDING',
+      providerId: 'b',
+    });
     const debit = row('checking-inter', '2026-12-06', -10_000, interOut ?? {});
+    const paired = (providerId: string, date: string) => ({
+      accountId: 'card-inter',
+      date,
+      amountCents: 10_000,
+      status: 'POSTED' as const,
+      providerId,
+    });
     expect(
       matchTransfers([first, second, debit], {
-        pairedCardCredits: [
-          { accountId: 'card-inter', date: '2026-12-01', amountCents: 10_000, status: 'POSTED' },
-          { accountId: 'card-inter', date: '2026-11-26', amountCents: 10_000, status: 'POSTED' },
-        ],
+        pairedCardCredits: [paired('a', '2026-12-01'), paired('b', '2026-11-26')],
       }),
     ).toEqual([]);
     const shown = row('card-inter', '2026-12-06', 10_000, interAuto ?? {}, {
       status: 'PENDING',
       userShown: true,
+      providerId: 'c',
     });
     expect(
-      matchTransfers([shown, debit], {
+      matchTransfers([shown, debit], { pairedCardCredits: [paired('c', '2026-12-05')] }),
+    ).toEqual([[debit.id, shown.id]]);
+  });
+
+  it('never takes a distinct payment of the same amount for a copy', () => {
+    // Two payments a few days apart, each with its own institution id.
+    const first = row('card-inter', '2026-12-04', 10_000, interAuto ?? {}, {
+      status: 'POSTED',
+      providerId: 'pid-1',
+    });
+    const second = row('card-inter', '2026-12-08', 10_000, interAuto ?? {}, {
+      status: 'PENDING',
+      providerId: 'pid-2',
+    });
+    const debit = row('checking-inter', '2026-12-08', -10_000, interOut ?? {});
+    expect(matchTransfers([first, second, debit])).toEqual([[debit.id, second.id]]);
+    expect(
+      matchTransfers([second, debit], {
         pairedCardCredits: [
-          { accountId: 'card-inter', date: '2026-12-05', amountCents: 10_000, status: 'POSTED' },
+          {
+            accountId: 'card-inter',
+            date: '2026-12-04',
+            amountCents: 10_000,
+            status: 'POSTED',
+            providerId: 'pid-1',
+          },
         ],
       }),
-    ).toEqual([[debit.id, shown.id]]);
+    ).toEqual([[debit.id, second.id]]);
   });
 
   it('pays with the settled copy of a debit, never an unrelated one', () => {
     const scheduled = row('checking-inter', '2026-12-06', -10_000, interOut ?? {}, {
       status: 'PENDING',
+      providerId: 'pid-debit',
     });
     const settled = row('checking-inter', '2026-12-08', -10_000, interOut ?? {}, {
       status: 'POSTED',
+      providerId: 'pid-debit',
     });
     const card = row('card-inter', '2026-12-06', 10_000, interAuto ?? {});
     expect(matchTransfers([scheduled, settled, card])).toEqual([[settled.id, card.id]]);
@@ -386,15 +452,9 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
       { status: 'POSTED' },
     );
     expect(matchTransfers([groceries, scheduled, card])).toEqual([[scheduled.id, card.id]]);
-  });
-
-  it('a missing description is not the same text', () => {
-    expect(
-      sameOutflow(
-        { descriptionRaw: '-', providerCategory: null },
-        { descriptionRaw: '-', providerCategory: null },
-      ),
-    ).toBe(false);
+    // Without a shared institution id, two debits are two payments: no copy is assumed.
+    const other = { ...settled, providerId: 'pid-other' };
+    expect(matchTransfers([scheduled, other, card])).toEqual([[scheduled.id, card.id]]);
   });
 
   it('an old matching category never turns a refund into a payment', () => {
@@ -406,7 +466,8 @@ describe('matchTransfers: card bill payments on strong evidence only', () => {
     };
     expect(isQualifiedCardPaymentCredit(legacy)).toBe(false);
     expect(cardCreditKind(legacy)).toBe('NOT_PAYMENT');
-    expect(isQualifiedCardPaymentCredit({ ...legacy, categorySource: 'USER' })).toBe(true);
+    // A refund stays a refund even when a person tags it as a payment.
+    expect(isQualifiedCardPaymentCredit({ ...legacy, categorySource: 'USER' })).toBe(false);
     // Read broadly, an old match's tag still keeps a credit from passing for a refund.
     const tagged = {
       descriptionRaw: 'CREDITO',
@@ -565,5 +626,52 @@ describe('strong evidence: both legs carry a qualified bill payment descriptor',
     expect(matchTransfers([{ ...debit, status: 'POSTED' }, credit])).toEqual([
       [debit.id, credit.id],
     ]);
+  });
+});
+
+describe('strong evidence: ambiguous destinations and bounded descriptors', () => {
+  it('never pairs when the login has more than one card', () => {
+    const debit = row('checking-inter', '2026-12-07', -10_000, interOut ?? {});
+    const gold = row('card-inter', '2026-12-07', 10_000, interAuto ?? {}, { status: 'PENDING' });
+    expect(matchTransfers([debit, gold])).toEqual([[debit.id, gold.id]]);
+    expect(matchTransfers([debit, gold], { ambiguousLogins: new Set(['inter']) })).toEqual([]);
+    expect(isCardPaymentPair(debit, gold, { ambiguousLogins: new Set(['inter']) })).toBe(false);
+  });
+
+  it('never lets a bank description override an explicit operation or category', () => {
+    const utility = {
+      descriptionRaw: 'Débito automático fatura de energia',
+      operationType: 'BOLETO',
+      providerCategory: 'Electricity',
+    };
+    const debits: PaymentSignals[] = [
+      utility,
+      { descriptionRaw: 'Débito automático fatura de energia', providerCategory: 'Transfers' },
+      { descriptionRaw: 'Débito automático fatura de energia', providerCategory: null },
+      { ...(interOut ?? {}), operationType: 'PIX' },
+      { ...(interOut ?? {}), providerCategory: 'Electricity' },
+      {
+        descriptionRaw: 'Pagamento efetuado - Pagamento Fatura de energia',
+        providerCategory: 'Transfers',
+      },
+      { descriptionRaw: 'Pgto Fat Cartao C6 energia', providerCategory: 'Transfers' },
+    ];
+    for (const debit of debits) {
+      expect(isQualifiedBillPaymentDebit(debit), JSON.stringify(debit)).toBe(false);
+    }
+    const credits: PaymentSignals[] = [
+      { descriptionRaw: 'Pagamento recebido', operationType: 'PIX' },
+      { descriptionRaw: 'PAGAMENTO ON LINE', providerCategory: 'Groceries' },
+      { descriptionRaw: 'Inclusao de Pagamento Ciclo Corrente', providerCategory: 'Shopping' },
+      { descriptionRaw: 'Inclusao de Pagamento de seguro', providerCategory: 'Transfers' },
+    ];
+    for (const credit of credits) {
+      expect(isQualifiedCardPaymentCredit(credit), JSON.stringify(credit)).toBe(false);
+    }
+    const out = row('checking-c6', '2026-12-07', -10_000, utility);
+    const card = row('card-c6', '2026-12-07', 10_000, banks.c6.card[1] ?? {}, {
+      status: 'PENDING',
+    });
+    expect(matchTransfers([out, card])).toEqual([]);
   });
 });

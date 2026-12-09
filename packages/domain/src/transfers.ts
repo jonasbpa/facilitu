@@ -3,7 +3,6 @@ import {
   isQualifiedBillPaymentDebit,
   isQualifiedCardPaymentCredit,
   type PaymentSignals,
-  sameOutflow,
 } from './card-payments.js';
 import { minCostMaxMatching } from './assignment.js';
 import { type DateOnly, daysBetween } from './dates.js';
@@ -22,6 +21,8 @@ export interface TransferCandidate extends PaymentSignals {
   status?: 'PENDING' | 'POSTED';
   /** A person showed this row again after a sync hid it as a copy: never treat it as one. */
   userShown?: boolean;
+  /** The institution's own id: two rows are one payment's copies only when they share it. */
+  providerId?: string | null;
   /** Normalized merchant, when known. */
   merchantKey?: string | null;
 }
@@ -32,6 +33,7 @@ export interface PairedCardCredit {
   date: DateOnly;
   amountCents: Cents;
   status?: 'PENDING' | 'POSTED';
+  providerId?: string | null;
 }
 
 export interface TransferMatchOptions {
@@ -43,10 +45,12 @@ export interface TransferMatchOptions {
   pairedCardCredits?: readonly PairedCardCredit[];
   /** Rows dated after this day (scheduled money) never pair. */
   today?: DateOnly;
+  /**
+   * Bank logins with more than one card: a debit does not say which card it paid, so a card
+   * credit on such a login never pairs.
+   */
+  ambiguousLogins?: ReadonlySet<string>;
 }
-
-/** Days between a PENDING card credit and the POSTED one that settles it. */
-const REPLACEMENT_DAYS = 5;
 
 const isCard = (candidate: TransferCandidate) => candidate.accountType === 'CREDIT_CARD';
 const byDateThenId = (a: TransferCandidate, b: TransferCandidate) =>
@@ -72,84 +76,50 @@ export interface CardPaymentLeg extends PaymentSignals {
 export function isCardPaymentPair(
   debit: CardPaymentLeg,
   credit: CardPaymentLeg,
-  { today, maxDays = 5 }: { today?: DateOnly; maxDays?: number } = {},
+  {
+    today,
+    maxDays = 5,
+    ambiguousLogins,
+  }: { today?: DateOnly; maxDays?: number; ambiguousLogins?: ReadonlySet<string> } = {},
 ): boolean {
   if (debit.accountType === 'CREDIT_CARD' || credit.accountType !== 'CREDIT_CARD') return false;
   if (credit.amountCents <= 0 || debit.amountCents !== -credit.amountCents) return false;
   if (!credit.connectionId || debit.connectionId !== credit.connectionId) return false;
+  if (ambiguousLogins?.has(credit.connectionId)) return false;
   if (today && (debit.date > today || credit.date > today)) return false;
   if (Math.abs(daysBetween(debit.date, credit.date)) > maxDays) return false;
   if (debit.status === 'PENDING' && credit.status === 'PENDING') return false;
   return isQualifiedBillPaymentDebit(debit) && isQualifiedCardPaymentCredit(credit);
 }
 
-export interface Copy {
-  id: string;
-  accountId: string;
-  amountCents: Cents;
-  date: DateOnly;
-}
-
-const sameReplacementSlot = (a: Copy, b: Copy) =>
-  a.accountId === b.accountId &&
-  a.amountCents === b.amountCents &&
-  Math.abs(daysBetween(a.date, b.date)) <= REPLACEMENT_DAYS;
+/** Two rows of one account that share the institution's id: one payment returned twice. */
+const sameIdentity = (
+  a: { accountId: string; providerId?: string | null },
+  b: { accountId: string; providerId?: string | null },
+) => a.accountId === b.accountId && !!a.providerId && a.providerId === b.providerId;
 
 /**
- * Pairs each copy on one side with at most one copy on the other side (same account, same
- * amount, a few days apart), as many as possible and the closest dates first, whatever order
- * the rows come in. Used for a PENDING row and the POSTED row the bank re-issued for it.
- * Returns left id → right id.
- */
-export function matchCopies<T extends Copy>(
-  left: readonly T[],
-  right: readonly T[],
-  { days = REPLACEMENT_DAYS, allow }: { days?: number; allow?: (a: T, b: T) => boolean } = {},
-): Map<string, string> {
-  const edges = left.flatMap((a) =>
-    right
-      .filter(
-        (b) =>
-          a.id !== b.id &&
-          a.accountId === b.accountId &&
-          a.amountCents === b.amountCents &&
-          Math.abs(daysBetween(a.date, b.date)) <= days &&
-          (!allow || allow(a, b)),
-      )
-      .map((b) => ({ left: a.id, right: b.id, cost: Math.abs(daysBetween(a.date, b.date)) })),
-  );
-  return minCostMaxMatching(edges);
-}
-
-/**
- * Card credits that are a copy of one payment the bank returns twice. A credit whose opposite
- * copy (PENDING for POSTED, POSTED for PENDING) already paired is that same payment; a PENDING
- * credit also gives way to an unpaired POSTED copy. One to one, so a second credit of the same
- * amount stays eligible as another payment; a copy a person showed again is never suppressed.
+ * Card credits that are a copy of one payment the bank returns twice, known only by a shared
+ * institution id: a credit whose copy already paired is that same payment, and a PENDING credit
+ * gives way to its POSTED copy. Amount and date alone never make a copy, so a second payment of
+ * the same amount stays eligible; a copy a person showed again is never suppressed.
  */
 function replacedCardCredits(
   credits: readonly TransferCandidate[],
   paired: readonly PairedCardCredit[],
 ): Set<string> {
-  const eligible = credits.filter((credit) => !credit.userShown && credit.status);
-  const pairedCopies = paired.map((other, index) => ({ ...other, id: `paired:${String(index)}` }));
-  const edges = eligible.flatMap((credit) =>
-    pairedCopies
-      .filter((copy) => copy.status && copy.status !== credit.status)
-      .filter((copy) => sameReplacementSlot(copy, credit))
-      .map((copy) => ({
-        left: credit.id,
-        right: copy.id,
-        cost: Math.abs(daysBetween(copy.date, credit.date)),
-      })),
-  );
-  const replaced = new Set(minCostMaxMatching(edges).keys());
-  const rest = eligible.filter((credit) => !replaced.has(credit.id));
-  const copies = matchCopies(
-    rest.filter((credit) => credit.status === 'PENDING'),
-    rest.filter((credit) => credit.status === 'POSTED'),
-  );
-  for (const pendingId of copies.keys()) replaced.add(pendingId);
+  const replaced = new Set<string>();
+  for (const credit of credits) {
+    if (credit.userShown) continue;
+    const pairedCopy = paired.some((other) => sameIdentity(other, credit));
+    const postedCopy =
+      credit.status === 'PENDING' &&
+      credits.some(
+        (other) =>
+          other.id !== credit.id && other.status === 'POSTED' && sameIdentity(other, credit),
+      );
+    if (pairedCopy || postedCopy) replaced.add(credit.id);
+  }
   return replaced;
 }
 
@@ -160,8 +130,9 @@ function replacedCardCredits(
  *
  * 1. Card bill payments, on strong evidence only: a qualified card payment credit pairs with a
  *    qualified bill payment of the exact amount from the card's own bank login
- *    (`isCardPaymentPair`), as a minimum-cost maximum matching (closest dates first). A PENDING/POSTED copy of one payment
- *    pairs once, and a PENDING debit whose POSTED copy is there never pays: the copy does.
+ *    (`isCardPaymentPair`; never on a login with more than one card), as a minimum-cost maximum
+ *    matching (closest dates first). Copies of one payment (same institution id) pair once, and
+ *    a PENDING debit whose POSTED copy is there never pays: the copy does.
  * 2. Transfers between bank accounts: outflows in date order take the closest unpaired inflow of
  *    the exact opposite amount on another non-card account. A bill payment never takes part: it
  *    waits for its card credit instead of pairing with an unrelated transfer of the same amount
@@ -174,7 +145,13 @@ function replacedCardCredits(
  */
 export function matchTransfers(
   candidates: readonly TransferCandidate[],
-  { maxDays = 3, maxCardPaymentDays = 5, pairedCardCredits = [], today }: TransferMatchOptions = {},
+  {
+    maxDays = 3,
+    maxCardPaymentDays = 5,
+    pairedCardCredits = [],
+    today,
+    ambiguousLogins,
+  }: TransferMatchOptions = {},
 ): [outflowId: string, inflowId: string][] {
   const current = today ? candidates.filter((candidate) => candidate.date <= today) : candidates;
   const outflows = current
@@ -190,19 +167,23 @@ export function matchTransfers(
   );
   const replaced = replacedCardCredits(payable, pairedCardCredits);
   const cardCredits = payable.filter((credit) => !replaced.has(credit.id));
+  // A PENDING debit whose POSTED copy (same institution id) is here never pays: the copy does.
   const settledCopies = new Set(
-    matchCopies(
-      outflows.filter((outflow) => outflow.status === 'PENDING' && !outflow.userShown),
-      outflows.filter((outflow) => outflow.status === 'POSTED'),
-      { allow: sameOutflow },
-    ).keys(),
+    outflows
+      .filter(
+        (outflow) =>
+          outflow.status === 'PENDING' &&
+          !outflow.userShown &&
+          outflows.some((other) => other.status === 'POSTED' && sameIdentity(other, outflow)),
+      )
+      .map((outflow) => outflow.id),
   );
   const edges = cardCredits.flatMap((card) =>
     outflows
       .filter(
         (outflow) =>
           !settledCopies.has(outflow.id) &&
-          isCardPaymentPair(outflow, card, { today, maxDays: maxCardPaymentDays }),
+          isCardPaymentPair(outflow, card, { today, maxDays: maxCardPaymentDays, ambiguousLogins }),
       )
       .map((outflow) => ({
         left: card.id,

@@ -62,6 +62,16 @@ const chosenAsPayment = (signals: PaymentSignals) =>
   signals.categoryKey === 'card_payment' && signals.categorySource === 'USER';
 
 /**
+ * An explicit sign that a card credit is not a payment: a refund, cashback, fee or credit
+ * operation, refund-like text, or a fee category. It beats every category, a person's too.
+ */
+function vetoesPayment(signals: PaymentSignals): boolean {
+  if (CARD_NOT_PAYMENT_OPERATIONS.has(signals.operationType?.toUpperCase() ?? '')) return true;
+  if (NOT_PAYMENT_TEXT.test(fold(signals.descriptionRaw))) return true;
+  return FEE_CATEGORIES.has(fold(signals.providerCategory));
+}
+
+/**
  * What a credit on a card looks like, read broadly (an old match's card_payment category and
  * payment-like text count). Never evidence of payment: it only keeps a credit that may be a
  * payment from being taken for a refund that lowers the charges.
@@ -89,13 +99,18 @@ export function cardCreditKind(signals: PaymentSignals): CardCreditKind {
  * is not enough here, since an unpaired credit could be anything.
  */
 export function isStructuredCardPayment(signals: PaymentSignals): boolean {
-  const operation = signals.operationType?.toUpperCase() ?? '';
-  if (CARD_NOT_PAYMENT_OPERATIONS.has(operation)) return false;
-  if (CARD_PAYMENT_OPERATIONS.has(operation)) return true;
-  const category = fold(signals.providerCategory);
-  if (category === EXPLICIT_PAYMENT_CATEGORY) return true;
-  if (NOT_PAYMENT_TEXT.test(fold(signals.descriptionRaw))) return false;
-  return CARD_PAYMENT_CATEGORIES.has(category);
+  if (vetoesPayment(signals)) return false;
+  if (CARD_PAYMENT_OPERATIONS.has(signals.operationType?.toUpperCase() ?? '')) return true;
+  return CARD_PAYMENT_CATEGORIES.has(fold(signals.providerCategory));
+}
+
+/**
+ * Whether a POSTED card credit pays the bill on its own: the bank posts it as a payment, or a
+ * person categorised it as one, and nothing explicit says it is a refund, fee or cashback.
+ */
+export function isConfirmedCardPayment(signals: PaymentSignals): boolean {
+  if (vetoesPayment(signals)) return false;
+  return isStructuredCardPayment(signals) || chosenAsPayment(signals);
 }
 
 /**
@@ -112,54 +127,75 @@ export function isBillPaymentOutflow(signals: PaymentSignals): boolean {
 }
 
 /**
- * Known bill payment debits, as each bank writes them (whole description from its start, so
- * "Pagamento de fatura de energia" is not one): Inter, Inter's automatic debit, Nubank, C6.
+ * A bank's known bill payment description, matched whole (only the account holder's name may
+ * follow), and the provider categories it may come with. "Débito automático fatura de energia"
+ * or a description under Electricity is not one.
  */
-const QUALIFIED_DEBIT_TEXT = [
-  /^pagamento efetuado - (pagamento )?fatura\b/,
-  /^debito automatico fatura\b/,
-  /^pagamento de fatura$/,
-  /^pgto fat cartao\b/,
+interface Descriptor {
+  text: RegExp;
+  categories: readonly string[];
+}
+
+/** Bill payment debits: Inter (online, automatic debit), Nubank, C6. */
+const QUALIFIED_DEBITS: readonly Descriptor[] = [
+  {
+    text: /^pagamento efetuado - (pagamento fatura|fatura cartao inter)( - [a-z .']+)?$/,
+    categories: ['', 'transfers'],
+  },
+  {
+    text: /^debito automatico fatura - debito automatico fatura( cartao inter)?$/,
+    categories: ['', 'transfers'],
+  },
+  { text: /^pagamento de fatura$/, categories: ['', 'transfers'] },
+  { text: /^pgto fat cartao c6$/, categories: ['', 'transfers'] },
+  // C6's own bill payment, tagged as a loan: only this bare text.
+  { text: /^c6 bank$/, categories: ['loans'] },
 ];
-/** C6's own bill payment, tagged as a loan: only this bare text. */
-const C6_LOAN_TAGGED_TEXT = /^c6 bank$/;
-/** Known card payment credits: Inter's automatic debit and online payment, Nubank/C6, C6. */
-const QUALIFIED_CREDIT_TEXT = [
-  /^pagto debito automatico$/,
-  /^pagamento on line$/,
-  /^pagamento recebido$/,
-  /^inclusao de pagamento\b/,
+/** Card payment credits: Inter (automatic debit, online), Nubank and C6, C6. */
+const QUALIFIED_CREDITS: readonly Descriptor[] = [
+  { text: /^pagto debito automatico$/, categories: ['', 'transfers'] },
+  { text: /^pagamento on line$/, categories: ['', 'shopping'] },
+  { text: /^pagamento recebido$/, categories: ['', 'transfers'] },
+  { text: /^inclusao de pagamento( ciclo corrente)?$/, categories: ['', 'transfers'] },
 ];
+
+const describedAs = (signals: PaymentSignals, descriptors: readonly Descriptor[]) => {
+  const text = fold(signals.descriptionRaw);
+  const category = fold(signals.providerCategory);
+  return descriptors.some(
+    (descriptor) => descriptor.categories.includes(category) && descriptor.text.test(text),
+  );
+};
 
 /**
  * Whether a debit is strong evidence of paying a card bill: the bill payment operation, the
  * provider's "Credit card payment" category, a person's card_payment category, or a bank's
- * known bill payment description. Free text that only mentions a "fatura" never is.
+ * known bill payment description. Any other operation the provider reports vetoes the text, and
+ * free text that only mentions a "fatura" never is.
  */
 export function isQualifiedBillPaymentDebit(signals: PaymentSignals): boolean {
-  if (signals.operationType?.toUpperCase() === 'PAGAMENTO_FATURA') return true;
+  const operation = signals.operationType?.toUpperCase() ?? '';
+  if (operation === 'PAGAMENTO_FATURA') return true;
   if (fold(signals.providerCategory) === EXPLICIT_PAYMENT_CATEGORY) return true;
   if (chosenAsPayment(signals)) return true;
-  const text = fold(signals.descriptionRaw);
-  if (isLoanOutflow(signals)) return C6_LOAN_TAGGED_TEXT.test(text);
-  return QUALIFIED_DEBIT_TEXT.some((pattern) => pattern.test(text));
+  if (operation) return false;
+  return describedAs(signals, QUALIFIED_DEBITS);
 }
 
 /**
  * Whether a credit on a card is strong evidence of a bill payment: the payment operation, the
  * provider's payment categories, a person's card_payment category, or a bank's known payment
- * description. Refunds, fees and anything ambiguous never are.
+ * description. Refunds, fees and anything ambiguous never are, and any other operation the
+ * provider reports vetoes the text.
  */
 export function isQualifiedCardPaymentCredit(signals: PaymentSignals): boolean {
+  if (vetoesPayment(signals)) return false;
   const operation = signals.operationType?.toUpperCase() ?? '';
-  if (CARD_NOT_PAYMENT_OPERATIONS.has(operation)) return false;
   if (CARD_PAYMENT_OPERATIONS.has(operation)) return true;
-  const category = fold(signals.providerCategory);
-  if (category === EXPLICIT_PAYMENT_CATEGORY || chosenAsPayment(signals)) return true;
-  const text = fold(signals.descriptionRaw);
-  if (NOT_PAYMENT_TEXT.test(text) || FEE_CATEGORIES.has(category)) return false;
-  if (CARD_PAYMENT_CATEGORIES.has(category)) return true;
-  return QUALIFIED_CREDIT_TEXT.some((pattern) => pattern.test(text));
+  if (CARD_PAYMENT_CATEGORIES.has(fold(signals.providerCategory))) return true;
+  if (chosenAsPayment(signals)) return true;
+  if (operation) return false;
+  return describedAs(signals, QUALIFIED_CREDITS);
 }
 
 /** An outflow the bank tags as a loan: C6 tags its own bill payments this way. */
@@ -175,24 +211,4 @@ function isTransferLikeOutflow(signals: PaymentSignals): boolean {
   const category = fold(signals.providerCategory);
   if (!category) return true;
   return category.startsWith('transfer') || category.startsWith('same person transfer');
-}
-
-/** Text that says nothing: empty, or the connector's placeholder for a missing description. */
-function isMeaningfulText(text: string | null | undefined): boolean {
-  const folded = fold(text);
-  return folded !== '' && /[a-z0-9]/.test(folded);
-}
-
-/**
- * Whether two debits on one account can be the PENDING and POSTED copy of one payment: both bill
- * payments, or the same merchant, or the same text. Amount and date alone never make a copy.
- */
-export function sameOutflow(
-  a: PaymentSignals & { merchantKey?: string | null },
-  b: PaymentSignals & { merchantKey?: string | null },
-): boolean {
-  if (isBillPaymentOutflow(a) && isBillPaymentOutflow(b)) return true;
-  if (a.merchantKey && a.merchantKey === b.merchantKey) return true;
-  if (!isMeaningfulText(a.descriptionRaw)) return false;
-  return fold(a.descriptionRaw) === fold(b.descriptionRaw);
 }
