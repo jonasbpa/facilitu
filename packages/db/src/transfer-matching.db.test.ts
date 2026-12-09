@@ -49,9 +49,9 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
             externalId: name,
             source: 'PROVIDER',
             type,
-            name,
-            // Nubank: "Pagamento de fatura" is its own bill payment text.
-            institutionName: 'Nubank',
+            // Nubank: "Pagamento de fatura" is its own bill payment text, valid on an account
+            // named after it.
+            name: `NUBANK ${name}`,
           },
         })
         .then((created) => created.id);
@@ -266,7 +266,7 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
     await db.transaction.deleteMany({});
     await db.account.updateMany({
       where: { workspaceId },
-      data: { institutionName: 'Banco Inter' },
+      data: { name: 'BANCO INTER' },
     });
     const add = (accountId: string, amountCents: bigint, data: Record<string, unknown>) =>
       db.transaction.create({

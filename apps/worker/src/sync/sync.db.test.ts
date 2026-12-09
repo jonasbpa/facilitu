@@ -65,8 +65,8 @@ class FakeConnector implements BankConnector {
     events: ['polling'],
   };
   failure: ProviderError | null = null;
-  /** The bank behind the item: a bank's own bill payment text counts only on that bank. */
-  institutionName = item.institutionName;
+  /** The checking account's name: a bank's own bill payment text counts only on its account. */
+  checkingName = 'NUBANK CONTA';
   /** Accounts whose reads answer the same page token forever. */
   stuckPaging = new Set<string>();
   pageCalls = 0;
@@ -82,10 +82,7 @@ class FakeConnector implements BankConnector {
 
   reader(): ConnectionReader {
     return {
-      getItem: () =>
-        this.failure
-          ? Promise.reject(this.failure)
-          : Promise.resolve({ ...item, institutionName: this.institutionName }),
+      getItem: () => (this.failure ? Promise.reject(this.failure) : Promise.resolve(item)),
       listAccounts: () => Promise.resolve(this.accounts()),
       listTransactions: (account, request) => Promise.resolve(this.page(account, request)),
       listBills: () => {
@@ -100,7 +97,7 @@ class FakeConnector implements BankConnector {
       {
         externalId: 'acc-checking',
         type: 'CHECKING',
-        name: 'Conta',
+        name: this.checkingName,
         number: '1234',
         balance: this.checkingBalance,
         creditLimitCents: null,
@@ -397,7 +394,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
   it('waits for the card credit instead of pairing the bill payment with a same-amount transfer', async () => {
     // Money from a savings box went by Pix to checking, which paid the bill; the card side came
     // a sync later (Inter).
-    provider.institutionName = 'Banco Inter';
+    provider.checkingName = 'BANCO INTER TITULAR';
     provider.transactions = {
       'acc-checking': [
         tx({
@@ -439,7 +436,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
   });
 
   it('ignores a PENDING row the bank re-issued under its own id, and pairs the new one', async () => {
-    provider.institutionName = 'Banco Inter';
+    provider.checkingName = 'BANCO INTER TITULAR';
     provider.transactions = {
       'acc-checking': [
         tx({

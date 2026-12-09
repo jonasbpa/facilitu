@@ -160,14 +160,14 @@ describe('card payment signals per bank', () => {
       isQualifiedBillPaymentDebit({
         descriptionRaw: 'C6 BANK',
         providerCategory: 'Loans',
-        institutionName: 'C6 Bank',
+        accountName: 'C6 Bank',
       }),
     ).toBe(true);
     expect(
       isQualifiedBillPaymentDebit({
         descriptionRaw: 'C6 BANK 03/12',
         providerCategory: 'Loans',
-        institutionName: 'C6 Bank',
+        accountName: 'C6 Bank',
       }),
     ).toBe(false);
     const started = Date.now();
@@ -199,9 +199,9 @@ function row(
     accountId,
     accountType: accountId.startsWith('card') ? 'CREDIT_CARD' : 'CHECKING',
     connectionId: accountId.split('-')[1] ?? null,
-    // The institution of the row's account: in these fixtures, its login's bank ("interj" and
-    // "interb" are two Inter logins).
-    institutionName: /^(inter|nu|c6|mp|bb)/.exec(accountId.split('-')[1] ?? '')?.[1] ?? null,
+    // The account's name: in these fixtures, its login's bank ("interj" and "interb" are two
+    // Inter logins).
+    accountName: /^(inter|nu|c6|mp|bb)/.exec(accountId.split('-')[1] ?? '')?.[1] ?? null,
     date,
     amountCents,
     ...signals,
@@ -508,7 +508,7 @@ describe('strong evidence: both legs carry a qualified bill payment descriptor',
   it('knows each bank bill payment debit, and nothing that only mentions a fatura', () => {
     // A boleto under "Credit card payment" (BB) does not say which card it paid.
     const { bb, ...own } = banks;
-    const institutions: Record<string, string> = {
+    const names: Record<string, string> = {
       inter: 'Banco Inter',
       c6: 'C6 Bank',
       nubank: 'Nubank',
@@ -516,7 +516,7 @@ describe('strong evidence: both legs carry a qualified bill payment descriptor',
     };
     for (const [bank, shapes] of Object.entries(own)) {
       for (const out of shapes.out) {
-        const signals = { ...out, institutionName: institutions[bank] };
+        const signals = { ...out, accountName: names[bank] };
         expect(isQualifiedBillPaymentDebit(signals), out.descriptionRaw ?? undefined).toBe(true);
       }
     }
@@ -524,14 +524,14 @@ describe('strong evidence: both legs carry a qualified bill payment descriptor',
       isQualifiedBillPaymentDebit({
         descriptionRaw: 'C6 BANK',
         providerCategory: 'Loans',
-        institutionName: 'C6 Bank',
+        accountName: 'C6 Bank',
       }),
     ).toBe(true);
     expect(
       isQualifiedBillPaymentDebit({
         operationType: 'PAGAMENTO_FATURA',
         descriptionRaw: 'Pagamento de fatura',
-        institutionName: 'Nubank',
+        accountName: 'Nubank',
       }),
     ).toBe(true);
     const weak: PaymentSignals[] = [
@@ -707,7 +707,7 @@ describe('a debit names the card it paid only by its bank descriptor', () => {
       isQualifiedBillPaymentDebit({
         ...(interOut ?? {}),
         providerCategory: 'Credit card payment',
-        institutionName: 'Banco Inter',
+        accountName: 'Banco Inter',
       }),
     ).toBe(true);
   });
@@ -719,10 +719,22 @@ describe('a bank descriptor counts only on that bank (round 11)', () => {
       descriptionRaw: 'Pgto Fat Cartao C6',
       providerCategory: 'Credit card payment',
     };
-    expect(isQualifiedBillPaymentDebit({ ...c6Text, institutionName: 'Banco Inter' })).toBe(false);
-    expect(isQualifiedBillPaymentDebit({ ...c6Text, institutionName: 'C6 Bank' })).toBe(true);
-    // Without a known institution nothing says which bank's card it paid.
-    expect(isQualifiedBillPaymentDebit({ ...c6Text, institutionName: null })).toBe(false);
+    expect(isQualifiedBillPaymentDebit({ ...c6Text, accountName: 'Banco Inter' })).toBe(false);
+    expect(isQualifiedBillPaymentDebit({ ...c6Text, accountName: 'C6 Bank' })).toBe(true);
+    // An account name without a bank says nothing about which bank's card it paid.
+    expect(isQualifiedBillPaymentDebit({ ...c6Text, accountName: null })).toBe(false);
+    expect(isQualifiedBillPaymentDebit({ ...c6Text, accountName: 'Conta' })).toBe(false);
+    // MeuPluggy names every institution "MeuPluggy": the account name carries the bank.
+    expect(isQualifiedBillPaymentDebit({ ...c6Text, accountName: 'BANCO INTER JONAS' })).toBe(
+      false,
+    );
+    expect(
+      isQualifiedBillPaymentDebit({
+        descriptionRaw: 'Pagamento efetuado - Pagamento Fatura - JONAS',
+        providerCategory: 'Transfers',
+        accountName: 'BANCO INTER JONAS',
+      }),
+    ).toBe(true);
     const out = row('checking-inter', '2026-12-03', -10_000, c6Text);
     const credit = row('card-inter', '2026-12-03', 10_000, interAuto ?? {}, { status: 'PENDING' });
     expect(matchTransfers([out, credit])).toEqual([]);

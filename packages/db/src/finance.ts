@@ -165,7 +165,7 @@ export async function applyTransferMatching(
       replacedById: true,
       hiddenBySync: true,
       category: { select: { key: true } },
-      account: { select: { type: true, connectionId: true, institutionName: true } },
+      account: { select: { type: true, connectionId: true, name: true } },
     },
   });
   const ambiguousLogins = await loadAmbiguousCardLogins(tx);
@@ -193,7 +193,7 @@ export async function applyTransferMatching(
       accountId: row.accountId,
       accountType: row.account.type,
       connectionId: row.account.connectionId,
-      institutionName: row.account.institutionName,
+      accountName: row.account.name,
       date: toDateOnly(row.date),
       amountCents: Number(row.amountCents),
       descriptionRaw: row.descriptionRaw,
