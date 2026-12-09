@@ -332,18 +332,14 @@ export class PlanningService {
     const names = new Map(cards.accounts.map((account) => [account.id, account.name]));
     const bills: ForecastBill[] = cards.states.flatMap((state) =>
       state.bills
-        // Past due bills count only when the card's feed shows they are unpaid (OVERDUE);
-        // without payment data a past bill is assumed paid.
-        .filter(
-          (bill) => bill.status !== 'PAID' && (bill.dueDate >= today || bill.status === 'OVERDUE'),
-        )
+        // A bill past its due date is never counted again: without strong evidence of payment
+        // (UNCONFIRMED) the app does not guess that it is still owed. What a confirmed payment
+        // already covered (an advance carried into an open bill too) is not scheduled again.
+        .filter((bill) => bill.status !== 'PAID' && bill.dueDate >= today)
         .map((bill) => ({
           accountId: state.accountId,
           dueDate: bill.dueDate,
-          amountCents:
-            bill.status === 'CLOSED' || bill.status === 'OVERDUE'
-              ? bill.totalCents - bill.paidCents
-              : bill.totalCents,
+          amountCents: Math.max(0, bill.totalCents - bill.paidCents),
         })),
     );
     const result = forecastCashFlow({

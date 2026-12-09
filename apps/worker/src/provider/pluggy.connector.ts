@@ -15,6 +15,7 @@ import {
   type ProviderTransaction,
   type SyncPage,
   type SyncRequest,
+  MISSING_DESCRIPTION,
 } from './connector.js';
 
 /** Fields of the Pluggy API this provider reads (docs.pluggy.ai, API reference). */
@@ -52,6 +53,10 @@ interface PluggyTransaction {
   type?: string | null;
   status?: string | null;
   category?: string | null;
+  /** Open Finance operation, e.g. PIX, BOLETO, PAGAMENTO_FATURA, ESTORNO. */
+  operationType?: string | null;
+  /** The institution's id for the transaction (Open Finance only). */
+  providerId?: string | null;
   merchant?: { name?: string | null; businessName?: string | null } | null;
   creditCardMetadata?: {
     installmentNumber?: number | null;
@@ -66,6 +71,8 @@ interface PluggyBill {
   totalAmount?: number | null;
   minimumPaymentAmount?: number | null;
   financeCharges?: { type?: string | null; amount?: number | null }[] | null;
+  /** Payments the institution reports on the bill (docs.pluggy.ai, credit card bills). */
+  payments?: { id?: string | null; paymentDate?: string | null; amount?: number | null }[] | null;
 }
 
 interface Page<T> {
@@ -150,6 +157,25 @@ export function pluggyAmountCents(
 const cents = (value: number | null | undefined) =>
   value === null || value === undefined ? null : toCents(value);
 
+/**
+ * The transaction's two descriptions, kept apart: sync merges each on its own. A blank text or
+ * the placeholder is no text. `descriptionRaw` falls back to the cleaned text, and says so; only
+ * when neither has text is it the placeholder.
+ */
+function descriptionsOf(transaction: Pick<PluggyTransaction, 'descriptionRaw' | 'description'>) {
+  const usable = (text: string | null | undefined) => {
+    const trimmed = text?.trim();
+    return trimmed && trimmed !== MISSING_DESCRIPTION ? trimmed : null;
+  };
+  const raw = usable(transaction.descriptionRaw);
+  const clean = usable(transaction.description);
+  return {
+    descriptionRaw: raw ?? clean ?? MISSING_DESCRIPTION,
+    descriptionClean: clean,
+    descriptionIsFallback: raw === null,
+  };
+}
+
 /** Maps Pluggy objects to the provider-neutral shapes. Exported for tests. */
 export const pluggyMappers = {
   item(item: PluggyItem): ProviderItem {
@@ -195,9 +221,11 @@ export const pluggyMappers = {
       date: todayIn(HOUSEHOLD_TIME_ZONE, new Date(transaction.date)),
       amountCents: pluggyAmountCents(transaction.amount, transaction.type, type),
       status: transaction.status === 'PENDING' ? 'PENDING' : 'POSTED',
-      descriptionRaw: (transaction.descriptionRaw || transaction.description || '').trim() || '-',
+      ...descriptionsOf(transaction),
       merchantName: transaction.merchant?.name || transaction.merchant?.businessName || null,
       providerCategory: transaction.category ?? null,
+      operationType: transaction.operationType || null,
+      providerId: transaction.providerId || null,
       installmentNumber: transaction.creditCardMetadata?.installmentNumber ?? null,
       totalInstallments: transaction.creditCardMetadata?.totalInstallments ?? null,
       providerBillId: transaction.creditCardMetadata?.billId ?? null,
@@ -216,6 +244,12 @@ export const pluggyMappers = {
           type: charge.type ?? 'OTHER',
           amountCents: Math.abs(cents(charge.amount) ?? 0),
         })),
+      payments: (bill.payments ?? []).flatMap((payment) => {
+        const date = payment.paymentDate ? calendarDate(payment.paymentDate) : null;
+        const amountCents = Math.abs(cents(payment.amount) ?? 0);
+        if (!payment.id || !date || amountCents === 0) return [];
+        return [{ externalId: payment.id, date, amountCents }];
+      }),
     };
   },
 };

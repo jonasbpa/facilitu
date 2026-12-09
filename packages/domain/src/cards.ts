@@ -26,7 +26,12 @@ export interface BillPeriod {
   dueDate: DateOnly;
 }
 
-export type BillStatus = 'OPEN' | 'CLOSED' | 'PAID' | 'OVERDUE';
+/**
+ * OPEN until the bill closes; PAID once strong evidence covers it; CLOSED while it may still be
+ * paid on time (or the minimum was paid on time); UNCONFIRMED after the due date when nothing
+ * strong shows the payment ("pagamento não confirmado"): the app does not guess paid or late.
+ */
+export type BillStatus = 'OPEN' | 'CLOSED' | 'PAID' | 'UNCONFIRMED';
 
 /** Due date of the bill that closes on `closingDate`: same month when due after closing. */
 export function dueDateFor(closingDate: DateOnly, days: CardDays): DateOnly {
@@ -95,28 +100,70 @@ export interface DerivedBill extends BillPeriod {
   totalCents: Cents;
   /** Payments made from closing until the next closing. */
   paidCents: Cents;
+  /** The part of `paidCents` paid by the due date (next business day included). */
+  paidOnTimeCents: Cents;
   status: BillStatus;
   /** Owed amount per category, positive, largest first. */
   byCategory: { categoryId: string | null; totalCents: Cents }[];
   transactionCount: number;
 }
 
-/** Tolerance for "paid": rounding and IOF cents on payments. */
-const PAID_TOLERANCE_CENTS = 100;
+/**
+ * Rounding and IOF cents a payment may fall short of the bill: 1% of it, at most R$ 1. A small
+ * bill gets no slack, so paying nothing never settles a positive bill.
+ */
+export function paidToleranceCents(totalCents: Cents): Cents {
+  return Math.min(100, Math.floor(Math.max(totalCents, 0) / 100));
+}
+
+export interface BillStatusOptions {
+  /** The bank's minimum payment: paying at least that much by the due date settles the bill's status. */
+  minimumPaymentCents?: Cents | null;
+  /** What was paid by the due date (next business day included); `paidCents` when unknown. */
+  onTimePaidCents?: Cents;
+}
 
 export function billStatus(
   bill: BillPeriod,
   today: DateOnly,
   totalCents: Cents,
   paidCents: Cents,
-  /** False when the card's feed never shows payments: then a past bill cannot be overdue. */
-  paymentsTracked: boolean,
+  { minimumPaymentCents = null, onTimePaidCents = paidCents }: BillStatusOptions = {},
 ): BillStatus {
   if (today < bill.closingDate) return 'OPEN';
-  if (totalCents <= 0 || paidCents >= totalCents - PAID_TOLERANCE_CENTS) return 'PAID';
+  if (totalCents <= 0 || paidCents >= totalCents - paidToleranceCents(totalCents)) return 'PAID';
+  const minimumPaid =
+    minimumPaymentCents !== null &&
+    minimumPaymentCents > 0 &&
+    // The whole minimum, by the due date: the tolerance only applies to the full bill.
+    onTimePaidCents >= minimumPaymentCents;
   // A due date on a weekend or bank holiday can be paid on the next business day.
-  if (today > nextBusinessDay(bill.dueDate) && paymentsTracked) return 'OVERDUE';
+  if (today > nextBusinessDay(bill.dueDate) && !minimumPaid) return 'UNCONFIRMED';
   return 'CLOSED';
+}
+
+/**
+ * Spreads what was paid over consecutive bills, oldest first. A payment counts toward the bill
+ * that closed before it; what it pays beyond that bill (paying the next bill before it closes,
+ * or paying more than asked) carries to the next one instead of vanishing. A bill whose total
+ * is not known (`totalUnknown`) keeps everything it receives: nothing proves a surplus. Returns
+ * the paid amount per bill, same order.
+ */
+export function carryOverpayments(
+  bills: readonly { totalCents: Cents; paidCents: Cents; totalUnknown?: boolean }[],
+): Cents[] {
+  let carry = 0;
+  return bills.map((bill, index) => {
+    const available = bill.paidCents + carry;
+    const isLast = index === bills.length - 1;
+    const owed = Math.max(bill.totalCents, 0);
+    if (isLast || available <= owed || bill.totalUnknown) {
+      carry = 0;
+      return available;
+    }
+    carry = available - owed;
+    return owed;
+  });
 }
 
 /**
@@ -129,19 +176,21 @@ export function deriveBills(
   range: { fromMonth: Month; toMonth: Month },
   today: DateOnly,
 ): DerivedBill[] {
-  const paymentsTracked = movements.some((movement) => movement.isPayment);
   const bills: DerivedBill[] = [];
   for (let month = range.fromMonth; month <= range.toMonth; month = addMonths(month, 1)) {
     const period = billOfMonth(month, days);
     const next = billOfMonth(addMonths(month, 1), days);
     let totalCents = 0;
     let paidCents = 0;
+    let paidOnTimeCents = 0;
+    const lastOnTime = nextBusinessDay(period.dueDate);
     let transactionCount = 0;
     const categories = new Map<string | null, Cents>();
     for (const movement of movements) {
       if (movement.isPayment) {
         if (movement.date >= period.closingDate && movement.date < next.closingDate) {
           paidCents += movement.amountCents;
+          if (movement.date <= lastOnTime) paidOnTimeCents += movement.amountCents;
         }
         continue;
       }
@@ -157,7 +206,10 @@ export function deriveBills(
       ...period,
       totalCents,
       paidCents,
-      status: billStatus(period, today, totalCents, paidCents, paymentsTracked),
+      paidOnTimeCents,
+      status: billStatus(period, today, totalCents, paidCents, {
+        onTimePaidCents: paidOnTimeCents,
+      }),
       byCategory: [...categories]
         .map(([categoryId, total]) => ({ categoryId, totalCents: total }))
         .filter((entry) => entry.totalCents !== 0)
@@ -219,12 +271,12 @@ export interface InstallmentPlan {
  * two different installments of a candidate share a date, they are read as purchase-dated;
  * otherwise each row's date is taken as the cycle it was billed in.
  *
- * The first installment often carries the rounding cents (R$ 777,19 then R$ 777,14), so amounts
+ * The first installment often carries the rounding cents (R$ 100,04 then R$ 100,00), so amounts
  * up to one cent per installment apart are the same purchase. Two identical purchases (same
  * merchant, amount and first bill) are told apart by how many rows share an installment number.
  *
  * Installments with interest (Pix parcelado, "JUROS PARCELADO") follow the Price table: the
- * principal grows and the interest shrinks every month (R$ 42,41 + 8,09, then 44,95 + 5,55), so
+ * principal grows and the interest shrinks every month (R$ 50,40 + 9,60, then 53,40 + 6,60), so
  * amounts alone split one purchase. A plan that continues another one installment later (same
  * account, merchant and count) is read as the same purchase, priced by its latest installment;
  * see mergeAmortized.

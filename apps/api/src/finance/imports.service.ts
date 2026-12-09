@@ -4,6 +4,7 @@ import {
   centsToDb,
   enrichTransaction,
   loadCategorizationContext,
+  lockTransferPairs,
 } from '@facilitu/db';
 import { fromDateOnly, ImportFormatError, parseStatement } from '@facilitu/domain';
 import { Injectable } from '@nestjs/common';
@@ -101,6 +102,10 @@ export class ImportsService {
           },
         });
         if (fresh.length > 0) {
+          // The transfer-pair lock before any category or row write, as sync takes it: creating
+          // the system categories and then waiting for the lock in matching would deadlock with
+          // a sync that holds the lock and waits for those categories.
+          await lockTransferPairs(tx, scope.workspaceId);
           const context = await loadCategorizationContext(tx, scope.workspaceId);
           await tx.transaction.createMany({
             data: fresh.map((row) => ({

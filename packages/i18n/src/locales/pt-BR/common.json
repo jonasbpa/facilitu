@@ -659,7 +659,7 @@
       "OPEN": "Aberta",
       "CLOSED": "Fechada",
       "PAID": "Paga",
-      "OVERDUE": "Atrasada",
+      "UNCONFIRMED": "Pagamento não confirmado",
       "FUTURE": "Futura"
     }
   },

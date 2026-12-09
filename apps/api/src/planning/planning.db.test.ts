@@ -168,6 +168,19 @@ describe.skipIf(!hasServices)('planning api (PostgreSQL + Redis)', () => {
     ]);
   });
 
+  it('schedules only what is left of a bill a confirmed advance already covered', async () => {
+    const days = { closingDay: 3, dueDay: 10 };
+    const card = await account(ana, { type: 'CREDIT_CARD', name: 'Nubank', ...days });
+    const open = openBill(todayIn(), days);
+    await spend(card.id, -10_000, 'groceries', open.startDate);
+    // Paid ahead, before the open bill closes: the person marked it as a card payment.
+    await spend(card.id, 4_000, 'card_payment', open.startDate);
+    const forecast = forecastSchema.parse((await ana.get('/api/forecast?days=60')).body);
+    expect(forecast.events.filter((event) => event.kind === 'bill')).toEqual([
+      expect.objectContaining({ date: open.dueDate, amountCents: -6_000, label: 'Nubank' }),
+    ]);
+  });
+
   it('leaves other members’ private accounts out of net worth', async () => {
     await account(ana, { balanceCents: 500_000 });
     await account(ana, { type: 'CREDIT_CARD', name: 'Cartão', balanceCents: -120_000 });

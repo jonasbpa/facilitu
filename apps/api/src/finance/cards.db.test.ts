@@ -1,6 +1,16 @@
-import { accountSchema, cardDetailSchema, cardsOverviewSchema } from '@facilitu/contracts';
-import { addMonths, billOfMonth, openBill, todayIn } from '@facilitu/domain';
+import {
+  accountSchema,
+  BILL_STATUS_HEADER,
+  BILL_STATUS_VERSION,
+  cardDetailSchema,
+  cardsOverviewSchema,
+  categorySchema,
+  transactionSchema,
+} from '@facilitu/contracts';
+import { applyTransferMatching, withTenant } from '@facilitu/db';
+import { addDays, addMonths, billOfMonth, openBill, todayIn } from '@facilitu/domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import { createTestApp, hasServices, type TestApp, TestClient } from '../testing/test-app.js';
 
@@ -79,6 +89,81 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
     ]);
   });
 
+  it('shows an unconfirmed payment only to clients that know the status', async () => {
+    const nubank = await card();
+    const open = openBill(todayIn(), days);
+    const old = billOfMonth(addMonths(open.month, -3), days);
+    await spend(nubank.id, old.startDate, -10_000, 'Mercado');
+    // What installed mobile builds still parse: they reject a status they do not know.
+    const legacyBill = z.object({
+      status: z.enum(['OPEN', 'CLOSED', 'PAID', 'OVERDUE', 'FUTURE']),
+    });
+    const legacyDetail = z.object({ bills: z.array(legacyBill) }).loose();
+    const legacyOverview = z
+      .object({ cards: z.array(z.object({ lastBill: legacyBill.loose().nullable() }).loose()) })
+      .loose();
+
+    const path = `/api/cards/${nubank.id}`;
+    const current = cardDetailSchema.parse(
+      (await ana.request('GET', path, undefined, { [BILL_STATUS_HEADER]: BILL_STATUS_VERSION }))
+        .body,
+    );
+    expect(current.bills.find((bill) => bill.month === old.month)?.status).toBe('UNCONFIRMED');
+
+    const legacy = (await ana.get(path)).body;
+    expect(legacyDetail.safeParse(legacy).success).toBe(true);
+    expect(
+      cardDetailSchema.parse(legacy).bills.find((bill) => bill.month === old.month),
+    ).toMatchObject({ status: 'CLOSED', totalCents: 10_000, paidCents: 0 });
+    expect(legacyOverview.safeParse((await ana.get('/api/cards')).body).success).toBe(true);
+  });
+
+  it('lowers the bill by a credit the member categorised as a refund', async () => {
+    const categories = categorySchema.array().parse((await ana.get('/api/categories')).body);
+    const idOf = (key: string) => categories.find((category) => category.key === key)?.id;
+    const closed = billOfMonth(addMonths(openBill(todayIn(), days).month, -2), days);
+    for (const key of ['shopping', 'refunds']) {
+      const { id: accountId } = await card();
+      const add = async (date: string, amountCents: number, description: string, as?: string) => {
+        const categoryId = as ? idOf(as) : undefined;
+        const response = await ana.post('/api/transactions', {
+          accountId,
+          date,
+          amountCents,
+          description,
+          ...(categoryId ? { categoryId } : {}),
+        });
+        expect(response.status).toBe(201);
+        return transactionSchema.parse(response.body);
+      };
+      const bill = async () =>
+        cardDetailSchema
+          .parse(
+            (
+              await ana.request('GET', `/api/cards/${accountId}`, undefined, {
+                [BILL_STATUS_HEADER]: BILL_STATUS_VERSION,
+              })
+            ).body,
+          )
+          .bills.find((each) => each.month === closed.month);
+      await add(closed.startDate, -30_000, 'Loja Azul', 'shopping');
+      const credit = await add(addDays(closed.startDate, 2), 10_000, 'Loja Azul');
+      await add(closed.dueDate, 20_000, 'Pagamento', 'card_payment');
+      expect(await bill()).toMatchObject({ totalCents: 30_000, status: 'UNCONFIRMED' });
+
+      const edited = await ana.patch(`/api/transactions/${credit.id}`, {
+        categoryId: idOf(key),
+        rememberMerchant: false,
+      });
+      expect(edited.status).toBe(200);
+      expect(await bill(), key).toMatchObject({
+        totalCents: 20_000,
+        paidCents: 20_000,
+        status: 'PAID',
+      });
+    }
+  });
+
   it('lists a card without closing days as not configured', async () => {
     await ana.post('/api/accounts', { type: 'CREDIT_CARD', name: 'Inter' });
     const overview = cardsOverviewSchema.parse((await ana.get('/api/cards')).body);
@@ -89,5 +174,59 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
     const conta = await ana.post('/api/accounts', { type: 'CHECKING', name: 'Conta' });
     const id = accountSchema.parse(conta.body).id;
     expect((await ana.get(`/api/cards/${id}`)).status).toBe(404);
+  });
+  it('releases a card payment pair when its debit account is renamed away from the bank', async () => {
+    // Inter's bill payment text counts only on an account named after Inter.
+    const checking = accountSchema.parse(
+      (await ana.post('/api/accounts', { type: 'CHECKING', name: 'BANCO INTER TITULAR' })).body,
+    );
+    const inter = accountSchema.parse(
+      (await ana.post('/api/accounts', { type: 'CREDIT_CARD', name: 'Inter', ...days })).body,
+    );
+    const row = await t.prisma.account.findUniqueOrThrow({ where: { id: checking.id } });
+    const { workspaceId } = row;
+    const connection = await t.prisma.connection.create({
+      data: { workspaceId, ownerId: row.ownerId, externalId: 'item-inter' },
+    });
+    await t.prisma.account.updateMany({
+      where: { id: { in: [checking.id, inter.id] } },
+      data: { connectionId: connection.id },
+    });
+    const date = new Date(`${addDays(todayIn(), -1)}T00:00:00.000Z`);
+    const legs = [
+      {
+        accountId: checking.id,
+        amountCents: -10_000n,
+        descriptionRaw: 'Pagamento efetuado - Pagamento Fatura - TITULAR',
+        providerCategory: 'Transfers',
+        status: 'POSTED' as const,
+      },
+      {
+        accountId: inter.id,
+        amountCents: 10_000n,
+        descriptionRaw: 'PAGTO DEBITO AUTOMATICO',
+        providerCategory: 'Transfer - Internal',
+        status: 'PENDING' as const,
+      },
+    ];
+    for (const leg of legs) {
+      await t.prisma.transaction.create({
+        data: { workspaceId, source: 'MANUAL', date, description: leg.descriptionRaw, ...leg },
+      });
+    }
+    const scope = { workspaceId, userId: null };
+    await withTenant(t.prisma, scope, (tx) =>
+      applyTransferMatching(tx, workspaceId, addDays(todayIn(), -3), todayIn()),
+    );
+    const pairs = () =>
+      t.prisma.transaction
+        .findMany({ select: { transferPairId: true } })
+        .then((all) => all.map((each) => each.transferPairId));
+    expect((await pairs()).every((pair) => pair !== null)).toBe(true);
+
+    expect((await ana.patch(`/api/accounts/${checking.id}`, { name: 'Despesas' })).status).toBe(
+      200,
+    );
+    expect((await pairs()).every((pair) => pair === null)).toBe(true);
   });
 });

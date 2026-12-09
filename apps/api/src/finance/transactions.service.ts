@@ -14,6 +14,7 @@ import {
   enrichTransaction,
   loadCardStates,
   loadCategorizationContext,
+  lockTransferPairs,
   type Prisma,
   type Tx,
 } from '@facilitu/db';
@@ -287,7 +288,7 @@ export class TransactionsService {
           ...(input.description !== undefined ? { description: input.description } : {}),
           ...(input.notes !== undefined ? { notes: input.notes || null } : {}),
           ...(input.tags !== undefined ? { tags: normalizeTags(input.tags) } : {}),
-          ...(input.ignored !== undefined ? { ignored: input.ignored } : {}),
+          ...(input.ignored !== undefined ? ignoredChange(input.ignored) : {}),
           ...(input.taxDeductible !== undefined ? { taxDeductible: input.taxDeductible } : {}),
           ...(input.spentById !== undefined ? { spentById: input.spentById } : {}),
         },
@@ -336,7 +337,7 @@ export class TransactionsService {
                   categorySource: patch.categoryId ? 'USER' : null,
                 }
               : {}),
-            ...(patch.ignored !== undefined ? { ignored: patch.ignored } : {}),
+            ...(patch.ignored !== undefined ? ignoredChange(patch.ignored) : {}),
             ...(patch.taxDeductible !== undefined ? { taxDeductible: patch.taxDeductible } : {}),
             ...(patch.spentById !== undefined ? { spentById: patch.spentById } : {}),
           },
@@ -537,6 +538,8 @@ export class TransactionsService {
               amountCents: centsToDb(part.amountCents),
               status: parent.status,
               descriptionRaw: parent.descriptionRaw,
+              descriptionClean: parent.descriptionClean,
+              descriptionIsFallback: parent.descriptionIsFallback,
               description: part.description ?? parent.description,
               merchantName: parent.merchantName,
               merchantKey: parent.merchantKey,
@@ -572,6 +575,8 @@ export class TransactionsService {
   async unlinkTransfer(auth: AuthContext, transactionId: string): Promise<void> {
     const scope = scopeOf(auth);
     await this.prisma.tenant(scope, async (tx) => {
+      // Lock before reading the pair, so a matcher that is pairing this row commits first.
+      await lockTransferPairs(tx, scope.workspaceId);
       const row = await this.find(tx, scope.workspaceId, transactionId);
       if (!row.transferPairId) return;
       const legs = { workspaceId: scope.workspaceId, transferPairId: row.transferPairId };
@@ -745,4 +750,13 @@ function assertFits(kind: CategoryKind, amountCents: number): void {
 
 function normalizeTags(tags: readonly string[]): string[] {
   return [...new Set(tags.map((tag) => tag.trim().toLowerCase()).filter(Boolean))].slice(0, 20);
+}
+
+/**
+ * A person hiding or showing a row: their choice from now on, so the sync never shows it again
+ * on its own. The replacement mark stays, so the POSTED row it points to replaces no other row
+ * and a row shown again is never hidden a second time.
+ */
+function ignoredChange(ignored: boolean) {
+  return { ignored, hiddenBySync: false };
 }

@@ -1,21 +1,26 @@
 import { type SyncTriggerName } from '@facilitu/contracts';
 import {
   applyTransferMatching,
+  lockTransferPairs,
   centsToDb,
   type Enrichment,
   enrichTransaction,
   loadCategorizationContext,
   type PrismaClient,
+  releaseContestedDebitPairs,
+  storedCardPairCounts,
   type Tx,
   withTenant,
 } from '@facilitu/db';
 import {
   addDays,
+  daysBetween,
   type CategorizationContext,
   categoryFitsAmount,
   cleanDescription,
   type DateOnly,
   fromDateOnly,
+  minCostMaxMatching,
   todayIn,
   toDateOnly,
 } from '@facilitu/domain';
@@ -35,6 +40,7 @@ import {
 } from '../provider/connector.js';
 import { ConnectorRegistry } from '../provider/connector-registry.js';
 import { RealtimePublisher } from '../realtime/realtime.publisher.js';
+import { mergeDescriptions } from './descriptions.js';
 
 export interface SyncOutcome {
   status: 'SUCCEEDED' | 'FAILED' | 'SKIPPED';
@@ -47,6 +53,9 @@ export interface SyncOutcome {
   transactionsUpserted: number;
   errorCode?: string;
 }
+
+/** Days between a PENDING row and the POSTED row that replaced it. */
+const STALE_PENDING_DAYS = 5;
 
 /** A guard against a provider whose page tokens never end. */
 const MAX_PAGES = 1000;
@@ -141,58 +150,97 @@ export class SyncService {
       let transactionsUpserted = 0;
       /** Accounts whose transaction read was refused as incomplete: nothing written for them. */
       const refused: string[] = [];
-      for (const account of accounts) {
-        if (readsTransactions(capabilities, account.type)) {
-          const transactions = await readAllTransactions(
-            reader,
-            { externalId: account.externalId ?? '', type: account.type },
-            { from, to: today },
-          ).catch((error: unknown) => {
-            if (!(error instanceof IncompleteReadError)) throw error;
-            return null;
-          });
-          if (transactions) {
-            transactionsUpserted += await withTenant(
-              this.db,
-              scope,
-              (tx) => this.upsertTransactions(tx, connection.workspaceId, account.id, transactions),
-              { timeout: WRITE_TIMEOUT_MS },
-            );
-          } else {
-            // The other accounts, bills and transfer matching still run; the run fails at the end.
-            this.logger.warn(`Transactions of account ${account.id} refused: paging did not end`);
-            refused.push(account.id);
-          }
-        }
-        if (!account.closingDay || !account.dueDay) {
-          const fresh = providerAccounts.find(
-            (candidate) => candidate.externalId === account.externalId,
-          );
-          if (fresh && (fresh.closingDay || fresh.dueDay)) {
-            await withTenant(this.db, scope, (tx) =>
-              tx.account.update({
-                where: { id: account.id },
-                data: {
-                  closingDay: account.closingDay ?? fresh.closingDay,
-                  dueDay: account.dueDay ?? fresh.dueDay,
+      /** Whether an account's rows were committed in this run. */
+      let wroteRows = false;
+      // Two card payment pairs may rest on one debit identity only once every read of the run
+      // has been written: one account's rows alone may show a conflict the next account's rows
+      // resolve (or create). So the contested pairs are released once, after all reads, on the
+      // success path before matching and, when a read fails, on the rows already committed.
+      const releaseContested = (tx: Tx) =>
+        lockTransferPairs(tx, connection.workspaceId).then(() =>
+          releaseContestedDebitPairs(tx, connection.workspaceId, null, today),
+        );
+      let billAccounts: Awaited<ReturnType<SyncService['syncBills']>>;
+      try {
+        for (const account of accounts) {
+          if (readsTransactions(capabilities, account.type)) {
+            const transactions = await readAllTransactions(
+              reader,
+              { externalId: account.externalId ?? '', type: account.type },
+              { from, to: today },
+            ).catch((error: unknown) => {
+              if (!(error instanceof IncompleteReadError)) throw error;
+              return null;
+            });
+            if (transactions) {
+              transactionsUpserted += await withTenant(
+                this.db,
+                scope,
+                async (tx) => {
+                  // Before any row lock: matching in another job takes this lock first too, so
+                  // taking it here first can never deadlock with it.
+                  await lockTransferPairs(tx, connection.workspaceId);
+                  const upserted = await this.upsertTransactions(
+                    tx,
+                    connection.workspaceId,
+                    account.id,
+                    transactions,
+                  );
+                  await this.ignoreStalePending(tx, account.id, transactions, { from, to: today });
+                  wroteRows = true;
+                  return upserted;
                 },
-              }),
+                { timeout: WRITE_TIMEOUT_MS },
+              );
+            } else {
+              // The other accounts, bills and transfer matching still run; the run fails at the end.
+              this.logger.warn(`Transactions of account ${account.id} refused: paging did not end`);
+              refused.push(account.id);
+            }
+          }
+          if (!account.closingDay || !account.dueDay) {
+            const fresh = providerAccounts.find(
+              (candidate) => candidate.externalId === account.externalId,
             );
+            if (fresh && (fresh.closingDay || fresh.dueDay)) {
+              await withTenant(this.db, scope, (tx) =>
+                tx.account.update({
+                  where: { id: account.id },
+                  data: {
+                    closingDay: account.closingDay ?? fresh.closingDay,
+                    dueDay: account.dueDay ?? fresh.dueDay,
+                  },
+                }),
+              );
+            }
           }
         }
-      }
 
-      const billAccounts = await this.syncBills(
-        reader,
-        capabilities,
-        connection.workspaceId,
-        accounts,
-      );
+        billAccounts = await this.syncBills(reader, capabilities, connection.workspaceId, accounts);
+      } catch (error) {
+        if (wroteRows) {
+          // The run fails and is retried; the rows it committed must not keep contested pairs.
+          await withTenant(this.db, scope, releaseContested, { timeout: WRITE_TIMEOUT_MS }).catch(
+            (cleanup: unknown) => {
+              this.logger.warn(
+                `Contested pair cleanup after a failed read failed: ${String(cleanup)}`,
+              );
+            },
+          );
+        }
+        throw error;
+      }
 
       await withTenant(
         this.db,
         scope,
-        (tx) => applyTransferMatching(tx, connection.workspaceId, from, today),
+        async (tx) => {
+          // After every account is written, whatever the order: a read may give two paired
+          // debits one institution id, or make a card credit qualify again for a pair resting on
+          // such an id. The bill then counts none of those pairs, so none keeps hiding its debit.
+          await releaseContested(tx);
+          return applyTransferMatching(tx, connection.workspaceId, from, today);
+        },
         { timeout: WRITE_TIMEOUT_MS },
       );
 
@@ -333,6 +381,7 @@ export class SyncService {
                 bill.financeCharges.reduce((sum, charge) => sum + charge.amountCents, 0),
               ),
               financeCharges: bill.financeCharges,
+              payments: bill.payments,
             };
             await tx.creditCardBill.upsert({
               where: {
@@ -373,12 +422,18 @@ export class SyncService {
         date: true,
         status: true,
         descriptionRaw: true,
+        descriptionClean: true,
+        descriptionIsFallback: true,
         description: true,
         merchantName: true,
         providerCategory: true,
+        operationType: true,
+        providerId: true,
+        replacedById: true,
         categoryId: true,
         categorySource: true,
         transferPairId: true,
+        providerBillId: true,
       },
     });
     const known = new Map(existing.map((row) => [row.externalId ?? '', row]));
@@ -407,8 +462,12 @@ export class SyncService {
             amountCents: centsToDb(row.amountCents),
             status: row.status,
             descriptionRaw: row.descriptionRaw,
+            descriptionClean: row.descriptionClean,
+            descriptionIsFallback: row.descriptionIsFallback,
             merchantName: row.merchantName,
             providerCategory: row.providerCategory,
+            operationType: row.operationType,
+            providerId: row.providerId,
             installmentNumber: row.installmentNumber,
             totalInstallments: row.totalInstallments,
             providerBillId: row.providerBillId,
@@ -420,9 +479,22 @@ export class SyncService {
     }
 
     let changed = 0;
-    for (const row of transactions) {
-      const current = known.get(row.externalId);
+    for (const read of transactions) {
+      const current = known.get(read.externalId);
       if (!current) continue;
+      // Optional provider metadata (institution id, operation, category, description, merchant,
+      // bill) is evidence the matcher and the bill's vetoes read: a read that leaves a field out
+      // says nothing new about it, so the stored value stays (a refund never turns into a payment
+      // because one read was partial). A new value the bank sends still replaces it.
+      const row: ProviderTransaction = {
+        ...read,
+        ...mergeDescriptions(current, read),
+        merchantName: read.merchantName ?? current.merchantName,
+        providerCategory: read.providerCategory ?? current.providerCategory,
+        operationType: read.operationType ?? current.operationType,
+        providerId: read.providerId ?? current.providerId,
+        providerBillId: read.providerBillId ?? current.providerBillId,
+      };
       const amount = centsToDb(row.amountCents);
       const textChanged =
         current.descriptionRaw !== row.descriptionRaw ||
@@ -435,7 +507,12 @@ export class SyncService {
         !textChanged &&
         current.amountCents === amount &&
         toDateOnly(current.date) === row.date &&
-        current.status === row.status
+        current.status === row.status &&
+        current.operationType === row.operationType &&
+        current.providerId === row.providerId &&
+        current.descriptionClean === row.descriptionClean &&
+        current.descriptionIsFallback === row.descriptionIsFallback &&
+        current.replacedById === null
       ) {
         continue;
       }
@@ -445,26 +522,235 @@ export class SyncService {
           amountCents: amount,
           date: fromDateOnly(row.date),
           status: row.status,
+          operationType: row.operationType,
+          providerId: row.providerId,
           providerBillId: row.providerBillId,
+          descriptionClean: row.descriptionClean,
+          descriptionIsFallback: row.descriptionIsFallback,
           ...(textChanged || flipped ? refreshedText(current, row, accountId, context) : {}),
         },
       });
+      if (current.replacedById !== null) {
+        // A row the sync took for replaced came back: the bank still has it. Only the mark this
+        // read saw is undone, so a person who hid the row meanwhile keeps it hidden.
+        // Only a row the sync hid itself is shown again; a person's choice stays.
+        await tx.transaction.updateMany({
+          where: { id: current.id, replacedById: current.replacedById, hiddenBySync: true },
+          data: { ignored: false, hiddenBySync: false, replacedById: null },
+        });
+      }
       changed += 1;
     }
     return fresh.length + changed;
   }
 
-  /** Removes transactions the provider deleted (webhook `transactions/deleted`). */
+  /**
+   * Some banks (Inter, C6) settle a PENDING transaction as a new POSTED one with another id, and
+   * the PENDING row would count twice. A PENDING row is hidden (`ignored`, never deleted) only
+   * when all of this holds:
+   *
+   * - the provider no longer returns it for a range it was just read for;
+   * - a POSTED row the provider returned in this same read carries the same institution id
+   *   (`providerId`) and amount, a few days apart: the bank's own statement that it is the same
+   *   transaction. Without that id nothing is hidden, whatever the text or amount;
+   * - nobody edited the PENDING row (notes, tags, a rename, a tax flag, a category or a spender
+   *   picked by hand, a split), and no person showed it again after an earlier hide.
+   *
+   * `replacedById` records the replacement, unique per POSTED row, so one POSTED row replaces one
+   * PENDING row across syncs; the row is restored if the provider returns it again. A paired
+   * PENDING row hands its pair to the replacement in the same transaction. Runs under the
+   * workspace's transfer-pair lock. Returns how many rows it hid.
+   */
+  async ignoreStalePending(
+    tx: Tx,
+    accountId: string,
+    transactions: readonly ProviderTransaction[],
+    range: { from: DateOnly; to: DateOnly },
+  ): Promise<number> {
+    // An empty answer is more likely a provider hiccup than every pending row settling at once.
+    if (transactions.length === 0) return 0;
+    const returned = new Set(transactions.map((row) => row.externalId));
+    const pending = await tx.transaction.findMany({
+      where: {
+        accountId,
+        source: 'PROVIDER',
+        status: 'PENDING',
+        ignored: false,
+        replacedById: null,
+        isSplit: false,
+        notes: null,
+        spentById: null,
+        taxDeductible: null,
+        tags: { isEmpty: true },
+        OR: [{ categorySource: null }, { categorySource: { not: 'USER' } }],
+        externalId: { not: null },
+        date: { gte: fromDateOnly(range.from), lte: fromDateOnly(range.to) },
+      },
+      select: {
+        id: true,
+        workspaceId: true,
+        externalId: true,
+        providerId: true,
+        description: true,
+        date: true,
+        amountCents: true,
+        transferPairId: true,
+        categoryId: true,
+        categorySource: true,
+        descriptionRaw: true,
+      },
+      orderBy: [{ date: 'asc' }, { id: 'asc' }],
+    });
+    // A renamed row is a person's edit too.
+    const gone = pending.filter(
+      (row) =>
+        !returned.has(row.externalId ?? '') &&
+        row.description === cleanDescription(row.descriptionRaw),
+    );
+    if (gone.length === 0) return 0;
+    // Callers hold the workspace's transfer-pair lock already (taken before any row lock);
+    // taking it again in the same transaction is a no-op that keeps direct calls safe.
+    await lockTransferPairs(tx, gone[0]?.workspaceId ?? '');
+    // Every possible replacement at once: POSTED provider rows of this read, not yet taken.
+    const dates = gone.map((row) => toDateOnly(row.date)).sort();
+    const candidates = await tx.transaction.findMany({
+      where: {
+        accountId,
+        source: 'PROVIDER',
+        externalId: { in: [...returned] },
+        parentId: null,
+        status: 'POSTED',
+        ignored: false,
+        providerId: { in: gone.flatMap((row) => (row.providerId ? [row.providerId] : [])) },
+        amountCents: { in: [...new Set(gone.map((row) => row.amountCents))] },
+        date: {
+          gte: fromDateOnly(addDays(dates[0] ?? range.from, -STALE_PENDING_DAYS)),
+          lte: fromDateOnly(addDays(dates.at(-1) ?? range.to, STALE_PENDING_DAYS)),
+        },
+      },
+      select: {
+        id: true,
+        date: true,
+        amountCents: true,
+        transferPairId: true,
+        providerId: true,
+      },
+      orderBy: [{ date: 'asc' }, { id: 'asc' }],
+    });
+    const taken = new Set(
+      (
+        await tx.transaction.findMany({
+          where: { replacedById: { in: candidates.map((candidate) => candidate.id) } },
+          select: { replacedById: true },
+        })
+      ).map((row) => row.replacedById),
+    );
+    const free = candidates.filter((candidate) => !taken.has(candidate.id));
+    const replacements = minCostMaxMatching(
+      gone.flatMap((row) =>
+        free
+          .filter(
+            (candidate) =>
+              row.providerId !== null &&
+              candidate.providerId === row.providerId &&
+              candidate.amountCents === row.amountCents &&
+              Math.abs(daysBetween(toDateOnly(row.date), toDateOnly(candidate.date))) <=
+                STALE_PENDING_DAYS,
+          )
+          .map((candidate) => ({ left: row.id, right: candidate.id, cost: 0 })),
+      ),
+    );
+    let hidden = 0;
+    for (const [rowId, replacementId] of replacements) {
+      const row = gone.find((each) => each.id === rowId);
+      const replacement = candidates.find((each) => each.id === replacementId);
+      if (!row || !replacement) continue;
+      // Conditional: a person who hid, showed or edited the row since it was read keeps it.
+      const { count } = await tx.transaction.updateMany({
+        where: {
+          id: row.id,
+          ignored: false,
+          replacedById: null,
+          status: 'PENDING',
+          isSplit: false,
+          notes: null,
+          spentById: null,
+          taxDeductible: null,
+          tags: { isEmpty: true },
+          description: row.description,
+          OR: [{ categorySource: null }, { categorySource: { not: 'USER' } }],
+        },
+        data: {
+          ignored: true,
+          hiddenBySync: true,
+          replacedById: replacement.id,
+          transferPairId: null,
+        },
+      });
+      if (count === 0) continue;
+      hidden += 1;
+      if (!row.transferPairId) continue;
+      // The payment keeps its identity: its other leg now pairs with the replacement, unless the
+      // replacement has a pair of its own by now; then the other leg is free to match again.
+      const { count: moved } = await tx.transaction.updateMany({
+        where: { id: replacement.id, transferPairId: null },
+        data: { transferPairId: row.transferPairId },
+      });
+      if (moved === 0) {
+        await tx.transaction.updateMany({
+          where: { transferPairId: row.transferPairId },
+          data: { transferPairId: null },
+        });
+        continue;
+      }
+      // Conditional in the same statement: a category a person picks meanwhile stays.
+      await tx.transaction.updateMany({
+        where: {
+          id: replacement.id,
+          OR: [{ categorySource: null }, { categorySource: { not: 'USER' } }],
+        },
+        data: { categoryId: row.categoryId, categorySource: row.categorySource },
+      });
+      // A card payment pair stays only while the bill counts it with the replacement (one
+      // settled more days after the debit than a payment's lag does not): otherwise the other
+      // leg is released, never kept in a pair the bill rejects.
+      const counts = await storedCardPairCounts(tx, row.workspaceId, row.transferPairId, range.to);
+      if (counts === false) {
+        await tx.transaction.updateMany({
+          where: { transferPairId: row.transferPairId },
+          data: { transferPairId: null },
+        });
+      }
+    }
+    return hidden;
+  }
+
+  /**
+   * Removes transactions the provider deleted (webhook `transactions/deleted`). A deleted row's
+   * transfer partner is released first, so it can pair again (with the row the provider creates
+   * in its place) instead of keeping a pair with one leg.
+   */
   async deleteTransactions(connectionId: string, externalIds: readonly string[]): Promise<number> {
     const connection = await this.db.connection.findUnique({ where: { id: connectionId } });
     if (!connection || externalIds.length === 0) return 0;
     const deleted = await withTenant(
       this.db,
       { workspaceId: connection.workspaceId, userId: null },
-      (tx) =>
-        tx.transaction.deleteMany({
-          where: { account: { connectionId }, externalId: { in: [...externalIds] } },
-        }),
+      async (tx) => {
+        // Lock before reading the pairs: a matcher pairing one of these rows right now commits
+        // first, and its pair is then seen and released here.
+        await lockTransferPairs(tx, connection.workspaceId);
+        const where = { account: { connectionId }, externalId: { in: [...externalIds] } };
+        const rows = await tx.transaction.findMany({ where, select: { transferPairId: true } });
+        const pairIds = rows.flatMap((row) => (row.transferPairId ? [row.transferPairId] : []));
+        if (pairIds.length > 0) {
+          await tx.transaction.updateMany({
+            where: { transferPairId: { in: pairIds } },
+            data: { transferPairId: null },
+          });
+        }
+        return tx.transaction.deleteMany({ where });
+      },
     );
     if (deleted.count > 0) {
       await this.realtime.publish(connection.workspaceId, 'transactions:changed', {

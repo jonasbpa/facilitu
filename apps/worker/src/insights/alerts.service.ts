@@ -187,12 +187,7 @@ export class AlertsService {
       const card = data.cards.accounts.find((account) => account.id === state.accountId);
       for (const bill of state.bills) {
         const owed = bill.totalCents - bill.paidCents;
-        if (
-          (bill.status !== 'CLOSED' && bill.status !== 'OVERDUE') ||
-          bill.dueDate < today ||
-          bill.dueDate > dueBy ||
-          owed <= 0
-        ) {
+        if (bill.status !== 'CLOSED' || bill.dueDate < today || bill.dueDate > dueBy || owed <= 0) {
           continue;
         }
         findings.push({

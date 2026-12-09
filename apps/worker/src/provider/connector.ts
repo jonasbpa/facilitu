@@ -49,6 +49,12 @@ export interface ProviderAccount {
 /** What a reader needs to address one of the connection's accounts. */
 export type ProviderAccountRef = Pick<ProviderAccount, 'externalId' | 'type'>;
 
+/**
+ * `descriptionRaw` when the provider sent no description at all: the row needs one, but it says
+ * nothing about the transaction, so sync keeps a description it already knows.
+ */
+export const MISSING_DESCRIPTION = '-';
+
 export interface ProviderTransaction {
   /** Stable across repeated reads and PENDING → POSTED. */
   externalId: string;
@@ -56,9 +62,21 @@ export interface ProviderTransaction {
   /** Our sign convention: negative = money out. */
   amountCents: number;
   status: 'PENDING' | 'POSTED';
+  /** The bank's raw text, else the cleaned one, else `MISSING_DESCRIPTION`. */
   descriptionRaw: string;
+  /** The provider's own cleaned text, null when it sent none. */
+  descriptionClean: string | null;
+  /** Whether `descriptionRaw` is not the bank's raw text, because this read had none. */
+  descriptionIsFallback: boolean;
   merchantName: string | null;
   providerCategory: string | null;
+  /** Provider operation type (Pluggy `operationType`), when reported. */
+  operationType: string | null;
+  /**
+   * The institution's own id for the transaction (Pluggy `providerId`, Open Finance), stable
+   * when the provider restates a transaction under a new id.
+   */
+  providerId: string | null;
   installmentNumber: number | null;
   totalInstallments: number | null;
   providerBillId: string | null;
@@ -73,6 +91,8 @@ export interface ProviderBill {
   minimumPaymentCents: number | null;
   /** IOF, interest, late fees, positive. */
   financeCharges: { type: string; amountCents: number }[];
+  /** Payments the provider lists on the bill, positive. */
+  payments: { externalId: string; date: DateOnly; amountCents: number }[];
 }
 
 /** A read over a date window (inclusive), page by page. */

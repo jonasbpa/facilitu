@@ -41,6 +41,10 @@ describe('pluggyMappers', () => {
           { type: 'IOF', amount: 3.8 },
           { type: 'LATE_PAYMENT_INTEREST', amount: 0 },
         ],
+        payments: [
+          { id: 'p1', paymentDate: '2026-10-09T00:00:00.000Z', amount: 980.1 },
+          { id: 'p2', paymentDate: null, amount: 10 },
+        ],
       }),
     ).toEqual({
       externalId: 'b',
@@ -48,6 +52,7 @@ describe('pluggyMappers', () => {
       totalCents: 150_050,
       minimumPaymentCents: 22_500,
       financeCharges: [{ type: 'IOF', amountCents: 380 }],
+      payments: [{ externalId: 'p1', date: '2026-10-09', amountCents: 98_010 }],
     });
   });
 
@@ -134,6 +139,49 @@ describe('pluggyMappers', () => {
       descriptionRaw: 'Uber',
       installmentNumber: 2,
       totalInstallments: 10,
+    });
+  });
+
+  it('takes the fallback description when the raw one is blank or the placeholder', () => {
+    const map = (descriptionRaw: string | undefined, description: string | undefined) =>
+      pluggyMappers.transaction(
+        {
+          id: 't',
+          date: '2026-11-04T12:00:00.000Z',
+          amount: 100,
+          type: 'CREDIT',
+          ...(descriptionRaw === undefined ? {} : { descriptionRaw }),
+          ...(description === undefined ? {} : { description }),
+        },
+        'CREDIT_CARD',
+      ).descriptionRaw;
+    expect(map('   ', 'Pagamento recebido')).toBe('Pagamento recebido');
+    expect(map('-', ' Pagamento recebido ')).toBe('Pagamento recebido');
+    expect(map(' Estorno tarifa ', 'Pagamento recebido')).toBe('Estorno tarifa');
+    expect(map('  ', ' ')).toBe('-');
+    expect(map(undefined, undefined)).toBe('-');
+  });
+
+  it('keeps the raw and the cleaned description apart', () => {
+    const map = (texts: { descriptionRaw?: string; description?: string }) =>
+      pluggyMappers.transaction(
+        { id: 't', date: '2026-11-04T12:00:00.000Z', amount: 100, type: 'CREDIT', ...texts },
+        'CREDIT_CARD',
+      );
+    expect(map({ descriptionRaw: 'Estorno tarifa', description: ' Ajuste ' })).toMatchObject({
+      descriptionRaw: 'Estorno tarifa',
+      descriptionClean: 'Ajuste',
+      descriptionIsFallback: false,
+    });
+    expect(map({ descriptionRaw: '-', description: 'Ajuste' })).toMatchObject({
+      descriptionRaw: 'Ajuste',
+      descriptionClean: 'Ajuste',
+      descriptionIsFallback: true,
+    });
+    expect(map({ descriptionRaw: ' ', description: '-' })).toMatchObject({
+      descriptionRaw: '-',
+      descriptionClean: null,
+      descriptionIsFallback: true,
     });
   });
 

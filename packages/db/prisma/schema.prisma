@@ -459,43 +459,58 @@ model Category {
 }
 
 model Transaction {
-  id                String            @id @default(uuid(7)) @db.Uuid
-  workspaceId       String            @db.Uuid
-  accountId         String            @db.Uuid
-  externalId        String?
-  source            DataSource
-  importBatchId     String?           @db.Uuid
-  date              DateTime          @db.Date
+  id                    String            @id @default(uuid(7)) @db.Uuid
+  workspaceId           String            @db.Uuid
+  accountId             String            @db.Uuid
+  externalId            String?
+  source                DataSource
+  importBatchId         String?           @db.Uuid
+  date                  DateTime          @db.Date
   /// Negative = money out, positive = money in (ADR 0005).
-  amountCents       BigInt
-  currency          String            @default("BRL")
-  status            TransactionStatus @default(POSTED)
-  descriptionRaw    String
-  description       String
-  merchantName      String?
+  amountCents           BigInt
+  currency              String            @default("BRL")
+  status                TransactionStatus @default(POSTED)
+  /// The bank's raw text, or the cleaned one when it gave none (`descriptionIsFallback`).
+  descriptionRaw        String
+  /// The provider's own cleaned text (Pluggy `description`). Refund wording in it counts too.
+  descriptionClean      String?
+  /// `descriptionRaw` is not the bank's raw text: that one is unknown or was corrected away.
+  descriptionIsFallback Boolean           @default(false)
+  description           String
+  merchantName          String?
   /// Normalized merchant used by merchant memory.
-  merchantKey       String?
-  providerCategory  String?
-  categoryId        String?           @db.Uuid
-  categorySource    CategorySource?
-  notes             String?
-  tags              String[]          @default([])
-  ignored           Boolean           @default(false)
+  merchantKey           String?
+  providerCategory      String?
+  /// Provider operation type (Pluggy `operationType`: PIX, BOLETO, PAGAMENTO_FATURA, ESTORNO…).
+  operationType         String?
+  /// The institution's own id (Pluggy `providerId`, Open Finance): stable across restatements.
+  providerId            String?
+  categoryId            String?           @db.Uuid
+  categorySource        CategorySource?
+  notes                 String?
+  tags                  String[]          @default([])
+  ignored               Boolean           @default(false)
+  /// The POSTED row a sync took as this PENDING row's replacement. Each POSTED row replaces one
+  /// row at most, across syncs, whatever a person later does with this row.
+  replacedById          String?           @unique @db.Uuid
+  /// The sync hid this row as replaced (not a person). Only such a row is shown again when the
+  /// provider returns it; any change a person makes to `ignored` clears it.
+  hiddenBySync          Boolean           @default(false)
   /// null until someone decides; false = not deductible (leaves the IRPF candidates).
-  taxDeductible     Boolean?
-  spentById         String?           @db.Uuid
+  taxDeductible         Boolean?
+  spentById             String?           @db.Uuid
   /// Both legs of a transfer between the household's own accounts share this id.
-  transferPairId    String?           @db.Uuid
+  transferPairId        String?           @db.Uuid
   /// Split children point to the original; the original (isSplit) leaves totals.
-  parentId          String?           @db.Uuid
-  isSplit           Boolean           @default(false)
-  installmentNumber Int?
-  totalInstallments Int?
-  providerBillId    String?
+  parentId              String?           @db.Uuid
+  isSplit               Boolean           @default(false)
+  installmentNumber     Int?
+  totalInstallments     Int?
+  providerBillId        String?
   /// Last time this row went to the household's LLM for a category; each row goes only once.
-  llmCategorizedAt  DateTime?
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
+  llmCategorizedAt      DateTime?
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
 
   workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   account     Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -528,6 +543,9 @@ model CreditCardBill {
   financeChargesCents BigInt   @default(0)
   /// [{ type, amountCents }] as the provider names them (IOF, LATE_PAYMENT_INTEREST, ...).
   financeCharges      Json     @default("[]")
+  /// [{ externalId, date, amountCents }]: payments the provider lists on the bill (Pluggy
+  /// `payments[]`), used when no transaction shows a payment.
+  payments            Json     @default("[]")
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
