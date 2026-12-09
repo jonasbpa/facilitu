@@ -174,9 +174,6 @@ export class SyncService {
                   transactions,
                 );
                 await this.ignoreStalePending(tx, account.id, transactions, { from, to: today });
-                // A read may give two paired debits one institution id: the bill then counts
-                // neither pair, so neither keeps hiding its debit.
-                await releaseContestedDebitPairs(tx, connection.workspaceId, account.id, today);
                 return upserted;
               },
               { timeout: WRITE_TIMEOUT_MS },
@@ -215,7 +212,14 @@ export class SyncService {
       await withTenant(
         this.db,
         scope,
-        (tx) => applyTransferMatching(tx, connection.workspaceId, from, today),
+        async (tx) => {
+          // After every account is written, whatever the order: a read may give two paired
+          // debits one institution id, or make a card credit qualify again for a pair resting on
+          // such an id. The bill then counts none of those pairs, so none keeps hiding its debit.
+          await lockTransferPairs(tx, connection.workspaceId);
+          await releaseContestedDebitPairs(tx, connection.workspaceId, null, today);
+          return applyTransferMatching(tx, connection.workspaceId, from, today);
+        },
         { timeout: WRITE_TIMEOUT_MS },
       );
 

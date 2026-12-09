@@ -782,7 +782,8 @@ function pairedDebit(
 }
 
 /**
- * Releases the card payment pairs on a bank account whose debits carry one institution id: one
+ * Releases the card payment pairs on the workspace's accounts (or only `accountId`'s) whose debits
+ * carry one institution id on one account: one
  * debit identity is one payment, so the bill counts none of two pairs resting on it (as
  * `loadCardStates` decides) and neither may keep hiding its debit. Only pairs that pass
  * `isCardPaymentPair`, as the loader reads them, are claims; others are left as they are. Run
@@ -791,25 +792,26 @@ function pairedDebit(
 export async function releaseContestedDebitPairs(
   tx: Tx,
   workspaceId: string,
-  accountId: string,
+  accountId: string | null,
   today: DateOnly,
 ): Promise<number> {
   const debits = await tx.transaction.findMany({
     where: {
       workspaceId,
-      accountId,
+      ...(accountId ? { accountId } : {}),
       amountCents: { lt: 0n },
       transferPairId: { not: null },
       providerId: { not: null },
     },
-    select: { providerId: true, transferPairId: true },
+    select: { accountId: true, providerId: true, transferPairId: true },
   });
   const pairsById = new Map<string, Set<string>>();
   for (const debit of debits) {
     if (!debit.providerId || !debit.transferPairId) continue;
-    const pairs = pairsById.get(debit.providerId) ?? new Set<string>();
+    const key = `${debit.accountId}|${debit.providerId}`;
+    const pairs = pairsById.get(key) ?? new Set<string>();
     pairs.add(debit.transferPairId);
-    pairsById.set(debit.providerId, pairs);
+    pairsById.set(key, pairs);
   }
   const shared = [...pairsById.values()].filter((pairs) => pairs.size > 1);
   if (shared.length === 0) return 0;
