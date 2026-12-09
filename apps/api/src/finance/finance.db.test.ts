@@ -7,7 +7,7 @@ import {
   transactionPageSchema,
   transactionSchema,
 } from '@facilitu/contracts';
-import { ensureSystemCategories, lockTransferPairs, type Tx, withTenant } from '@facilitu/db';
+import { ensureSystemCategories, lockTransferPairs, withTenant } from '@facilitu/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -516,7 +516,7 @@ describe.skipIf(!hasServices)('finance api (PostgreSQL + Redis)', () => {
     ].join('\n');
     const original = t.prisma.tenant.bind(t.prisma);
     let sync: Promise<unknown> | undefined;
-    t.prisma.tenant = ((scope, run, options) =>
+    t.prisma.tenant = (scope, run, options) =>
       original(
         scope,
         (tx) => {
@@ -540,11 +540,11 @@ describe.skipIf(!hasServices)('finance api (PostgreSQL + Redis)', () => {
                 key === 'transaction'
                   ? transaction
                   : (Reflect.get(target, key, receiver) as unknown),
-            }) as Tx,
+            }),
           );
         },
         options,
-      )) as typeof t.prisma.tenant;
+      );
     try {
       const form = new FormData();
       form.set('accountId', card.id);
