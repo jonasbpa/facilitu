@@ -5,11 +5,11 @@ import {
   meQueryOptions,
   summaryQueryOptions,
   transactionsInfiniteOptions,
+  uncategorizedCountQueryOptions,
   workspaceQueryOptions,
 } from '@facilitu/api-client';
 import {
   connectionAttention,
-  monthRange,
   type Period,
   periodRange,
   sumCents,
@@ -252,14 +252,7 @@ export default function Overview() {
   const connections = useQuery(connectionsQueryOptions(apiClient));
   const categories = useQuery(categoriesQueryOptions(apiClient));
   const recent = useInfiniteQuery(transactionsInfiniteOptions(apiClient, { limit: 8 }));
-  const uncategorized = useQuery({
-    queryKey: ['finance', 'transactions', 'uncategorized-count'],
-    queryFn: ({ signal }) =>
-      apiClient.listTransactions(
-        { ...monthRange(thisMonth()), categoryId: 'none', limit: 1 },
-        signal,
-      ),
-  });
+  const uncategorized = useQuery(uncategorizedCountQueryOptions(apiClient, periodRange(period)));
 
   if (accounts.isPending) {
     return (
@@ -305,7 +298,7 @@ export default function Overview() {
   const attention = (connections.data ?? []).filter((connection) =>
     connectionAttention(connection),
   );
-  const count = uncategorized.data?.totals.count ?? 0;
+  const count = uncategorized.data ?? 0;
   const rows = recent.data?.pages.flatMap((page) => page.items) ?? [];
   const balances = (
     <Card gap={0} style={{ padding: 0 }}>
@@ -400,14 +393,19 @@ export default function Overview() {
           action={
             <LinkText
               onPress={() =>
-                router.push({ pathname: '/transactions', params: { categoryId: 'none' } })
+                router.push({
+                  pathname: '/transactions',
+                  params: { ...periodParams(period), categoryId: 'none' },
+                })
               }
             >
               {t('overview.review')}
             </LinkText>
           }
         >
-          {t('overview.uncategorized', { count })}
+          {t(period.kind === 'month' ? 'overview.uncategorized' : 'overview.uncategorizedPeriod', {
+            count,
+          })}
         </Notice>
       ) : null}
       <PeriodStepper value={period} onChange={setPeriod} />

@@ -2,7 +2,14 @@ import { BILL_STATUS_HEADER, BILL_STATUS_VERSION, type NativeTokens } from '@fac
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ApiError, createApiClient, healthQueryOptions, isApiError, queryKeys } from './index.js';
+import {
+  ApiError,
+  createApiClient,
+  healthQueryOptions,
+  isApiError,
+  queryKeys,
+  uncategorizedCountQueryOptions,
+} from './index.js';
 
 const timestamp = '2026-11-05T12:00:00.000Z';
 const AUTH_RESPONSE = {
@@ -309,5 +316,32 @@ describe('query factories', () => {
     const queryClient = new QueryClient();
     await expect(queryClient.fetchQuery(options)).resolves.toEqual({ status: 'ok', timestamp });
     expect(queryClient.getQueryData(queryKeys.health())).toEqual({ status: 'ok', timestamp });
+  });
+});
+
+describe('uncategorizedCountQueryOptions', () => {
+  it('asks for the uncategorized entries of the given span and caches each span apart', async () => {
+    const { client, fetch } = clientReturning(
+      jsonResponse(200, {
+        items: [],
+        nextCursor: null,
+        totals: { inCents: 0, outCents: 0, count: 2 },
+      }),
+    );
+    const october = { from: '2026-10-01', to: '2026-10-31' };
+    const options = uncategorizedCountQueryOptions(client, october);
+    const page = await new QueryClient().fetchQuery(options);
+    expect(options.select?.(page)).toBe(2);
+    const url = new URL(fetch.mock.calls[0]?.[0] as string, 'http://localhost');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      ...october,
+      categoryId: 'none',
+      limit: '1',
+    });
+
+    const november = { from: '2026-11-01', to: '2026-11-30' };
+    expect(uncategorizedCountQueryOptions(client, november).queryKey).not.toEqual(options.queryKey);
+    // Invalidated with the rest of the statement when an entry gets its category.
+    expect(options.queryKey.slice(0, 2)).toEqual(queryKeys.transactions());
   });
 });

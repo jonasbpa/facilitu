@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { connectionAttention, connectionTone } from './connections.js';
 import { maskMoneyInText } from './mask-money.js';
 import { centsToInput, formatMoneyInput, maskMoneyInput, parseMoneyInput } from './money-input.js';
-import { monthRange, thisMonth } from './months.js';
+import { monthBounds, thisMonth } from './months.js';
 
 describe('parseMoneyInput', () => {
   it.each([
@@ -76,8 +76,8 @@ describe('formatMoneyInput', () => {
 
 describe('months', () => {
   it('spans the whole month, leap years included', () => {
-    expect(monthRange('2028-02')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
-    expect(monthRange('2026-11')).toEqual({ from: '2026-11-01', to: '2026-11-30' });
+    expect(monthBounds('2028-02')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
+    expect(monthBounds('2026-11')).toEqual({ from: '2026-11-01', to: '2026-11-30' });
   });
 
   it('reads the current month in São Paulo', () => {
