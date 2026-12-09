@@ -201,11 +201,16 @@ describe('matchTransfers', () => {
     amountCents,
   });
 
-  it('pairs a card bill payment with the payment on the card', () => {
+  it('pairs a card bill payment with the payment on the card of the same bank login', () => {
+    const login = { connectionId: 'bank-1' };
     expect(
       matchTransfers([
-        tx('out', 'checking', '2026-11-10', -150000),
-        tx('in', 'card', '2026-11-13', 150000, 'CREDIT_CARD'),
+        {
+          ...tx('out', 'checking', '2026-11-10', -150000),
+          ...login,
+          descriptionRaw: 'PAGAMENTO FATURA',
+        },
+        { ...tx('in', 'card', '2026-11-13', 150000, 'CREDIT_CARD'), ...login },
         tx('purchase', 'card', '2026-11-02', -150000, 'CREDIT_CARD'),
       ]),
     ).toEqual([['out', 'in']]);

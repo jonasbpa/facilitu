@@ -33,9 +33,23 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
       data: { email: 'a@example.com', name: 'A', passwordHash: 'x' },
     });
     workspaceId = (await db.workspace.create({ data: { name: 'Casa' } })).id;
+    // One bank login: a card bill payment pairs only within it.
+    const connectionId = (
+      await db.connection.create({ data: { workspaceId, ownerId: owner.id, externalId: 'item' } })
+    ).id;
     const account = (name: string, type: 'CHECKING' | 'CREDIT_CARD') =>
       db.account
-        .create({ data: { workspaceId, ownerId: owner.id, source: 'MANUAL', type, name } })
+        .create({
+          data: {
+            workspaceId,
+            ownerId: owner.id,
+            connectionId,
+            externalId: name,
+            source: 'PROVIDER',
+            type,
+            name,
+          },
+        })
         .then((created) => created.id);
     const checkingA = await account('A', 'CHECKING');
     const checkingB = await account('B', 'CHECKING');
@@ -64,7 +78,7 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
   const rows = () =>
     db.transaction.findMany({ select: { id: true, transferPairId: true }, orderBy: { id: 'asc' } });
 
-  it('review H1: never leaves a one-legged pair when two runs overlap', async () => {
+  it('never leaves a one-legged pair when two runs overlap', async () => {
     let releaseFirst = () => {};
     const gate = new Promise<void>((resolve) => {
       releaseFirst = resolve;

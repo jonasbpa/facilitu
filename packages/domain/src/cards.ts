@@ -26,7 +26,12 @@ export interface BillPeriod {
   dueDate: DateOnly;
 }
 
-export type BillStatus = 'OPEN' | 'CLOSED' | 'PAID' | 'OVERDUE';
+/**
+ * OPEN until the bill closes; PAID once strong evidence covers it; CLOSED while it may still be
+ * paid on time (or the minimum was paid on time); UNCONFIRMED after the due date when nothing
+ * strong shows the payment ("pagamento não confirmado"): the app does not guess paid or late.
+ */
+export type BillStatus = 'OPEN' | 'CLOSED' | 'PAID' | 'UNCONFIRMED';
 
 /** Due date of the bill that closes on `closingDate`: same month when due after closing. */
 export function dueDateFor(closingDate: DateOnly, days: CardDays): DateOnly {
@@ -112,7 +117,7 @@ export function paidToleranceCents(totalCents: Cents): Cents {
 }
 
 export interface BillStatusOptions {
-  /** The bank's minimum payment: paying at least that much by the due date is not overdue. */
+  /** The bank's minimum payment: paying at least that much by the due date settles the bill's status. */
   minimumPaymentCents?: Cents | null;
   /** What was paid by the due date (next business day included); `paidCents` when unknown. */
   onTimePaidCents?: Cents;
@@ -123,8 +128,6 @@ export function billStatus(
   today: DateOnly,
   totalCents: Cents,
   paidCents: Cents,
-  /** False when the card's feed never shows payments: then a past bill cannot be overdue. */
-  paymentsTracked: boolean,
   { minimumPaymentCents = null, onTimePaidCents = paidCents }: BillStatusOptions = {},
 ): BillStatus {
   if (today < bill.closingDate) return 'OPEN';
@@ -135,7 +138,7 @@ export function billStatus(
     // The whole minimum, by the due date: the tolerance only applies to the full bill.
     onTimePaidCents >= minimumPaymentCents;
   // A due date on a weekend or bank holiday can be paid on the next business day.
-  if (today > nextBusinessDay(bill.dueDate) && paymentsTracked && !minimumPaid) return 'OVERDUE';
+  if (today > nextBusinessDay(bill.dueDate) && !minimumPaid) return 'UNCONFIRMED';
   return 'CLOSED';
 }
 
@@ -172,7 +175,6 @@ export function deriveBills(
   range: { fromMonth: Month; toMonth: Month },
   today: DateOnly,
 ): DerivedBill[] {
-  const paymentsTracked = movements.some((movement) => movement.isPayment);
   const bills: DerivedBill[] = [];
   for (let month = range.fromMonth; month <= range.toMonth; month = addMonths(month, 1)) {
     const period = billOfMonth(month, days);
@@ -204,7 +206,7 @@ export function deriveBills(
       totalCents,
       paidCents,
       paidOnTimeCents,
-      status: billStatus(period, today, totalCents, paidCents, paymentsTracked, {
+      status: billStatus(period, today, totalCents, paidCents, {
         onTimePaidCents: paidOnTimeCents,
       }),
       byCategory: [...categories]

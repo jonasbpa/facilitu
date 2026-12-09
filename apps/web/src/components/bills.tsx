@@ -7,7 +7,7 @@ const tones = {
   OPEN: 'brand',
   CLOSED: 'warning',
   PAID: 'positive',
-  OVERDUE: 'danger',
+  UNCONFIRMED: 'warning',
   FUTURE: 'neutral',
 } as const;
 

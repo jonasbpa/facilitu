@@ -59,18 +59,6 @@ const BILL_PAYMENT_TEXT =
 
 const fold = (value: string | null | undefined) => (value ? foldText(value) : '');
 
-/**
- * Whether an outflow is spending: neither a bill payment, nor a transfer, nor C6's bare
- * loan-tagged bill payment. Spending never stands in for a payment.
- */
-export function isSpendingOutflow(signals: PaymentSignals): boolean {
-  return (
-    !isBillPaymentOutflow(signals) &&
-    !isTransferLikeOutflow(signals) &&
-    !isLoanTaggedBillPayment(signals)
-  );
-}
-
 /** Whether a credit on a card is a bill payment, from structured fields first, then the text. */
 export function cardCreditKind(signals: PaymentSignals): CardCreditKind {
   const operation = signals.operationType?.toUpperCase() ?? '';
@@ -116,7 +104,7 @@ export function isBillPaymentOutflow(signals: PaymentSignals): boolean {
 }
 
 /** An outflow the bank tags as a loan: C6 tags its own bill payments this way. */
-export function isLoanOutflow(signals: PaymentSignals): boolean {
+function isLoanOutflow(signals: PaymentSignals): boolean {
   return fold(signals.providerCategory).startsWith('loans');
 }
 
@@ -134,45 +122,17 @@ export function isLoanTaggedBillPayment(signals: PaymentSignals): boolean {
 }
 
 /**
- * Whether an outflow could be an untagged bill payment (a Pix or TED to the issuer): a transfer
- * category or none at all. Spending categories (housing, groceries…) never pay a bill.
+ * Whether an outflow is tagged as a transfer or not at all, the shape of a bill payment some
+ * banks post without a payment tag. Spending categories (housing, groceries…) never pay a bill.
  */
-export function isTransferLikeOutflow(signals: PaymentSignals): boolean {
+function isTransferLikeOutflow(signals: PaymentSignals): boolean {
   const category = fold(signals.providerCategory);
   if (!category) return true;
   return category.startsWith('transfer') || category.startsWith('same person transfer');
 }
 
-/** Operations a person uses to pay another institution's bill (not an automatic debit). */
-const OUTBOUND_PAYMENT_OPERATIONS = new Set(['BOLETO', 'PIX', 'TED', 'DOC']);
-
-/**
- * Whether a debit can pay a card of another bank login: a boleto, or a bill payment the bank
- * tags explicitly ("Credit card payment") made by Pix, TED or DOC. A login's automatic debit or
- * untagged transfer pays its own card, never another one.
- */
-export function isExternalBillPayment(signals: PaymentSignals): boolean {
-  const operation = signals.operationType?.toUpperCase() ?? '';
-  if (isBoletoPayment(signals)) return true;
-  return (
-    fold(signals.providerCategory) === EXPLICIT_PAYMENT_CATEGORY &&
-    OUTBOUND_PAYMENT_OPERATIONS.has(operation)
-  );
-}
-
-/**
- * A boleto: it carries the bill's own barcode, so it pays one specific bill. The only debit
- * from another card's login that transfer matching pairs for good; a Pix or TED could pay any
- * card, and a permanent pair must not guess.
- */
-export function isBoletoPayment(signals: PaymentSignals): boolean {
-  return (
-    signals.operationType?.toUpperCase() === 'BOLETO' || /boleto/.test(fold(signals.descriptionRaw))
-  );
-}
-
 /** Text that says nothing: empty, or the connector's placeholder for a missing description. */
-export function isMeaningfulText(text: string | null | undefined): boolean {
+function isMeaningfulText(text: string | null | undefined): boolean {
   const folded = fold(text);
   return folded !== '' && /[a-z0-9]/.test(folded);
 }

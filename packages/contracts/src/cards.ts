@@ -5,7 +5,8 @@ import { accountSchema, centsSchema, dateOnlySchema } from './finance.js';
 /** `YYYY-MM`. */
 export const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
-export const billStatusSchema = z.enum(['OPEN', 'CLOSED', 'PAID', 'OVERDUE', 'FUTURE']);
+/** UNCONFIRMED: past its due date with no strong evidence of payment ("pagamento não confirmado"). */
+export const billStatusSchema = z.enum(['OPEN', 'CLOSED', 'PAID', 'UNCONFIRMED', 'FUTURE']);
 export type BillStatus = z.infer<typeof billStatusSchema>;
 
 export const financeChargeSchema = z.object({

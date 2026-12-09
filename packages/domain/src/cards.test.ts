@@ -117,7 +117,7 @@ describe('derived bills', () => {
     expect(december).toMatchObject({ totalCents: 7_000, status: 'OPEN' });
   });
 
-  it('marks unpaid bills overdue only when the feed shows payments', () => {
+  it('calls an unpaid bill past its due date unconfirmed, never overdue', () => {
     const unpaid = movements.filter((row) => row.id !== 'p');
     const [late] = deriveBills(
       [...unpaid, movement('old', '2026-09-10', 5_000, { isPayment: true })],
@@ -125,61 +125,61 @@ describe('derived bills', () => {
       { fromMonth: '2026-11', toMonth: '2026-11' },
       '2026-11-20',
     );
-    expect(late?.status).toBe('OVERDUE');
+    expect(late?.status).toBe('UNCONFIRMED');
     const [unknown] = deriveBills(
       unpaid,
       nubank,
       { fromMonth: '2026-11', toMonth: '2026-11' },
       '2026-11-20',
     );
-    expect(unknown?.status).toBe('CLOSED');
+    expect(unknown?.status).toBe('UNCONFIRMED');
   });
 
-  it('waits for the next business day before calling a bill overdue', () => {
+  it('waits for the next business day before calling a bill unconfirmed', () => {
     const period = billOfMonth('2026-11', { closingDay: 30, dueDay: 7 });
     // Due Monday 7 December 2026: still on time that day, late on the 8th.
-    expect(billStatus(period, '2026-12-07', 10_000, 0, true)).toBe('CLOSED');
-    expect(billStatus(period, '2026-12-08', 10_000, 0, true)).toBe('OVERDUE');
+    expect(billStatus(period, '2026-12-07', 10_000, 0)).toBe('CLOSED');
+    expect(billStatus(period, '2026-12-08', 10_000, 0)).toBe('UNCONFIRMED');
     // Due Saturday 5 June 2027: payable on Monday the 7th.
     const weekend = { ...period, dueDate: '2027-06-05' };
-    expect(billStatus(weekend, '2027-06-07', 10_000, 0, true)).toBe('CLOSED');
-    expect(billStatus(weekend, '2027-06-08', 10_000, 0, true)).toBe('OVERDUE');
+    expect(billStatus(weekend, '2027-06-07', 10_000, 0)).toBe('CLOSED');
+    expect(billStatus(weekend, '2027-06-08', 10_000, 0)).toBe('UNCONFIRMED');
   });
 
-  it('is not overdue after the minimum payment, but needs a payment for that', () => {
+  it('is not unconfirmed after the minimum payment, but needs a payment for that', () => {
     const period = billOfMonth('2026-11', { closingDay: 30, dueDay: 7 });
     expect(
-      billStatus(period, '2026-12-08', 10_000, 1_500, true, {
+      billStatus(period, '2026-12-08', 10_000, 1_500, {
         minimumPaymentCents: 1_500,
         onTimePaidCents: 1_500,
       }),
     ).toBe('CLOSED');
-    // Only the whole minimum counts: nothing, or less than it, is still overdue.
-    expect(billStatus(period, '2026-12-08', 500, 0, true, { minimumPaymentCents: 75 })).toBe(
-      'OVERDUE',
+    // Only the whole minimum counts: nothing, or less than it, is still unconfirmed.
+    expect(billStatus(period, '2026-12-08', 500, 0, { minimumPaymentCents: 75 })).toBe(
+      'UNCONFIRMED',
     );
-    expect(billStatus(period, '2026-12-08', 10_000, 1, true, { minimumPaymentCents: 75 })).toBe(
-      'OVERDUE',
+    expect(billStatus(period, '2026-12-08', 10_000, 1, { minimumPaymentCents: 75 })).toBe(
+      'UNCONFIRMED',
     );
-    expect(billStatus(period, '2026-12-08', 10_000, 74, true, { minimumPaymentCents: 75 })).toBe(
-      'OVERDUE',
+    expect(billStatus(period, '2026-12-08', 10_000, 74, { minimumPaymentCents: 75 })).toBe(
+      'UNCONFIRMED',
     );
   });
 
   it('review M9: needs the minimum paid by the due date, and a payment for a small bill', () => {
     const period = billOfMonth('2026-11', { closingDay: 30, dueDay: 7 });
-    // R$ 15 minimum paid on Dec 8, a day late: the rest is overdue.
+    // R$ 15 minimum paid on Dec 8, a day late: the rest is unconfirmed.
     expect(
-      billStatus(period, '2026-12-09', 10_000, 1_500, true, {
+      billStatus(period, '2026-12-09', 10_000, 1_500, {
         minimumPaymentCents: 1_500,
         onTimePaidCents: 0,
       }),
-    ).toBe('OVERDUE');
+    ).toBe('UNCONFIRMED');
     // A R$ 0,90 bill is not paid by nothing.
-    expect(billStatus(period, '2026-12-08', 90, 0, true)).toBe('OVERDUE');
-    expect(billStatus(period, '2026-12-08', 90, 90, true)).toBe('PAID');
+    expect(billStatus(period, '2026-12-08', 90, 0)).toBe('UNCONFIRMED');
+    expect(billStatus(period, '2026-12-08', 90, 90)).toBe('PAID');
     // IOF cents on a larger bill are still tolerated.
-    expect(billStatus(period, '2026-12-08', 10_000, 9_950, true)).toBe('PAID');
+    expect(billStatus(period, '2026-12-08', 10_000, 9_950)).toBe('PAID');
   });
 });
 

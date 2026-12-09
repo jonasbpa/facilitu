@@ -166,11 +166,7 @@ export async function applyTransferMatching(
       account: { select: { type: true, connectionId: true } },
     },
   });
-  const cardAccounts = await tx.account.findMany({
-    // Active cards only: an archived card (BB's here) no longer claims its login's boletos.
-    where: { workspaceId, type: 'CREDIT_CARD', connectionId: { not: null }, archivedAt: null },
-    select: { connectionId: true },
-  });
+
   // Card credits already paired: their PENDING/POSTED copy is the same payment, not another.
   const pairedCardCredits = await tx.transaction.findMany({
     where: {
@@ -204,9 +200,6 @@ export async function applyTransferMatching(
     })),
     {
       today,
-      cardLogins: cardAccounts.flatMap((account) =>
-        account.connectionId ? [account.connectionId] : [],
-      ),
       pairedCardCredits: pairedCardCredits.map((row) => ({
         accountId: row.accountId,
         date: toDateOnly(row.date),
