@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and support / Dúvidas e suporte
+    url: https://github.com/jonasbpa/facilitu/discussions/categories/q-a
+    about: Ask in Discussions / Faça sua pergunta nas Discussões
+  - name: Ideas / Ideias
+    url: https://github.com/jonasbpa/facilitu/discussions/categories/ideas
+    about: Suggest changes in Discussions / Sugira mudanças nas Discussões
+  - name: Private vulnerability report / Relato privado de vulnerabilidade
+    url: https://github.com/jonasbpa/facilitu/security/advisories/new
+    about: Report security issues privately / Comunique problemas de segurança em privado
