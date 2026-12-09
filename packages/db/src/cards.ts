@@ -9,7 +9,7 @@ import {
   cardCreditKind,
   carryOverpayments,
   isCardPaymentPair,
-  isStructuredCardPayment,
+  isConfirmedCardPayment,
   type CardMovement,
   cleanDescription,
   closingDateFromDue,
@@ -30,6 +30,7 @@ import {
   toDateOnly,
 } from '@facilitu/domain';
 
+import { loadAmbiguousCardLogins } from './card-logins.js';
 import { centsFromDb, nullableCentsFromDb } from './money.js';
 import type { Tx } from './tenant.js';
 
@@ -148,13 +149,14 @@ export async function loadCardStates(
     ...new Set(current.flatMap((row) => (row.transferPairId ? [row.transferPairId] : []))),
   ];
   const legsOfPair = await loadPairLegs(tx, workspaceId, pairIds);
+  const ambiguousLogins = await loadAmbiguousCardLogins(tx, workspaceId);
   const loginOf = new Map(accounts.map((account) => [account.id, account.connectionId ?? null]));
 
   const daysByAccount = new Map(accounts.map((account) => [account.id, daysOf(account)]));
   const installmentRows: InstallmentMovement[] = [];
   const movements = new Map<string, CardMovement[]>();
-  /** Counted payments by their institution ids, so one payment returned twice counts once. */
-  const countedIds = new Map<string, Set<string>>();
+  /** Counted payments per card, with every id they are known by (one payment, many aliases). */
+  const counted = new Map<string, CountedPayment[]>();
   for (const row of current) {
     const date = toDateOnly(row.date);
     const amountCents = centsFromDb(row.amountCents);
@@ -163,11 +165,12 @@ export async function loadCardStates(
     if (amountCents > 0) {
       // A credit settles a bill only on strong evidence (docs/architecture.md): a stored pair
       // whose two legs pass the same check as matching (`isCardPaymentPair`: a qualified bill
-      // payment of the card's own bank login, exact amount, at least one leg POSTED), or a
-      // POSTED credit the bank posts as a payment (operation, "Credit card payment", "Transfer -
-      // Internal") or a person categorised as one. A POSTED credit that is not a payment (a
-      // refund) reduces the charges; anything else (a PENDING credit nobody verified, a payment
-      // shown only by its text) stays out of the bill, neither payment nor charge.
+      // payment of the card's own bank login, exact amount, at least one leg POSTED, a login
+      // with one card), or a POSTED credit the bank posts as a payment (operation, "Credit card
+      // payment", "Transfer - Internal") or a person categorised as one, unless something
+      // explicit says refund, fee or cashback (`isConfirmedCardPayment`). A POSTED credit that is
+      // not a payment (a refund) reduces the charges; anything else (a PENDING credit nobody
+      // verified, a payment shown only by its text) stays out of the bill.
       const signals = { ...row, categoryKey: row.category?.key ?? null };
       const credit = {
         ...signals,
@@ -180,24 +183,33 @@ export async function loadCardStates(
       const debit = row.transferPairId
         ? pairedDebit(legsOfPair.get(row.transferPairId) ?? [], row.id)
         : undefined;
-      const paired = debit !== undefined && isCardPaymentPair(debit, credit, { today });
-      const confirmed =
-        paired ||
-        (row.status === 'POSTED' &&
-          (isStructuredCardPayment(signals) ||
-            (signals.categoryKey === 'card_payment' && row.categorySource === 'USER')));
+      const paired =
+        debit !== undefined && isCardPaymentPair(debit, credit, { today, ambiguousLogins });
+      const confirmed = paired || (row.status === 'POSTED' && isConfirmedCardPayment(signals));
       if (confirmed) {
-        const ids = countedIds.get(row.accountId) ?? new Set<string>();
-        countedIds.set(row.accountId, ids);
-        // The same payment the bank returned twice (PENDING and POSTED, one institution id).
-        if (row.providerId && ids.has(`provider:${row.providerId}`)) continue;
-        if (row.providerId) ids.add(`provider:${row.providerId}`);
-        if (row.externalId) ids.add(row.externalId);
-        if (row.providerId) ids.add(row.providerId);
+        const payments = counted.get(row.accountId) ?? [];
+        counted.set(row.accountId, payments);
+        const aliases = [row.externalId, row.providerId].filter((id): id is string => !!id);
+        // The same payment the bank returned twice (PENDING and POSTED, one institution id):
+        // counted once, known by every alias.
+        const same = row.providerId
+          ? payments.find((payment) => payment.providerId === row.providerId)
+          : undefined;
+        if (same) {
+          for (const alias of aliases) same.aliases.add(alias);
+          continue;
+        }
         // A payment belongs to the bill that closed before the money left the bank.
+        const movementDate = paired ? debit.date : date;
+        payments.push({
+          providerId: row.providerId,
+          aliases: new Set(aliases),
+          date: movementDate,
+          amountCents,
+        });
         list.push({
           id: row.id,
-          date: paired ? debit.date : date,
+          date: movementDate,
           amountCents,
           isPayment: true,
           categoryId: row.categoryId,
@@ -379,17 +391,36 @@ export async function loadCardStates(
     };
   });
 
-  // Payments the bank lists on its bills (Pluggy payments[]) that no counted card credit shows.
+  // Payments the bank lists on its bills (Pluggy payments[]). A listing with the id of a counted
+  // payment is that payment. Otherwise nothing proves a listing and a counted card credit of the
+  // same bill are two payments (Pluggy may build one from the other), so a bill gets only what
+  // is guaranteed: its listings beyond what its unexplained card credits already paid.
   const listed = new Map<CardBill, { amountCents: number; onTimeCents: number }>();
   for (const state of states) {
-    const counted = countedIds.get(state.accountId) ?? new Set<string>();
-    for (const listing of providerListings(state, providerBills, counted, today)) {
+    const payments = counted.get(state.accountId) ?? [];
+    const explained = new Set<CountedPayment>();
+    const unmatched = new Map<CardBill, { amountCents: number; onTimeCents: number }>();
+    for (const listing of providerListings(state, providerBills, today)) {
+      const same = payments.find((payment) => payment.aliases.has(listing.id));
+      if (same) {
+        explained.add(same);
+        continue;
+      }
       const bill = billInWindow(state, listing.date);
       if (!bill) continue;
-      const entry = listed.get(bill) ?? { amountCents: 0, onTimeCents: 0 };
+      const entry = unmatched.get(bill) ?? { amountCents: 0, onTimeCents: 0 };
       entry.amountCents += listing.amountCents;
       if (listing.date <= nextBusinessDay(bill.dueDate)) entry.onTimeCents += listing.amountCents;
-      listed.set(bill, entry);
+      unmatched.set(bill, entry);
+    }
+    for (const [bill, entry] of unmatched) {
+      const credits = payments
+        .filter((payment) => !explained.has(payment) && billInWindow(state, payment.date) === bill)
+        .reduce((sum, payment) => sum + payment.amountCents, 0);
+      const extra = Math.max(0, entry.amountCents - credits);
+      if (extra > 0) {
+        listed.set(bill, { amountCents: extra, onTimeCents: Math.min(extra, entry.onTimeCents) });
+      }
     }
   }
   for (const state of states) {
@@ -419,6 +450,14 @@ export async function loadCardStates(
 }
 
 type PairLeg = CardPaymentLeg & { id: string };
+
+/** A payment counted on a card, with every id it is known by. */
+interface CountedPayment {
+  providerId: string | null;
+  aliases: Set<string>;
+  date: DateOnly;
+  amountCents: number;
+}
 
 /** Every leg of each transfer pair, as `isCardPaymentPair` needs it, by pair id. */
 async function loadPairLegs(
@@ -490,13 +529,11 @@ interface Listing {
 /**
  * Payments the bank lists on a card's bills (Pluggy's `payments[]`): strong evidence that the
  * card was paid on that date. Only those dated up to today that land in a bill the card shows,
- * and not already counted: a counted payment credit with the listing's own id. Amount and date
- * alone never make two records one payment.
+ * once per id.
  */
 function providerListings(
   state: CardState,
   providerBills: readonly { accountId: string; payments: unknown }[],
-  countedIds: ReadonlySet<string>,
   today: DateOnly,
 ): Listing[] {
   if (!state.days) return [];
@@ -509,7 +546,7 @@ function providerListings(
       reported.set(payment.id, { ...payment, accountId: state.accountId });
     }
   }
-  return [...reported.values()].filter((listing) => !countedIds.has(listing.id));
+  return [...reported.values()];
 }
 
 /** The bill (not projected) whose payment window holds `date`: from its closing to the next. */

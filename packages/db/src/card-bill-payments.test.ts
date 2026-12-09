@@ -484,6 +484,40 @@ describe('stored pairs count only when both legs are strong evidence', () => {
   });
 });
 
+describe('refunds and ambiguous logins', () => {
+  it('never pay with a refund a person tagged as a payment', async () => {
+    const world = interWorld();
+    world.rows.push(
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-07',
+        amountCents: 105_561,
+        descriptionRaw: 'PAGAMENTO',
+        operationType: 'ESTORNO',
+        categoryKey: 'card_payment',
+        categorySource: 'USER',
+      }),
+    );
+    expect(billOf(await billsOn(world, '2026-12-08'), '2026-12')).toMatchObject({
+      status: 'UNCONFIRMED',
+      paidCents: 0,
+    });
+  });
+
+  it('never count a pair on a login with more than one card', async () => {
+    const world = interWorld();
+    world.cards.push(card('inter-gold', 'login-inter', 1, 7));
+    world.rows.push(
+      interCredit('2026-12-07', 105_561, { status: 'PENDING', transferPairId: 'pd' }),
+    );
+    world.partners?.push({ transferPairId: 'pd', date: new Date('2026-12-07T00:00:00.000Z') });
+    const bills = await billsOn(world, '2026-12-08');
+    expect(billOf(bills, '2026-12')).toMatchObject({ status: 'UNCONFIRMED', paidCents: 0 });
+    // November's pair on that login no longer counts either.
+    expect(billOf(bills, '2026-11')).toMatchObject({ status: 'UNCONFIRMED', paidCents: 0 });
+  });
+});
+
 describe('unverified PENDING credits', () => {
   it('never erase a derived bill', async () => {
     const world: World = {
@@ -550,7 +584,7 @@ describe('payments the bank lists on its bills', () => {
     });
   });
 
-  it('add to a different counted payment of the same amount', async () => {
+  it('credit only what is guaranteed when a listing may be a counted payment', async () => {
     const world: World = {
       cards: [card('inter', 'login-inter', 1, 7)],
       rows: [
@@ -569,10 +603,73 @@ describe('payments the bank lists on its bills', () => {
         ]),
       ],
     };
+    // Nothing ties the listing to the card credit or sets them apart: one may be the other.
+    expect(billOf(await billsOn(world, '2026-12-09'), '2026-12')).toMatchObject({
+      status: 'UNCONFIRMED',
+      paidCents: 10_000,
+    });
+    // A larger listing adds only what the card credit cannot explain.
+    world.bills = [
+      bill('inter', '2026-12-07', 20_000, null, [
+        { externalId: 'other', date: '2026-12-06', amountCents: 20_000 },
+      ]),
+    ];
     expect(billOf(await billsOn(world, '2026-12-09'), '2026-12')).toMatchObject({
       status: 'PAID',
       paidCents: 20_000,
     });
+  });
+
+  it('never count a listed payment twice through another alias of its card row', async () => {
+    const world = interWorld();
+    world.rows.push(
+      interCredit('2026-12-07', 105_561, {
+        status: 'PENDING',
+        transferPairId: 'pd',
+        externalId: 'pending-copy',
+        providerId: 'inst-1',
+      }),
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-08',
+        amountCents: 105_561,
+        externalId: 'posted-copy',
+        providerId: 'inst-1',
+        descriptionRaw: 'Pagamento recebido',
+        providerCategory: 'Credit card payment',
+      }),
+    );
+    world.partners?.push({ transferPairId: 'pd', date: new Date('2026-12-07T00:00:00.000Z') });
+    world.bills.push(
+      bill('inter', '2027-01-07', 0, null, [
+        { externalId: 'posted-copy', date: '2026-12-08', amountCents: 105_561 },
+      ]),
+    );
+    const bills = await billsOn(world, '2026-12-09');
+    expect(billOf(bills, '2026-12').paidCents).toBe(105_561);
+    expect(billOf(bills, '2027-01').paidCents).toBe(0);
+  });
+
+  it('never count a listing and its card row with other ids as two payments', async () => {
+    const world = interWorld();
+    world.rows.push(
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-07',
+        amountCents: 105_561,
+        externalId: 'card-row',
+        descriptionRaw: 'Pagamento recebido',
+        providerCategory: 'Credit card payment',
+      }),
+    );
+    world.bills.push(
+      bill('inter', '2027-01-07', 0, null, [
+        { externalId: 'bill-entry', date: '2026-12-07', amountCents: 105_561 },
+      ]),
+    );
+    const bills = await billsOn(world, '2026-12-09');
+    expect(billOf(bills, '2026-12').paidCents).toBe(105_561);
+    expect(billOf(bills, '2027-01').paidCents).toBe(0);
   });
 
   it('two payments of one amount a few days apart both count', async () => {

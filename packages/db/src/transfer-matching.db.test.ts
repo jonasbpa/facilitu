@@ -18,6 +18,7 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
   let db: PrismaClient;
   let workspaceId: string;
   let ids: Record<string, string>;
+  let account: (name: string, type: 'CHECKING' | 'CREDIT_CARD') => Promise<string>;
 
   beforeAll(async () => {
     await prepareTestDatabase(url ?? '');
@@ -37,7 +38,7 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
     const connectionId = (
       await db.connection.create({ data: { workspaceId, ownerId: owner.id, externalId: 'item' } })
     ).id;
-    const account = (name: string, type: 'CHECKING' | 'CREDIT_CARD') =>
+    account = (name: string, type: 'CHECKING' | 'CREDIT_CARD') =>
       db.account
         .create({
           data: {
@@ -111,5 +112,16 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
     const byId = new Map((await rows()).map((each) => [each.id, each.transferPairId]));
     expect(byId.get(ids.credit ?? '')).toBe(byId.get(ids.early ?? ''));
     expect(byId.get(ids.late ?? '')).toBeNull();
+  });
+
+  it('never pairs a card payment on a login with more than one card', async () => {
+    // A second card of the same login, even archived: the debit does not say which it paid.
+    const other = await account('Card 2', 'CREDIT_CARD');
+    await db.account.update({ where: { id: other }, data: { archivedAt: new Date() } });
+    const created = await withTenant(db, { workspaceId, userId: null }, (tx) =>
+      applyTransferMatching(tx, workspaceId, '2026-12-01', '2026-12-10', '2026-12-10'),
+    );
+    expect(created).toBe(0);
+    expect((await rows()).every((each) => each.transferPairId === null)).toBe(true);
   });
 });
