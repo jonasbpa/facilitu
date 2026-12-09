@@ -185,8 +185,8 @@ export async function loadCardStates(
   const daysByAccount = new Map(accounts.map((account) => [account.id, daysOf(account)]));
   const installmentRows: InstallmentMovement[] = [];
   const movements = new Map<string, CardMovement[]>();
-  /** Counted payments per card, with every id they are known by (one payment, many aliases). */
-  const counted = new Map<string, CountedPayment[]>();
+  /** Confirmed card payment rows, grouped by institution id after the loop. */
+  const confirmedRows: ConfirmedRow[] = [];
   for (const row of current) {
     const date = toDateOnly(row.date);
     const amountCents = centsFromDb(row.amountCents);
@@ -206,31 +206,16 @@ export async function loadCardStates(
       const paired = debit !== undefined;
       const confirmed = paired || (row.status === 'POSTED' && isConfirmedCardPayment(signals));
       if (confirmed) {
-        const payments = counted.get(row.accountId) ?? [];
-        counted.set(row.accountId, payments);
-        const aliases = [row.externalId, row.providerId].filter((id): id is string => !!id);
-        // The same payment the bank returned twice (PENDING and POSTED, one institution id):
-        // counted once, known by every alias.
-        const same = row.providerId
-          ? payments.find((payment) => payment.providerId === row.providerId)
-          : undefined;
-        if (same) {
-          for (const alias of aliases) same.aliases.add(alias);
-          continue;
-        }
-        // A payment belongs to the bill that closed before the money left the bank.
-        const movementDate = debit ? debit.date : date;
-        payments.push({
-          providerId: row.providerId,
-          aliases: new Set(aliases),
-          date: movementDate,
-          amountCents,
-        });
-        list.push({
+        confirmedRows.push({
           id: row.id,
-          date: movementDate,
+          accountId: row.accountId,
+          providerId: row.providerId,
+          aliases: [row.externalId, row.providerId].filter((id): id is string => !!id),
           amountCents,
-          isPayment: true,
+          // A payment belongs to the bill that closed before the money left the bank.
+          date: debit ? debit.date : date,
+          // Every date the payment was seen on, for the listing check below.
+          evidenceDates: debit ? [date, debit.date] : [date],
           categoryId: row.categoryId,
         });
         continue;
@@ -259,6 +244,7 @@ export async function loadCardStates(
       });
     }
   }
+  const counted = countPayments(confirmedRows, movements);
   const plans = groupInstallments(installmentRows, daysByAccount);
   const installmentIds = new Set(installmentRows.map((row) => row.id));
   billLateInstallments(movements, installmentRows, plans, daysByAccount);
@@ -412,9 +398,10 @@ export async function loadCardStates(
 
   // Payments the bank lists on its bills (Pluggy payments[]). A listing with the id of a counted
   // payment is that payment. Pluggy may also build a card row from bill data under another id,
-  // so a listing within a few days of a counted card payment it is not tied to, in any bill, may
-  // be that payment: it is contested and counts for nothing, neither paid nor on time. Only an
-  // uncontested listing is a payment of its own.
+  // so a listing within a few days of any date a counted card payment was seen on (its card row
+  // or the debit it paired with) and not tied to it, in any bill, may be that payment: it is
+  // contested and counts for nothing, neither paid nor on time. Only an uncontested listing is
+  // a payment of its own.
   const listed = new Map<CardBill, { amountCents: number; onTimeCents: number }>();
   for (const state of states) {
     const payments = counted.get(state.accountId) ?? [];
@@ -427,7 +414,9 @@ export async function loadCardStates(
       const contested = payments.some(
         (payment) =>
           !explained.has(payment) &&
-          Math.abs(daysBetween(payment.date, listing.date)) <= MAX_PAYMENT_LAG_DAYS,
+          payment.evidenceDates.some(
+            (date) => Math.abs(daysBetween(date, listing.date)) <= MAX_PAYMENT_LAG_DAYS,
+          ),
       );
       if (contested) continue;
       const bill = billInWindow(state, listing.date);
@@ -469,12 +458,71 @@ type PairLeg = CardPaymentLeg & { id: string; accountId: string; providerId: str
 /** Days apart a counted card payment and a listing without a shared id may be one payment. */
 const MAX_PAYMENT_LAG_DAYS = 5;
 
-/** A payment counted on a card, with every id it is known by. */
-interface CountedPayment {
+/** A card credit confirmed as a payment, before its copies are grouped. */
+interface ConfirmedRow {
+  id: string;
+  accountId: string;
   providerId: string | null;
-  aliases: Set<string>;
-  date: DateOnly;
+  aliases: string[];
   amountCents: number;
+  date: DateOnly;
+  evidenceDates: DateOnly[];
+  categoryId: string | null;
+}
+
+/**
+ * A payment on a card: one institution id (or one row without it), known by every id and date
+ * it was seen with. When its copies disagree (another amount, or dates too far apart) it pays
+ * nothing, but still explains and contests listings.
+ */
+interface CountedPayment {
+  aliases: Set<string>;
+  evidenceDates: DateOnly[];
+}
+
+/**
+ * One real payment is one unit of evidence (docs/architecture.md): confirmed rows sharing an
+ * institution id on a card are one payment, counted once, on the date of its earliest copy.
+ * Copies that disagree on the amount, or that lie further apart than one payment's lag, count
+ * nothing. Adds each counted payment to its card's movements.
+ */
+function countPayments(
+  rows: readonly ConfirmedRow[],
+  movements: Map<string, CardMovement[]>,
+): Map<string, CountedPayment[]> {
+  const groups = new Map<string, ConfirmedRow[]>();
+  for (const row of rows) {
+    const key = row.providerId ? `${row.accountId}|${row.providerId}` : `row|${row.id}`;
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
+  }
+  const byCard = new Map<string, CountedPayment[]>();
+  for (const group of groups.values()) {
+    const [first] = [...group].sort(
+      (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id),
+    );
+    if (!first) continue;
+    const agree =
+      group.every((row) => row.amountCents === first.amountCents) &&
+      group.every((row) => Math.abs(daysBetween(row.date, first.date)) <= MAX_PAYMENT_LAG_DAYS);
+    const payment: CountedPayment = {
+      aliases: new Set(group.flatMap((row) => row.aliases)),
+      evidenceDates: [...new Set(group.flatMap((row) => row.evidenceDates))],
+    };
+    const list = byCard.get(first.accountId) ?? [];
+    list.push(payment);
+    byCard.set(first.accountId, list);
+    if (!agree) continue;
+    movements.get(first.accountId)?.push({
+      id: first.id,
+      date: first.date,
+      amountCents: first.amountCents,
+      isPayment: true,
+      categoryId: first.categoryId,
+    });
+  }
+  return byCard;
 }
 
 /** Every leg of each transfer pair, as `isCardPaymentPair` needs it, by pair id. */

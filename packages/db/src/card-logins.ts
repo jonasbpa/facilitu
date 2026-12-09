@@ -7,6 +7,8 @@ import type { Tx } from './tenant.js';
  * database function counts all of the workspace's cards and returns only login ids.
  */
 export async function loadAmbiguousCardLogins(tx: Tx): Promise<Set<string>> {
-  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT app_ambiguous_card_logins() AS id`;
+  const rows = await tx.$queryRaw<
+    { id: string }[]
+  >`SELECT public.app_ambiguous_card_logins() AS id`;
   return new Set(rows.map((row) => row.id));
 }

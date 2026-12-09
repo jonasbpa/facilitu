@@ -213,4 +213,44 @@ describe.skipIf(!url)('transfer matching (PostgreSQL)', () => {
       });
     }
   });
+
+  it('never pairs a row of a debit paired long before, whatever the window', async () => {
+    const scope = { workspaceId, userId: null };
+    await withTenant(db, scope, (tx) =>
+      applyTransferMatching(tx, workspaceId, '2026-12-01', '2026-12-10', '2026-12-31'),
+    );
+    await db.transaction.delete({ where: { id: ids.late ?? '' } });
+    await db.transaction.update({
+      where: { id: ids.early ?? '' },
+      data: { providerId: 'debit-1' },
+    });
+    const early = await db.transaction.findFirst({ where: { id: ids.early ?? '' } });
+    const card = (await db.transaction.findFirst({ where: { id: ids.credit ?? '' } }))?.accountId;
+    const add = (
+      accountId: string,
+      amountCents: bigint,
+      descriptionRaw: string,
+      providerId?: string,
+    ) =>
+      db.transaction.create({
+        data: {
+          workspaceId,
+          accountId,
+          source: 'MANUAL',
+          date: new Date('2026-12-21T00:00:00.000Z'),
+          amountCents,
+          descriptionRaw,
+          description: descriptionRaw,
+          ...(providerId ? { providerId } : { status: 'PENDING' as const }),
+        },
+      });
+    // The Dec 4 debit comes back on Dec 21 under its institution id; a run over Dec 20–24 never
+    // reads the Dec 4 row.
+    await add(early?.accountId ?? '', -10_000n, 'Pagamento de fatura', 'debit-1');
+    await add(card ?? '', 10_000n, 'Pagamento recebido');
+    const created = await withTenant(db, scope, (tx) =>
+      applyTransferMatching(tx, workspaceId, '2026-12-20', '2026-12-24', '2026-12-31'),
+    );
+    expect(created).toBe(0);
+  });
 });

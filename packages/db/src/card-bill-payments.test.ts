@@ -529,6 +529,60 @@ describe('refunds and ambiguous logins', () => {
   });
 });
 
+describe('one payment is one unit of evidence across bills', () => {
+  it('never let a listing near the card row of a paired payment pay another bill', async () => {
+    // One R$100 payment: the debit leaves on Nov 29, the card shows it on Dec 4 (paired, five
+    // days later), and the bank lists it on Dec 5 under another id.
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-10-20', amountCents: -10_000 }),
+        cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -10_000 }),
+        interCredit('2026-12-04', 10_000, { transferPairId: 'p', externalId: 'card-row' }),
+      ],
+      bills: [
+        bill('inter', '2026-11-07', 10_000),
+        bill('inter', '2026-12-07', 10_000, null, [
+          { externalId: 'bill-entry', date: '2026-12-05', amountCents: 10_000 },
+        ]),
+      ],
+      partners: [{ transferPairId: 'p', date: new Date('2026-11-29T00:00:00.000Z') }],
+    };
+    const bills = await billsOn(world, '2026-12-12');
+    expect(billOf(bills, '2026-11').paidCents + billOf(bills, '2026-12').paidCents).toBe(10_000);
+    expect(billOf(bills, '2026-12').status).not.toBe('PAID');
+  });
+
+  it('never count rows of one institution id that disagree on the amount', async () => {
+    const posted = (amountCents: number) =>
+      cardRow({
+        accountId: 'inter',
+        date: '2026-12-07',
+        amountCents,
+        providerId: 'inst-1',
+        descriptionRaw: 'Pagamento recebido',
+        providerCategory: 'Credit card payment',
+      });
+    for (const order of [
+      [6_000, 10_000],
+      [10_000, 6_000],
+    ]) {
+      const world: World = {
+        cards: [card('inter', 'login-inter', 1, 7)],
+        rows: [
+          cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -10_000 }),
+          ...order.map(posted),
+        ],
+        bills: [bill('inter', '2026-12-07', 10_000)],
+      };
+      expect(billOf(await billsOn(world, '2026-12-12'), '2026-12'), String(order)).toMatchObject({
+        status: 'UNCONFIRMED',
+        paidCents: 0,
+      });
+    }
+  });
+});
+
 describe('one debit is one payment', () => {
   it('never count two pairs whose debits are one payment', async () => {
     const world = interWorld();

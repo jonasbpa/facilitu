@@ -170,16 +170,22 @@ export async function applyTransferMatching(
   });
   const ambiguousLogins = await loadAmbiguousCardLogins(tx);
 
-  // Rows already paired, by institution id: another row with that id is the same payment.
-  const pairedIdentities = await tx.transaction.findMany({
-    where: {
-      workspaceId,
-      transferPairId: { not: null },
-      providerId: { not: null },
-      date: { gte: fromDateOnly(addDays(from, -10)), lte: fromDateOnly(addDays(to, 10)) },
-    },
-    select: { accountId: true, providerId: true },
-  });
+  // Rows already paired with a candidate's institution id, from any date: another row with that
+  // id is the same payment and never pairs again.
+  const candidateIds = [
+    ...new Set(candidates.flatMap((row) => (row.providerId ? [row.providerId] : []))),
+  ];
+  const pairedIdentities =
+    candidateIds.length === 0
+      ? []
+      : await tx.transaction.findMany({
+          where: {
+            workspaceId,
+            transferPairId: { not: null },
+            providerId: { in: candidateIds },
+          },
+          select: { accountId: true, providerId: true },
+        });
   const byId = new Map(candidates.map((row) => [row.id, row]));
   const pairs = matchTransfers(
     candidates.map((row) => ({
