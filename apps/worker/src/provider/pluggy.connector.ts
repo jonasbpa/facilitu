@@ -54,6 +54,8 @@ interface PluggyTransaction {
   category?: string | null;
   /** Open Finance operation, e.g. PIX, BOLETO, PAGAMENTO_FATURA, ESTORNO. */
   operationType?: string | null;
+  /** The institution's id for the transaction (Open Finance only). */
+  providerId?: string | null;
   merchant?: { name?: string | null; businessName?: string | null } | null;
   creditCardMetadata?: {
     installmentNumber?: number | null;
@@ -203,6 +205,7 @@ export const pluggyMappers = {
       merchantName: transaction.merchant?.name || transaction.merchant?.businessName || null,
       providerCategory: transaction.category ?? null,
       operationType: transaction.operationType || null,
+      providerId: transaction.providerId || null,
       installmentNumber: transaction.creditCardMetadata?.installmentNumber ?? null,
       totalInstallments: transaction.creditCardMetadata?.totalInstallments ?? null,
       providerBillId: transaction.creditCardMetadata?.billId ?? null,

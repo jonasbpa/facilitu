@@ -1,4 +1,4 @@
-import { createDbClient, type PrismaClient, withTenant } from '@facilitu/db';
+import { applyTransferMatching, createDbClient, type PrismaClient, withTenant } from '@facilitu/db';
 import { addDays, todayIn } from '@facilitu/domain';
 import { prepareTestDatabase, testDatabaseUrl, truncateAll } from '@facilitu/db/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -45,6 +45,7 @@ const tx = (
   merchantName: null,
   providerCategory: 'Groceries',
   operationType: null,
+  providerId: null,
   installmentNumber: null,
   totalInstallments: null,
   providerBillId: null,
@@ -658,6 +659,155 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     const byId = (id: string) => rows.find((row) => row.externalId === id);
     expect(byId('payment')).toMatchObject({ ignored: false });
     expect(byId('refund')?.transferPairId).toBeNull();
+  });
+
+  it('review R2-1: a provider deletion never leaves a pair with one leg', async () => {
+    provider.transactions = {
+      'acc-checking': [
+        tx({
+          externalId: 'debit',
+          date: recent(2),
+          amountCents: -10000,
+          descriptionRaw: 'Pagamento de fatura',
+          providerCategory: 'Transfers',
+        }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    // The card credit lands before matching ran on it.
+    await withTenant(db, { workspaceId, userId: null }, async (t) => {
+      const card = await t.account.findFirstOrThrow({ where: { externalId: 'acc-card' } });
+      await t.transaction.create({
+        data: {
+          workspaceId,
+          accountId: card.id,
+          externalId: 'credit',
+          source: 'PROVIDER',
+          date: new Date(`${recent(2)}T00:00:00.000Z`),
+          amountCents: 10000n,
+          descriptionRaw: 'Pagamento recebido',
+          description: 'Pagamento recebido',
+          providerCategory: 'Credit card payment',
+        },
+      });
+    });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let matchedOnce = () => {};
+    const matched = new Promise<void>((resolve) => {
+      matchedOnce = resolve;
+    });
+    const matching = withTenant(db, { workspaceId, userId: null }, async (t) => {
+      await applyTransferMatching(t, workspaceId, recent(3), recent(0));
+      matchedOnce();
+      await gate;
+    });
+    await matched;
+    const deletion = sync.deleteTransactions(connectionId, ['credit']);
+    setTimeout(release, 300);
+    await matching;
+    await deletion;
+    expect(await transactions()).toEqual([
+      expect.objectContaining({ externalId: 'debit', transferPairId: null }),
+    ]);
+  });
+
+  it('review R2-2: never hides an uncategorized purchase behind a different one', async () => {
+    const restaurant = tx({
+      externalId: 'restaurant',
+      date: recent(2),
+      status: 'PENDING',
+      amountCents: -15000,
+      descriptionRaw: 'RESTAURANTE BOM PRATO',
+      providerCategory: null,
+    });
+    const fuel = tx({
+      externalId: 'fuel',
+      date: recent(3),
+      amountCents: -15000,
+      descriptionRaw: 'POSTO SHELL',
+      providerCategory: null,
+    });
+    provider.transactions = { 'acc-checking': [restaurant, fuel] };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    provider.transactions['acc-checking'] = [fuel];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    expect((await transactions()).find((row) => row.externalId === 'restaurant')?.ignored).toBe(
+      false,
+    );
+  });
+
+  it('review R2-2: never hides a renamed or tax-flagged PENDING row', async () => {
+    for (const [externalId, data] of [
+      ['renamed', { description: 'Remédio da Ana' }],
+      ['tax', { taxDeductible: true }],
+    ] as const) {
+      await truncateAll(db);
+      const user = await db.user.create({
+        data: { email: `${externalId}@x.com`, name: 'A', passwordHash: 'x' },
+      });
+      workspaceId = (await db.workspace.create({ data: { name: 'Casa' } })).id;
+      connectionId = (
+        await db.connection.create({
+          data: { workspaceId, ownerId: user.id, provider: 'fake-bank', externalId: 'item-1' },
+        })
+      ).id;
+      const pending = tx({
+        externalId,
+        date: recent(2),
+        status: 'PENDING',
+        amountCents: -5000,
+        descriptionRaw: 'DROGARIA X',
+      });
+      provider.transactions = { 'acc-checking': [pending] };
+      await sync.syncConnection(connectionId, 'INITIAL');
+      await withTenant(db, { workspaceId, userId: null }, (t) =>
+        t.transaction.updateMany({ where: { externalId }, data }),
+      );
+      provider.transactions['acc-checking'] = [
+        tx({
+          externalId: `${externalId}-posted`,
+          date: recent(1),
+          amountCents: -5000,
+          descriptionRaw: 'DROGARIA X',
+        }),
+      ];
+      await sync.syncConnection(connectionId, 'MANUAL');
+      expect((await transactions()).find((row) => row.externalId === externalId)?.ignored).toBe(
+        false,
+      );
+    }
+  });
+
+  it('review R2-2: the same provider id is the same transaction, whatever the text', async () => {
+    provider.transactions = {
+      'acc-checking': [
+        tx({
+          externalId: 'old',
+          date: recent(2),
+          status: 'PENDING',
+          amountCents: -7000,
+          descriptionRaw: 'COMPRA PENDENTE',
+          providerCategory: null,
+          providerId: 'of-123',
+        }),
+      ],
+    };
+    await sync.syncConnection(connectionId, 'INITIAL');
+    provider.transactions['acc-checking'] = [
+      tx({
+        externalId: 'new',
+        date: recent(1),
+        amountCents: -7000,
+        descriptionRaw: 'PADARIA CENTRAL',
+        providerCategory: null,
+        providerId: 'of-123',
+      }),
+    ];
+    await sync.syncConnection(connectionId, 'MANUAL');
+    expect((await transactions()).find((row) => row.externalId === 'old')?.ignored).toBe(true);
   });
 
   it('review H2: never hides a purchase behind an unrelated one of the same amount', async () => {

@@ -61,6 +61,11 @@ export interface ProviderTransaction {
   providerCategory: string | null;
   /** Provider operation type (Pluggy `operationType`), when reported. */
   operationType: string | null;
+  /**
+   * The institution's own id for the transaction (Pluggy `providerId`, Open Finance), stable
+   * when the provider restates a transaction under a new id.
+   */
+  providerId: string | null;
   installmentNumber: number | null;
   totalInstallments: number | null;
   providerBillId: string | null;

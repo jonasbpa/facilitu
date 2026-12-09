@@ -573,9 +573,10 @@ export class TransactionsService {
   async unlinkTransfer(auth: AuthContext, transactionId: string): Promise<void> {
     const scope = scopeOf(auth);
     await this.prisma.tenant(scope, async (tx) => {
+      // Lock before reading the pair, so a matcher that is pairing this row commits first.
+      await lockTransferPairs(tx, scope.workspaceId);
       const row = await this.find(tx, scope.workspaceId, transactionId);
       if (!row.transferPairId) return;
-      await lockTransferPairs(tx, scope.workspaceId);
       const legs = { workspaceId: scope.workspaceId, transferPairId: row.transferPairId };
       // Categories the pairing assigned go too; a person's choice stays.
       await tx.transaction.updateMany({

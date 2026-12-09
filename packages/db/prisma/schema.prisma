@@ -478,6 +478,8 @@ model Transaction {
   providerCategory  String?
   /// Provider operation type (Pluggy `operationType`: PIX, BOLETO, PAGAMENTO_FATURA, ESTORNO…).
   operationType     String?
+  /// The institution's own id (Pluggy `providerId`, Open Finance): stable across restatements.
+  providerId        String?
   categoryId        String?           @db.Uuid
   categorySource    CategorySource?
   notes             String?

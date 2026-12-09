@@ -13,7 +13,8 @@ import {
 import {
   addDays,
   cardCreditKind,
-  isSpendingOutflow,
+  isBillPaymentOutflow,
+  isTransferLikeOutflow,
   type CategorizationContext,
   categoryFitsAmount,
   cleanDescription,
@@ -398,6 +399,7 @@ export class SyncService {
         merchantName: true,
         providerCategory: true,
         operationType: true,
+        providerId: true,
         replacedById: true,
         categoryId: true,
         categorySource: true,
@@ -433,6 +435,7 @@ export class SyncService {
             merchantName: row.merchantName,
             providerCategory: row.providerCategory,
             operationType: row.operationType,
+            providerId: row.providerId,
             installmentNumber: row.installmentNumber,
             totalInstallments: row.totalInstallments,
             providerBillId: row.providerBillId,
@@ -461,6 +464,7 @@ export class SyncService {
         toDateOnly(current.date) === row.date &&
         current.status === row.status &&
         current.operationType === row.operationType &&
+        current.providerId === row.providerId &&
         current.replacedById === null
       ) {
         continue;
@@ -472,6 +476,7 @@ export class SyncService {
           date: fromDateOnly(row.date),
           status: row.status,
           operationType: row.operationType,
+          providerId: row.providerId,
           providerBillId: row.providerBillId,
           ...(textChanged || flipped ? refreshedText(current, row, accountId, context) : {}),
         },
@@ -528,6 +533,7 @@ export class SyncService {
         isSplit: false,
         notes: null,
         spentById: null,
+        taxDeductible: null,
         tags: { isEmpty: true },
         OR: [{ categorySource: null }, { categorySource: { not: 'USER' } }],
         externalId: { not: null },
@@ -537,6 +543,8 @@ export class SyncService {
         id: true,
         workspaceId: true,
         externalId: true,
+        providerId: true,
+        description: true,
         date: true,
         amountCents: true,
         transferPairId: true,
@@ -549,7 +557,12 @@ export class SyncService {
       },
       orderBy: [{ date: 'asc' }, { id: 'asc' }],
     });
-    const gone = pending.filter((row) => !returned.has(row.externalId ?? ''));
+    // A renamed row is a person's edit too.
+    const gone = pending.filter(
+      (row) =>
+        !returned.has(row.externalId ?? '') &&
+        row.description === cleanDescription(row.descriptionRaw),
+    );
     if (gone.length === 0) return 0;
     // Callers hold the workspace's transfer-pair lock already (taken before any row lock);
     // taking it again in the same transaction is a no-op that keeps direct calls safe.
@@ -575,6 +588,7 @@ export class SyncService {
         date: true,
         amountCents: true,
         transferPairId: true,
+        providerId: true,
         descriptionRaw: true,
         merchantKey: true,
         providerCategory: true,
@@ -594,16 +608,21 @@ export class SyncService {
       row: (typeof gone)[number],
       candidate: (typeof candidates)[number],
     ): boolean => {
+      // The institution's own id settles it either way.
+      if (row.providerId && candidate.providerId) return row.providerId === candidate.providerId;
       if (row.amountCents > 0n) {
         const kind = cardCreditKind(row);
-        if (kind !== cardCreditKind(candidate) && kind !== 'UNKNOWN') return false;
-        if (kind === 'PAYMENT' || kind === 'NOT_PAYMENT') return true;
+        const other = cardCreditKind(candidate);
+        if (kind !== 'UNKNOWN' && kind === other) return true;
+        if (kind !== 'UNKNOWN' && other !== 'UNKNOWN') return false;
       } else {
-        const spending = isSpendingOutflow(row);
-        if (spending !== isSpendingOutflow(candidate)) return false;
-        if (!spending) return true;
+        if (isBillPaymentOutflow(row) && isBillPaymentOutflow(candidate)) return true;
+        // A transfer only when both are tagged as one; no category says nothing.
+        const transfer = (each: typeof row | typeof candidate) =>
+          Boolean(each.providerCategory) && isTransferLikeOutflow(each);
+        if (transfer(row) && transfer(candidate)) return true;
       }
-      // Purchases: the same merchant or the same text, nothing less.
+      // Anything else (purchases, unknown rows): the same merchant or the same text.
       if (row.merchantKey && row.merchantKey === candidate.merchantKey) return true;
       return foldText(row.descriptionRaw) === foldText(candidate.descriptionRaw);
     };
@@ -643,7 +662,12 @@ export class SyncService {
           ignored: false,
           replacedById: null,
           status: 'PENDING',
+          isSplit: false,
           notes: null,
+          spentById: null,
+          taxDeductible: null,
+          tags: { isEmpty: true },
+          description: row.description,
           OR: [{ categorySource: null }, { categorySource: { not: 'USER' } }],
         },
         data: {
@@ -693,11 +717,13 @@ export class SyncService {
       this.db,
       { workspaceId: connection.workspaceId, userId: null },
       async (tx) => {
+        // Lock before reading the pairs: a matcher pairing one of these rows right now commits
+        // first, and its pair is then seen and released here.
+        await lockTransferPairs(tx, connection.workspaceId);
         const where = { account: { connectionId }, externalId: { in: [...externalIds] } };
         const rows = await tx.transaction.findMany({ where, select: { transferPairId: true } });
         const pairIds = rows.flatMap((row) => (row.transferPairId ? [row.transferPairId] : []));
         if (pairIds.length > 0) {
-          await lockTransferPairs(tx, connection.workspaceId);
           await tx.transaction.updateMany({
             where: { transferPairId: { in: pairIds } },
             data: { transferPairId: null },
