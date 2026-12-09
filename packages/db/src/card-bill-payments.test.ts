@@ -1418,3 +1418,47 @@ describe('a listing settles nothing its identity contradicts (round 16)', () => 
     });
   });
 });
+
+describe('a listing settles nothing its exact card row contradicts (round 17)', () => {
+  const charges = () => [cardRow({ accountId: 'inter', date: '2026-11-20', amountCents: -10_000 })];
+  const listed = (amountCents: number) => [
+    bill('inter', '2026-12-07', 10_000, null, [
+      { externalId: 'ext-1', date: '2026-12-07', amountCents },
+    ]),
+  ];
+
+  it('never let a listing pay more than the card row with its id', async () => {
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        ...charges(),
+        interCredit('2026-12-07', 6_000, { status: 'PENDING', externalId: 'ext-1' }),
+      ],
+      bills: listed(10_000),
+    };
+    const december = billOf(await billsOn(world, '2026-12-12'), '2026-12');
+    expect(december.paidCents).toBe(0);
+    expect(december.status).toBe('UNCONFIRMED');
+  });
+
+  it('never let a listing pay with the id of a refund', async () => {
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        ...charges(),
+        cardRow({
+          accountId: 'inter',
+          date: '2026-12-07',
+          amountCents: 10_000,
+          externalId: 'ext-1',
+          descriptionRaw: 'ESTORNO COMPRA',
+          operationType: 'ESTORNO',
+        }),
+      ],
+      bills: listed(10_000),
+    };
+    const december = billOf(await billsOn(world, '2026-12-12'), '2026-12');
+    expect(december.paidCents).toBe(0);
+    expect(december.status).not.toBe('PAID');
+  });
+});

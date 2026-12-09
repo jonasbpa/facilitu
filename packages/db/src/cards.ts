@@ -302,7 +302,7 @@ export async function loadCardStates(
       });
     }
   }
-  const counted = countPayments(credits, movements, daysByAccount);
+  const { counted, unconfirmed } = countPayments(credits, movements, daysByAccount);
   const plans = groupInstallments(installmentRows, daysByAccount);
   const installmentIds = new Set(installmentRows.map((row) => row.id));
   billLateInstallments(movements, installmentRows, plans, daysByAccount);
@@ -471,6 +471,17 @@ export async function loadCardStates(
     );
     for (const listing of listings) {
       if (payments.some((payment) => payment.aliases.has(listing.id))) continue;
+      // The card row with the listing's id must be the same payment: its amount, a few days
+      // apart, never a refund.
+      const contradicted = (unconfirmed.get(state.accountId) ?? []).some(
+        (identity) =>
+          identity.aliases.has(listing.id) &&
+          (identity.amountCents !== listing.amountCents ||
+            identity.dates.some(
+              (date) => Math.abs(daysBetween(date, listing.date)) > MAX_PAYMENT_LAG_DAYS,
+            )),
+      );
+      if (contradicted) continue;
       const contested = payments.some(
         (payment) =>
           !explained.has(payment) &&
@@ -564,6 +575,16 @@ interface CountedPayment {
   evidenceDates: DateOnly[];
 }
 
+/**
+ * An identity on a card with no confirmed payment copy: what a listing of one of its ids must
+ * match to count, its amount (null when its copies disagree or one is a refund) and dates.
+ */
+interface UnconfirmedIdentity {
+  aliases: Set<string>;
+  amountCents: number | null;
+  dates: DateOnly[];
+}
+
 /** Whether every observation of an identity agrees on the amount and lies within one lag. */
 function observationsAgree(group: readonly CreditObservation[]): boolean {
   const [first] = group;
@@ -590,7 +611,7 @@ function countPayments(
   credits: readonly CreditObservation[],
   movements: Map<string, CardMovement[]>,
   daysByAccount: ReadonlyMap<string, CardDays | null>,
-): Map<string, CountedPayment[]> {
+): { counted: Map<string, CountedPayment[]>; unconfirmed: Map<string, UnconfirmedIdentity[]> } {
   const groups = new Map<string, CreditObservation[]>();
   for (const credit of credits) {
     const key = credit.providerId ? `${credit.accountId}|${credit.providerId}` : `row|${credit.id}`;
@@ -601,6 +622,7 @@ function countPayments(
   const byDate = (a: CreditObservation, b: CreditObservation) =>
     a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
   const byCard = new Map<string, CountedPayment[]>();
+  const unconfirmed = new Map<string, UnconfirmedIdentity[]>();
   for (const group of groups.values()) {
     const confirmed = group.filter((credit) => credit.kind === 'PAYMENT').sort(byDate);
     const refunds = group.filter((credit) => credit.kind === 'REFUND').sort(byDate);
@@ -616,16 +638,17 @@ function countPayments(
         byCard.set(group[0]?.accountId ?? '', list);
         continue;
       }
-      // Copies that disagree say nothing of what was paid: a listing of one of their ids is that
-      // identity and settles nothing. Only its ids are known, so it contests no other listing.
-      if (!observationsAgree(group)) {
-        const list = byCard.get(group[0]?.accountId ?? '') ?? [];
-        list.push({
-          aliases: new Set(group.flatMap((credit) => credit.aliases)),
-          evidenceDates: [],
-        });
-        byCard.set(group[0]?.accountId ?? '', list);
-      }
+      // An unconfirmed identity still says what a listing of one of its ids may be: one payment
+      // of its amount near its dates. Copies that disagree, or a refund, say it was not.
+      const accountId = group[0]?.accountId ?? '';
+      const list = unconfirmed.get(accountId) ?? [];
+      list.push({
+        aliases: new Set(group.flatMap((credit) => credit.aliases)),
+        amountCents:
+          observationsAgree(group) && refunds.length === 0 ? (group[0]?.amountCents ?? null) : null,
+        dates: [...new Set(group.flatMap((credit) => credit.seenDates))],
+      });
+      unconfirmed.set(accountId, list);
       const [refund] = refunds;
       const days = refund ? daysByAccount.get(refund.accountId) : null;
       // Copies of one refund on both sides of a closing do not say which bill it lowers.
@@ -670,7 +693,7 @@ function countPayments(
       categoryId: first.categoryId,
     });
   }
-  return byCard;
+  return { counted: byCard, unconfirmed };
 }
 
 /** Every leg of each transfer pair, as `isCardPaymentPair` needs it, by pair id. */
