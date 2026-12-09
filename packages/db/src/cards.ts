@@ -204,6 +204,13 @@ export async function loadCardStates(
     (directions.get(identityKey(row) ?? '')?.size ?? 0) > 1;
   /** Dates of contested charges, per card: a derived bill holding one is never proven paid. */
   const contestedCharges = new Map<string, DateOnly[]>();
+  const holdsContestedCharge = (
+    accountId: string,
+    bill: { startDate: DateOnly; closingDate: DateOnly },
+  ) =>
+    (contestedCharges.get(accountId) ?? []).some(
+      (date) => date >= bill.startDate && date < bill.closingDate,
+    );
   for (const row of current) {
     const date = toDateOnly(row.date);
     const amountCents = centsFromDb(row.amountCents);
@@ -397,8 +404,10 @@ export async function loadCardStates(
     });
 
     // Months before the card's first movement are not bills, only empty slots.
+    // A bill whose only charge is contested is still a bill, of unknown total.
     const firstUsed = bills.findIndex(
       (bill) =>
+        holdsContestedCharge(account.id, bill) ||
         bill.transactionCount > 0 ||
         bill.paidCents !== 0 ||
         bill.pendingInstallmentsCents !== 0 ||
@@ -472,8 +481,17 @@ export async function loadCardStates(
     if (!state.days) continue;
     const settled = state.bills.filter((bill) => bill.source !== 'PROJECTED');
     const own = settled.map((bill) => bill.paidCents + (listed.get(bill)?.amountCents ?? 0));
+    // A derived total missing a contested charge is not known: it is never proven paid, and
+    // nothing it receives passes on to the next bill.
+    const unknown = settled.map(
+      (bill) => bill.source === 'DERIVED' && holdsContestedCharge(state.accountId, bill),
+    );
     const paid = carryOverpayments(
-      settled.map((bill, index) => ({ totalCents: bill.totalCents, paidCents: own[index] ?? 0 })),
+      settled.map((bill, index) => ({
+        totalCents: bill.totalCents,
+        paidCents: own[index] ?? 0,
+        totalUnknown: unknown[index] ?? false,
+      })),
     );
     settled.forEach((bill, index) => {
       const total = paid[index] ?? bill.paidCents;
@@ -489,11 +507,7 @@ export async function loadCardStates(
         minimumPaymentCents: bill.minimumPaymentCents,
         onTimePaidCents: onTime,
       });
-      // A derived total missing a contested charge is not known, so it is never proven paid.
-      const uncertain = (contestedCharges.get(state.accountId) ?? []).some(
-        (date) => date >= bill.startDate && date < bill.closingDate,
-      );
-      if (bill.source === 'DERIVED' && uncertain && bill.status === 'PAID') {
+      if (unknown[index] && bill.status === 'PAID') {
         bill.status = today > nextBusinessDay(bill.dueDate) ? 'UNCONFIRMED' : 'CLOSED';
       }
     });

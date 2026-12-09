@@ -7,6 +7,7 @@ import {
   billOfMonth,
   billStatus,
   type CardMovement,
+  carryOverpayments,
   closingDateFromDue,
   dayInMonth,
   deriveBills,
@@ -453,5 +454,25 @@ describe('simulateInstallments', () => {
     expect(simulateInstallments('2026-11-12', days, 5_000, 1)).toEqual([
       { number: 1, month: '2026-11', dueDate: '2026-11-20', amountCents: 5_000 },
     ]);
+  });
+});
+
+describe('carryOverpayments', () => {
+  it('carries a surplus to the next bill', () => {
+    expect(
+      carryOverpayments([
+        { totalCents: 100, paidCents: 200 },
+        { totalCents: 100, paidCents: 0 },
+      ]),
+    ).toEqual([100, 100]);
+  });
+
+  it('passes nothing on from a bill whose total is not known', () => {
+    expect(
+      carryOverpayments([
+        { totalCents: 100, paidCents: 200, totalUnknown: true },
+        { totalCents: 100, paidCents: 0 },
+      ]),
+    ).toEqual([200, 0]);
   });
 });

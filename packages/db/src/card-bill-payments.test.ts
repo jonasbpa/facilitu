@@ -865,6 +865,40 @@ describe('uncertain evidence never proves a bill (round 12)', () => {
   });
 });
 
+describe('an unknown total passes nothing on (round 13)', () => {
+  const contested = (date: string) => [
+    cardRow({ accountId: 'inter', date, amountCents: -10_000, providerId: 'c1' }),
+    cardRow({ accountId: 'inter', date, amountCents: 10_000, providerId: 'c1' }),
+  ];
+
+  it('never carry a payment past a bill whose charges are contested', async () => {
+    // December: one R$100 purchase and one contested R$100 purchase; a real R$200 payment on
+    // Dec 6 may all belong to December.
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: [
+        cardRow({ accountId: 'inter', date: '2026-11-10', amountCents: -10_000 }),
+        ...contested('2026-11-12'),
+        interCredit('2026-12-06', 20_000),
+        cardRow({ accountId: 'inter', date: '2026-12-08', amountCents: -10_000 }),
+      ],
+      bills: [],
+    };
+    const bills = await billsOn(world, '2027-01-12');
+    expect(billOf(bills, '2026-12')).toMatchObject({ paidCents: 20_000, status: 'UNCONFIRMED' });
+    expect(billOf(bills, '2027-01')).toMatchObject({ paidCents: 0, status: 'UNCONFIRMED' });
+  });
+
+  it('keep a bill whose only charge is contested', async () => {
+    const world: World = {
+      cards: [card('inter', 'login-inter', 1, 7)],
+      rows: contested('2026-11-10'),
+      bills: [],
+    };
+    expect(billOf(await billsOn(world, '2026-12-12'), '2026-12').status).toBe('UNCONFIRMED');
+  });
+});
+
 describe('one debit is one payment', () => {
   it('never count two pairs whose debits are one payment', async () => {
     const world = interWorld();

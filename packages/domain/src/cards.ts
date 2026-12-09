@@ -145,18 +145,19 @@ export function billStatus(
 /**
  * Spreads what was paid over consecutive bills, oldest first. A payment counts toward the bill
  * that closed before it; what it pays beyond that bill (paying the next bill before it closes,
- * or paying more than asked) carries to the next one instead of vanishing. Returns the paid
- * amount per bill, same order.
+ * or paying more than asked) carries to the next one instead of vanishing. A bill whose total
+ * is not known (`totalUnknown`) keeps everything it receives: nothing proves a surplus. Returns
+ * the paid amount per bill, same order.
  */
 export function carryOverpayments(
-  bills: readonly { totalCents: Cents; paidCents: Cents }[],
+  bills: readonly { totalCents: Cents; paidCents: Cents; totalUnknown?: boolean }[],
 ): Cents[] {
   let carry = 0;
   return bills.map((bill, index) => {
     const available = bill.paidCents + carry;
     const isLast = index === bills.length - 1;
     const owed = Math.max(bill.totalCents, 0);
-    if (isLast || available <= owed) {
+    if (isLast || available <= owed || bill.totalUnknown) {
       carry = 0;
       return available;
     }
