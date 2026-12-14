@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/jonasbpa/facilitu/compare/v0.2.0...v0.2.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **cards:** close the remaining refund and description gaps from [#22](https://github.com/jonasbpa/facilitu/issues/22) ([#29](https://github.com/jonasbpa/facilitu/issues/29)) ([613fb3c](https://github.com/jonasbpa/facilitu/commit/613fb3c3c545d55404f2ddb6b4bca9191c4b7173))
+
 ## [0.2.0](https://github.com/jonasbpa/facilitu/compare/v0.1.1...v0.2.0) (2026-12-09)
 
 
