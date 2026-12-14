@@ -438,6 +438,115 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
     expect(await closedBill()).toMatchObject({ totalCents: 20_000, paidCents: 20_000 });
   });
 
+  describe('a split bank credit keeps its identity', () => {
+    const closedBill = () => billOfMonth(addMonths(openBill(todayIn(), days).month, -2), days);
+    async function setup() {
+      const { id: accountId } = await card();
+      const closed = closedBill();
+      await spend(accountId, closed.startDate, -30_000, 'Loja Azul');
+      const { workspaceId } = await t.prisma.account.findUniqueOrThrow({
+        where: { id: accountId },
+      });
+      const bankRow = (externalId: string, amountCents: number, extra: object = {}) =>
+        withTenant(t.prisma, { workspaceId, userId: null }, (tx) =>
+          tx.transaction.create({
+            data: {
+              workspaceId,
+              accountId,
+              source: 'PROVIDER',
+              externalId,
+              date: new Date(`${addDays(closed.startDate, 2)}T00:00:00Z`),
+              amountCents: BigInt(amountCents),
+              descriptionRaw: 'LOJA AZUL',
+              description: 'Loja Azul',
+              ...extra,
+            },
+          }),
+        );
+      const detail = async () =>
+        cardDetailSchema.parse((await ana.get(`/api/cards/${accountId}`)).body);
+      const bill = async () => (await detail()).bills.find((each) => each.month === closed.month);
+      const split = async (id: string, parts: object[]) => {
+        const response = await ana.post(`/api/transactions/${id}/split`, { parts });
+        expect(response.status).toBe(200);
+        return transactionSchema.array().parse(response.body);
+      };
+      return { accountId, workspaceId, closed, bankRow, detail, bill, split };
+    }
+    const refund = { providerId: 'refund-identity', operationType: 'ESTORNO' };
+
+    it('refunds only the parts nobody ignored when another copy exists', async () => {
+      const { bankRow, bill, split } = await setup();
+      const first = await bankRow('copy-1', 10_000, refund);
+      await bankRow('copy-2', 10_000, refund);
+      const parts = await split(first.id, [{ amountCents: 6_000 }, { amountCents: 4_000 }]);
+      const ignored = parts.find((part) => part.amountCents === 4_000);
+      await ana.patch(`/api/transactions/${ignored?.id ?? ''}`, { ignored: true });
+      expect(await bill()).toMatchObject({ totalCents: 24_000 });
+    });
+
+    it('keeps the categories of a split copy when the other copy sorts first', async () => {
+      const { bankRow, bill, split } = await setup();
+      const categories = categorySchema.array().parse((await ana.get('/api/categories')).body);
+      const idOf = (key: string) => categories.find((category) => category.key === key)?.id;
+      // Created first, so the unsplit copy sorts before the parts.
+      await bankRow('copy-1', 10_000, refund);
+      const second = await bankRow('copy-2', 10_000, refund);
+      await split(second.id, [
+        { amountCents: 6_000, categoryId: idOf('shopping') },
+        { amountCents: 4_000, categoryId: idOf('transport') },
+      ]);
+      const closed = await bill();
+      expect(closed).toMatchObject({ totalCents: 20_000 });
+      const byCategory = new Map(
+        (closed?.byCategory ?? []).map((entry) => [entry.categoryId, entry.totalCents]),
+      );
+      expect(byCategory.get(idOf('transport') ?? '')).toBe(-4_000);
+      expect(byCategory.get(idOf('shopping') ?? '')).toBe(-6_000);
+    });
+
+    it('never counts a bank listing of a split refund as a payment', async () => {
+      const { accountId, workspaceId, closed, bankRow, detail, split } = await setup();
+      const only = await bankRow('copy-1', 10_000, refund);
+      await withTenant(t.prisma, { workspaceId, userId: null }, (tx) =>
+        tx.creditCardBill.create({
+          data: {
+            workspaceId,
+            accountId,
+            externalId: 'bill-1',
+            dueDate: new Date(`${addMonths(closed.month, 1)}-10T00:00:00Z`),
+            totalCents: 0n,
+            payments: [
+              {
+                externalId: 'refund-identity',
+                // In the closed bill's payment window, as a payment of it would be.
+                date: closed.dueDate,
+                amountCents: 10_000,
+              },
+            ],
+          },
+        }),
+      );
+      const paid = async () =>
+        (await detail()).bills.reduce((sum, each) => sum + each.paidCents, 0);
+      const before = await paid();
+      await split(only.id, [{ amountCents: 6_000 }, { amountCents: 4_000 }]);
+      expect(await paid()).toBe(before);
+    });
+
+    it('keeps a credit whose id is also money out on the card contested', async () => {
+      const { bankRow, bill, split } = await setup();
+      await bankRow('debit-1', -5_000, { providerId: 'two-way' });
+      const credit = await bankRow('credit-1', 8_000, {
+        providerId: 'two-way',
+        operationType: 'ESTORNO',
+      });
+      const before = await bill();
+      await split(credit.id, [{ amountCents: 5_000 }, { amountCents: 3_000 }]);
+      expect(await bill()).toMatchObject({ totalCents: before?.totalCents });
+    });
+  });
+
   it('splits a row once when two splits race', async () => {
     const { id: accountId } = await card();
     const created = await ana.post('/api/transactions', {
