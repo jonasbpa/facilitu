@@ -361,7 +361,7 @@
       "ignored": "Ignorar nos totais e relatórios",
       "taxDeductible": "Dedutível no Imposto de Renda",
       "confirmCategory": "Confirmar esta categoria",
-      "confirmCategoryHint": "Ela foi definida automaticamente. Confirmada, vale como escolha sua: num cartão, um crédito numa categoria de despesa abate a fatura como estorno."
+      "confirmCategoryHint": "Ela foi definida automaticamente. Confirmada, vale como escolha sua: num cartão, um crédito numa categoria de despesa passa a abater a fatura como estorno, a não ser que o banco o informe como outra coisa."
     }
   },
   "categoriesPage": {
