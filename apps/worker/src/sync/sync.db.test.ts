@@ -1432,9 +1432,17 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
       expect(await paidAfter({ descriptionRaw: REFUND, description: 'Pagamento recebido' })).toBe(
         0,
       );
-      await db.$executeRaw`UPDATE "Transaction" SET "descriptionClean" = NULL, "descriptionIsFallback" = NULL`;
+      await withTenant(db, { workspaceId, userId: null }, (t) =>
+        t.transaction.updateMany({
+          where: { workspaceId },
+          data: { descriptionClean: null, descriptionIsFallback: null },
+        }),
+      );
       expect(await paidAfter({ descriptionRaw: ' ', description: 'Pagamento recebido' })).toBe(0);
-      expect((await stored()).descriptionRaw).toBe(REFUND);
+      const refund = await withTenant(db, { workspaceId, userId: null }, (t) =>
+        t.transaction.findFirstOrThrow({ where: { workspaceId, externalId: 'card-credit' } }),
+      );
+      expect(refund.descriptionRaw).toBe(REFUND);
     });
 
     it('takes a cleaned text the bank changed to its own payment wording', async () => {
@@ -1472,31 +1480,36 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
         providerCategory: null,
       });
     provider.transactions = {
-      'acc-card': ['legacy', 'reread', 'known'].map((id) => cleanedOnly(id, generic)),
+      'acc-card': ['legacy', 'known'].map((id) => cleanedOnly(id, generic)),
     };
     await sync.syncConnection(connectionId, 'INITIAL');
-    // Stored before the migration: the generic text taken as raw, its origin now unknown. One row
-    // a sync already read again since, one row stored after the migration with a real raw text.
-    await db.$executeRaw`UPDATE "Transaction" SET "descriptionClean" = NULL, "descriptionIsFallback" = NULL WHERE "externalId" = 'legacy'`;
-    await db.$executeRaw`UPDATE "Transaction" SET "descriptionClean" = ${named}, "descriptionIsFallback" = NULL WHERE "externalId" = 'reread'`;
-    await db.$executeRaw`UPDATE "Transaction" SET "descriptionClean" = NULL, "descriptionIsFallback" = false WHERE "externalId" = 'known'`;
+    // Stored before the migration: the generic text taken as raw, its origin now unknown. And a
+    // row stored after the migration with a real raw text.
+    await withTenant(db, { workspaceId, userId: null }, async (t) => {
+      await t.transaction.updateMany({
+        where: { workspaceId, externalId: 'legacy' },
+        data: { descriptionClean: null, descriptionIsFallback: null },
+      });
+      await t.transaction.updateMany({
+        where: { workspaceId, externalId: 'known' },
+        data: { descriptionClean: null, descriptionIsFallback: false },
+      });
+    });
 
     provider.transactions = {
-      'acc-card': ['legacy', 'reread', 'known'].map((id) => cleanedOnly(id, named)),
+      'acc-card': ['legacy', 'known'].map((id) => cleanedOnly(id, named)),
     };
     await sync.syncConnection(connectionId, 'WEBHOOK');
     const rows = await withTenant(db, { workspaceId, userId: null }, (t) =>
       t.transaction.findMany({ where: { workspaceId }, orderBy: { externalId: 'asc' } }),
     );
     const byId = new Map(rows.map((row) => [row.externalId, row]));
-    for (const id of ['legacy', 'reread']) {
-      expect(byId.get(id), id).toMatchObject({
-        descriptionRaw: named,
-        descriptionClean: named,
-        descriptionIsFallback: true,
-        description: 'Mercado Azul',
-      });
-    }
+    expect(byId.get('legacy')).toMatchObject({
+      descriptionRaw: named,
+      descriptionClean: named,
+      descriptionIsFallback: true,
+      description: 'Mercado Azul',
+    });
     // A raw text known to be the bank's stays until the bank sends another one.
     expect(byId.get('known')).toMatchObject({
       descriptionRaw: generic,

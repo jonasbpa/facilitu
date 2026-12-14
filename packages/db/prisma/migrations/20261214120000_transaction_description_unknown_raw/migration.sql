@@ -1,7 +1,9 @@
 -- Rows stored before "descriptionClean" existed may hold the provider's cleaned text in
 -- "descriptionRaw" (the bank sent no raw one), and the previous migration took it as raw. That
 -- is not known either way: null marks it, so a later read's cleaned text can replace a generic
--- one ("Compra a vista") that carries no refund or payment wording.
+-- one ("Compra a vista") that carries no refund or payment wording. A row a sync read again since
+-- then already stores the cleaned text apart, so what its "descriptionRaw" holds was settled by
+-- that read: it stays as it is.
 ALTER TABLE "Transaction" ALTER COLUMN "descriptionIsFallback" DROP NOT NULL;
 
 DO $$
@@ -11,6 +13,7 @@ BEGIN
     SET "descriptionIsFallback" = NULL
     WHERE "source" = 'PROVIDER'
       AND "descriptionIsFallback" = false
+      AND "descriptionClean" IS NULL
       AND "createdAt" < (
         SELECT "finished_at"
         FROM "_prisma_migrations"
