@@ -545,7 +545,12 @@ export class TransactionsService {
           assertFits(category.kind, part.amountCents);
         }
       }
-      await tx.transaction.update({ where: { id: parent.id }, data: { isSplit: true } });
+      // Still unsplit when written: a split that ran at the same time and committed first wins.
+      const marked = await tx.transaction.updateMany({
+        where: { id: parent.id, workspaceId: scope.workspaceId, isSplit: false },
+        data: { isSplit: true },
+      });
+      if (marked.count === 0) throw new ApiException('CONFLICT');
       const created: Prisma.TransactionGetPayload<object>[] = [];
       for (const part of input.parts) {
         created.push(

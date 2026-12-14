@@ -438,6 +438,43 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
     expect(await closedBill()).toMatchObject({ totalCents: 20_000, paidCents: 20_000 });
   });
 
+  it('splits a row once when two splits race', async () => {
+    const { id: accountId } = await card();
+    const created = await ana.post('/api/transactions', {
+      accountId,
+      date: todayIn(),
+      amountCents: -10_000,
+      description: 'Loja Azul',
+    });
+    const row = transactionSchema.parse(created.body);
+    const { workspaceId } = await t.prisma.account.findUniqueOrThrow({ where: { id: accountId } });
+    let splits: Promise<{ status: number; body: unknown }>[] = [];
+    await withTenant(t.prisma, { workspaceId, userId: null }, async (tx) => {
+      // Holds the row, so both splits read it unsplit and then wait to mark it.
+      await tx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${row.id}::uuid FOR UPDATE`;
+      splits = [
+        ana.post(`/api/transactions/${row.id}/split`, {
+          parts: [{ amountCents: -6_000 }, { amountCents: -4_000 }],
+        }),
+        ana.post(`/api/transactions/${row.id}/split`, {
+          parts: [{ amountCents: -3_000 }, { amountCents: -7_000 }],
+        }),
+      ];
+      for (let tries = 0; tries < 100; tries += 1) {
+        const [waiting] = await t.prisma.$queryRaw<{ count: bigint }[]>`
+          SELECT count(*) AS count FROM pg_locks WHERE NOT granted`;
+        if ((waiting?.count ?? 0n) > 1n) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    });
+    const results = await Promise.all(splits);
+    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    const parts = await withTenant(t.prisma, { workspaceId, userId: null }, (tx) =>
+      tx.transaction.findMany({ where: { workspaceId, parentId: row.id } }),
+    );
+    expect(parts).toHaveLength(2);
+  });
+
   it('lists a card without closing days as not configured', async () => {
     await ana.post('/api/accounts', { type: 'CREDIT_CARD', name: 'Inter' });
     const overview = cardsOverviewSchema.parse((await ana.get('/api/cards')).body);
