@@ -540,6 +540,10 @@ export class TransactionsService {
               descriptionRaw: parent.descriptionRaw,
               descriptionClean: parent.descriptionClean,
               descriptionIsFallback: parent.descriptionIsFallback,
+              // What the bank says the row is (a refund, a bill payment) holds for every part.
+              // Not providerId: parts sharing it with other amounts would contest each other.
+              providerCategory: parent.providerCategory,
+              operationType: parent.operationType,
               description: part.description ?? parent.description,
               merchantName: parent.merchantName,
               merchantKey: parent.merchantKey,

@@ -164,6 +164,49 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
     }
   });
 
+  it('keeps a refund known by its operation on the bill when it is split', async () => {
+    const { id: accountId } = await card();
+    const closed = billOfMonth(addMonths(openBill(todayIn(), days).month, -2), days);
+    await spend(accountId, closed.startDate, -30_000, 'Loja Azul');
+    const { workspaceId } = await t.prisma.account.findUniqueOrThrow({ where: { id: accountId } });
+    const refund = await withTenant(t.prisma, { workspaceId, userId: null }, (tx) =>
+      tx.transaction.create({
+        data: {
+          workspaceId,
+          accountId,
+          source: 'PROVIDER',
+          externalId: 'refund-1',
+          date: new Date(`${addDays(closed.startDate, 2)}T00:00:00Z`),
+          amountCents: 10_000n,
+          descriptionRaw: 'LOJA AZUL',
+          description: 'Loja Azul',
+          operationType: 'ESTORNO',
+          providerCategory: 'Shopping',
+        },
+      }),
+    );
+    const total = async () =>
+      cardDetailSchema
+        .parse((await ana.get(`/api/cards/${accountId}`)).body)
+        .bills.find((bill) => bill.month === closed.month)?.totalCents;
+    expect(await total()).toBe(20_000);
+
+    const split = await ana.post(`/api/transactions/${refund.id}/split`, {
+      parts: [{ amountCents: 6_000 }, { amountCents: 4_000 }],
+    });
+    expect(split.status).toBe(200);
+    const parts = transactionSchema.array().parse(split.body);
+    const stored = await withTenant(t.prisma, { workspaceId, userId: null }, (tx) =>
+      tx.transaction.findMany({ where: { id: { in: parts.map((part) => part.id) } } }),
+    );
+    for (const part of stored) {
+      expect(part).toMatchObject({ operationType: 'ESTORNO', providerCategory: 'Shopping' });
+      // Parts never share the original's institution id: they would contest each other.
+      expect(part.providerId).toBeNull();
+    }
+    expect(await total()).toBe(20_000);
+  });
+
   it('lists a card without closing days as not configured', async () => {
     await ana.post('/api/accounts', { type: 'CREDIT_CARD', name: 'Inter' });
     const overview = cardsOverviewSchema.parse((await ana.get('/api/cards')).body);
