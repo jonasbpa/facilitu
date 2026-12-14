@@ -185,6 +185,26 @@ describe('pluggyMappers', () => {
     });
   });
 
+  it('reads a blank category or operation as none, so it never replaces a stored one', () => {
+    const map = (fields: { category?: string; operationType?: string }) =>
+      pluggyMappers.transaction(
+        { id: 't', date: '2026-11-04T12:00:00.000Z', amount: 100, type: 'CREDIT', ...fields },
+        'CREDIT_CARD',
+      );
+    expect(map({ category: '', operationType: '   ' })).toMatchObject({
+      providerCategory: null,
+      operationType: null,
+    });
+    expect(map({ category: '  ', operationType: '' })).toMatchObject({
+      providerCategory: null,
+      operationType: null,
+    });
+    expect(map({ category: ' Credit card fees ', operationType: ' ESTORNO ' })).toMatchObject({
+      providerCategory: 'Credit card fees',
+      operationType: 'ESTORNO',
+    });
+  });
+
   it('reports a missing balance as null, never zero', () => {
     expect(pluggyMappers.account({ id: 'a', type: 'BANK', balance: null }).balance).toBeNull();
     expect(pluggyMappers.account({ id: 'a', type: 'BANK' }).balance).toBeNull();
