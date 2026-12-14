@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createDbClient } from './client.js';
 import type { PrismaClient } from './generated/prisma/client.js';
+import { withTenant } from './tenant.js';
 import { prepareTestDatabase, testDatabaseUrl, truncateAll } from './testing.js';
 
 const base = process.env.TEST_DATABASE_URL;
@@ -42,15 +43,17 @@ describe.skipIf(!url)('the unknown raw description backfill (PostgreSQL)', () =>
     });
     workspaceId = (await db.workspace.create({ data: { name: 'Casa' } })).id;
     accountId = (
-      await db.account.create({
-        data: {
-          workspaceId,
-          ownerId: owner.id,
-          source: 'PROVIDER',
-          type: 'CREDIT_CARD',
-          name: 'C',
-        },
-      })
+      await withTenant(db, { workspaceId, userId: null }, (tx) =>
+        tx.account.create({
+          data: {
+            workspaceId,
+            ownerId: owner.id,
+            source: 'PROVIDER',
+            type: 'CREDIT_CARD',
+            name: 'C',
+          },
+        }),
+      )
     ).id;
   });
 
@@ -69,36 +72,51 @@ describe.skipIf(!url)('the unknown raw description backfill (PostgreSQL)', () =>
         descriptionIsFallback?: boolean;
       },
     ) =>
-      db.transaction.create({
-        data: {
-          workspaceId,
-          accountId,
-          externalId,
-          source: fields.source ?? 'PROVIDER',
-          date: new Date('2026-11-03T00:00:00Z'),
-          amountCents: -1_000n,
-          descriptionRaw: 'Compra a Vista sem Juros',
-          description: 'Compra a Vista sem Juros',
-          descriptionClean: fields.descriptionClean ?? null,
-          descriptionIsFallback: fields.descriptionIsFallback ?? false,
-          createdAt: fields.createdAt,
-        },
-      });
+      withTenant(db, { workspaceId, userId: null }, (tx) =>
+        tx.transaction.create({
+          data: {
+            workspaceId,
+            accountId,
+            externalId,
+            source: fields.source ?? 'PROVIDER',
+            date: new Date('2026-11-03T00:00:00Z'),
+            amountCents: -1_000n,
+            descriptionRaw: 'Compra a Vista sem Juros',
+            description: 'Compra a Vista sem Juros',
+            descriptionClean: fields.descriptionClean ?? null,
+            descriptionIsFallback: fields.descriptionIsFallback ?? false,
+            createdAt: fields.createdAt,
+          },
+        }),
+      );
     await row('legacy', { createdAt: before });
+    // Read again after the earlier migration while the bank still gave only the generic cleaned
+    // text: stored as both texts, still not settled.
+    await row('regeneric', { createdAt: before, descriptionClean: 'Compra a Vista sem Juros' });
     // Read again after the earlier migration, with a raw and a cleaned text: settled.
     await row('settled', { createdAt: before, descriptionClean: 'Mercado' });
     await row('fallback', { createdAt: before, descriptionIsFallback: true });
     await row('typed', { createdAt: before, source: 'MANUAL' });
     await row('recent', { createdAt: after });
+    // Privileged, as migrations run. It is idempotent: the column is already nullable.
     await db.$transaction(async (tx) => {
       for (const statement of migration.split(/;\s*\n(?=ALTER|DO)/)) {
         await tx.$executeRawUnsafe(statement.trim().replace(/;$/, ''));
       }
     });
 
-    const rows = await db.transaction.findMany({ orderBy: { externalId: 'asc' } });
+    const rows = await withTenant(db, { workspaceId, userId: null }, (tx) =>
+      tx.transaction.findMany({ where: { workspaceId }, orderBy: { externalId: 'asc' } }),
+    );
     expect(
       Object.fromEntries(rows.map((each) => [each.externalId, each.descriptionIsFallback])),
-    ).toEqual({ fallback: true, legacy: null, recent: false, settled: false, typed: false });
+    ).toEqual({
+      fallback: true,
+      legacy: null,
+      recent: false,
+      regeneric: null,
+      settled: false,
+      typed: false,
+    });
   });
 });
