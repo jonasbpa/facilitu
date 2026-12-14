@@ -35,6 +35,7 @@ import {
 } from '@facilitu/domain';
 
 import { loadAmbiguousCardLogins } from './card-logins.js';
+import type { DataSource } from './generated/prisma/enums.js';
 import { centsFromDb, nullableCentsFromDb } from './money.js';
 import type { Tx } from './tenant.js';
 
@@ -140,6 +141,7 @@ export async function loadCardStates(
         providerCategory: true,
         operationType: true,
         categorySource: true,
+        source: true,
         category: { select: { key: true, kind: true } },
       },
     }),
@@ -559,10 +561,15 @@ export async function loadCardStates(
   return { accounts, states };
 }
 
-/** A row's category as the payment and refund checks read it. */
+/** A row's category, and whether the bank reported it, as the payment and refund checks read it. */
 export const categorySignals = (row: {
   category: { key: string | null; kind: CategoryKind } | null;
-}) => ({ categoryKey: row.category?.key ?? null, categoryKind: row.category?.kind ?? null });
+  source: DataSource;
+}) => ({
+  categoryKey: row.category?.key ?? null,
+  categoryKind: row.category?.kind ?? null,
+  fromBank: row.source === 'PROVIDER',
+});
 
 type PairLeg = CardPaymentLeg & { id: string; accountId: string; providerId: string | null };
 
@@ -749,6 +756,7 @@ async function loadPairLegs(
       providerCategory: true,
       operationType: true,
       categorySource: true,
+      source: true,
       category: { select: { key: true, kind: true } },
       account: { select: { type: true, connectionId: true, name: true } },
     },
@@ -890,6 +898,7 @@ export async function storedCardPairCounts(
           descriptionClean: true,
           providerCategory: true,
           categorySource: true,
+          source: true,
           category: { select: { key: true, kind: true } },
         },
       })

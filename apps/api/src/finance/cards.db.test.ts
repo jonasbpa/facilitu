@@ -164,6 +164,35 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
     }
   });
 
+  it('lowers the bill by a typed refund whatever its wording', async () => {
+    const categories = categorySchema.array().parse((await ana.get('/api/categories')).body);
+    const refunds = categories.find((category) => category.key === 'refunds')?.id;
+    const closed = billOfMonth(addMonths(openBill(todayIn(), days).month, -2), days);
+    for (const description of ['Crédito de compra cancelada', 'Loja Azul Pagamentos']) {
+      const { id: accountId } = await card();
+      await spend(accountId, closed.startDate, -30_000, 'Loja Azul');
+      const created = await ana.post('/api/transactions', {
+        accountId,
+        date: addDays(closed.startDate, 2),
+        amountCents: 10_000,
+        description,
+        categoryId: refunds,
+      });
+      expect(created.status).toBe(201);
+      const detail = cardDetailSchema.parse(
+        (
+          await ana.request('GET', `/api/cards/${accountId}`, undefined, {
+            [BILL_STATUS_HEADER]: BILL_STATUS_VERSION,
+          })
+        ).body,
+      );
+      expect(
+        detail.bills.find((bill) => bill.month === closed.month),
+        description,
+      ).toMatchObject({ totalCents: 20_000 });
+    }
+  });
+
   it('keeps a refund known by its operation on the bill when it is split', async () => {
     const { id: accountId } = await card();
     const closed = billOfMonth(addMonths(openBill(todayIn(), days).month, -2), days);

@@ -36,6 +36,7 @@ function row(date: string, amountCents: number, extra: Record<string, unknown> =
     installmentNumber: null,
     totalInstallments: null,
     category: null,
+    source: 'PROVIDER',
     ...extra,
   };
 }
