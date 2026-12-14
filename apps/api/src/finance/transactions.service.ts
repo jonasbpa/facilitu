@@ -570,6 +570,8 @@ export class TransactionsService {
               // Not providerId: parts sharing it with other amounts would contest each other.
               providerCategory: parent.providerCategory,
               operationType: parent.operationType,
+              // A row the member left out of the totals stays out in every part.
+              ignored: parent.ignored,
               description: part.description ?? parent.description,
               merchantName: parent.merchantName,
               merchantKey: parent.merchantKey,
