@@ -597,6 +597,28 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
       expect(paid).toBe(4_000);
     });
 
+    it('refunds no part of a paying credit whose copies fall in two bills', async () => {
+      const { closed, bankRow, detail, split } = await setup();
+      const idOf = await categoryIds();
+      const copy = (externalId: string, date: string) =>
+        bankRow(externalId, 10_000, {
+          date: new Date(`${date}T00:00:00Z`),
+          providerId: 'mixed-identity',
+        });
+      // One credit the bank reported twice, a copy on each side of the closing.
+      await copy('copy-1', closed.closingDate);
+      const splitCopy = await copy('copy-2', addDays(closed.closingDate, -1));
+      await split(splitCopy.id, [
+        { amountCents: 6_000, categoryId: idOf('shopping') },
+        { amountCents: 4_000, categoryId: idOf('card_payment') },
+      ]);
+      const bills = (await detail()).bills;
+      // The payment part pays; the refund part does not say which bill it lowers.
+      expect(bills.reduce((sum, each) => sum + each.paidCents, 0)).toBe(4_000);
+      expect(bills.reduce((sum, each) => sum + each.totalCents, 0)).toBe(30_000);
+      expect(bills.find((each) => each.month === closed.month)?.totalCents).toBe(30_000);
+    });
+
     it('pays what the split copy keeps, whichever copy sorts first', async () => {
       for (const order of ['unsplit first', 'split first']) {
         const { closed, bankRow, bill, split } = await setup();

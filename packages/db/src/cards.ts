@@ -780,7 +780,12 @@ function countPayments(
       isPayment: true,
       categoryId: counted.categoryId,
     });
-    for (const share of counted.refundParts ?? []) {
+    // Its refund parts lower the charges only when every copy's card date falls in one bill, as
+    // for a refund: the debit dates the payment, not the refund.
+    const days = daysByAccount.get(first.accountId);
+    const refundBill =
+      !!days && new Set(group.map((credit) => billForDate(credit.date, days).month)).size === 1;
+    for (const share of refundBill ? (counted.refundParts ?? []) : []) {
       movements.get(first.accountId)?.push({
         id: share.id,
         date: counted.date,
