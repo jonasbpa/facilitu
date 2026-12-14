@@ -615,8 +615,17 @@ interface CreditObservation {
   providerId: string | null;
   /** The row it was split from, when it is a part. */
   parentId: string | null;
-  /** A split copy taken back as one observation: its parts, each moving its own share. */
-  parts?: Pick<CreditObservation, 'id' | 'amountCents' | 'categoryId'>[];
+  /**
+   * A split copy taken back as one observation: the parts that move its share (a payment's, or a
+   * refund's), each with its own amount and category.
+   */
+  parts?: CreditShare[];
+  /** Refund parts of a split copy that also pays: they lower the charges when it counts. */
+  refundParts?: CreditShare[];
+  /** Some of it is a refund: no listing of its ids is ever a payment of it. */
+  refundEvidence?: boolean;
+  /** The row a split copy came from: a stable order among copies. */
+  splitFrom?: string;
   aliases: string[];
   amountCents: number;
   /** The date the card shows. */
@@ -711,7 +720,11 @@ function countPayments(
       list.push({
         aliases: new Set(group.flatMap((credit) => credit.aliases)),
         amountCents:
-          observationsAgree(group) && refunds.length === 0 ? (group[0]?.amountCents ?? null) : null,
+          observationsAgree(group) &&
+          refunds.length === 0 &&
+          !group.some((credit) => credit.refundEvidence)
+            ? (group[0]?.amountCents ?? null)
+            : null,
         dates: [...new Set(group.flatMap((credit) => credit.seenDates))],
       });
       unconfirmed.set(accountId, list);
@@ -729,7 +742,7 @@ function countPayments(
         observationsAgree(group);
       if (!clean) continue;
       // Copies agree on the amount: a split copy's parts say how it divides among categories.
-      const counted = refunds.find((credit) => credit.parts) ?? refund;
+      const counted = splitAllocation(refunds) ?? refund;
       for (const share of counted.parts ?? [counted]) {
         movements.get(refund.accountId)?.push({
           id: share.id,
@@ -755,19 +768,44 @@ function countPayments(
     const [date] = settledOn;
     const agree = refunds.length === 0 && settledOn.size === 1 && observationsAgree(group);
     if (!agree || !date) continue;
+    // Copies agree on the amount: a split copy's parts say what of it pays (a part someone
+    // ignored pays nothing) and what of it is a refund.
+    const counted = splitAllocation(confirmed) ?? first;
     movements.get(first.accountId)?.push({
-      id: first.id,
+      id: counted.id,
       date,
-      // A split copy pays what its parts hold; a part someone ignored pays nothing.
-      amountCents: first.parts
-        ? first.parts.reduce((sum, part) => sum + part.amountCents, 0)
-        : first.amountCents,
+      amountCents: counted.parts
+        ? counted.parts.reduce((sum, part) => sum + part.amountCents, 0)
+        : counted.amountCents,
       isPayment: true,
-      categoryId: first.categoryId,
+      categoryId: counted.categoryId,
     });
+    for (const share of counted.refundParts ?? []) {
+      movements.get(first.accountId)?.push({
+        id: share.id,
+        date: counted.date,
+        amountCents: share.amountCents,
+        isPayment: false,
+        categoryId: share.categoryId,
+      });
+    }
   }
   return { counted: byCard, unconfirmed };
 }
+
+/**
+ * The split copy whose parts say how an agreeing identity divides, when one of its copies is
+ * split: the member's allocation beats an unsplit copy, and among split copies the one split
+ * from the first row (by id) is chosen, so the order of the copies never matters.
+ */
+function splitAllocation(observations: readonly CreditObservation[]) {
+  return observations
+    .filter((credit) => credit.parts && credit.splitFrom)
+    .sort((a, b) => (a.splitFrom ?? '').localeCompare(b.splitFrom ?? ''))[0];
+}
+
+/** What one part of a split credit moves when it counts. */
+type CreditShare = Pick<CreditObservation, 'id' | 'amountCents' | 'categoryId'>;
 
 /** A row that card rows were split from: its institution identity and amount. */
 interface SplitParent {
@@ -825,17 +863,28 @@ function collapseSplitCopies(
     const [first] = family;
     const parent = parents.get(parentId);
     if (!first || !parent) continue;
-    const kinds = new Set(family.map((part) => part.kind));
-    const refundShare = kinds.size === 2 && kinds.has('REFUND') && kinds.has('UNVERIFIED');
+    const share = (part: CreditObservation): CreditShare => ({
+      id: part.id,
+      amountCents: part.amountCents,
+      categoryId: part.categoryId,
+    });
+    const payments = family.filter((part) => part.kind === 'PAYMENT');
+    const refunds = family.filter((part) => part.kind === 'REFUND');
+    const mayPay = family.some((part) => part.kind === 'UNVERIFIED_PAYMENT');
+    // Each part is what it was before the split: a payment part pays its share, a refund part
+    // refunds its share, a neutral part moves nothing. A part that only looks like a payment
+    // beside refund parts leaves the whole credit unexplained.
     const kind: CreditObservation['kind'] =
-      kinds.size === 1
-        ? first.kind
-        : refundShare
-          ? 'REFUND'
-          : family.some((part) => part.kind === 'PAYMENT' || part.kind === 'UNVERIFIED_PAYMENT')
+      payments.length > 0
+        ? 'PAYMENT'
+        : refunds.length > 0
+          ? mayPay
+            ? 'UNVERIFIED_PAYMENT'
+            : 'REFUND'
+          : mayPay
             ? 'UNVERIFIED_PAYMENT'
             : 'UNVERIFIED';
-    const shares = refundShare ? family.filter((part) => part.kind === 'REFUND') : family;
+    const shares = kind === 'PAYMENT' ? payments : kind === 'REFUND' ? refunds : family;
     collapsed.set(parentId, {
       ...first,
       providerId: parent.providerId,
@@ -846,7 +895,10 @@ function collapseSplitCopies(
       seenDates: [...new Set(family.flatMap((part) => part.seenDates))],
       contested: family.some((part) => part.contested),
       kind,
-      parts: shares.map(({ id, amountCents, categoryId }) => ({ id, amountCents, categoryId })),
+      splitFrom: parentId,
+      refundEvidence: refunds.length > 0,
+      ...(kind === 'PAYMENT' && refunds.length > 0 ? { refundParts: refunds.map(share) } : {}),
+      parts: shares.map(share),
     });
   }
   const emitted = new Set<string>();

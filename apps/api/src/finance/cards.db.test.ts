@@ -545,6 +545,84 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
       await split(credit.id, [{ amountCents: 5_000 }, { amountCents: 3_000 }]);
       expect(await bill()).toMatchObject({ totalCents: before?.totalCents });
     });
+
+    const categoryIds = async () => {
+      const categories = categorySchema.array().parse((await ana.get('/api/categories')).body);
+      return (key: string) => categories.find((category) => category.key === key)?.id;
+    };
+    const onDue = (closed: { dueDate: string }) => ({
+      date: new Date(`${closed.dueDate}T00:00:00Z`),
+    });
+
+    it('pays the part a person made a bill payment, as before the split', async () => {
+      const { closed, bankRow, bill, split } = await setup();
+      const idOf = await categoryIds();
+      const credit = await bankRow('credit-1', 20_000, onDue(closed));
+      await split(credit.id, [
+        { amountCents: 15_000, categoryId: idOf('card_payment') },
+        { amountCents: 5_000 },
+      ]);
+      expect(await bill()).toMatchObject({ totalCents: 30_000, paidCents: 15_000 });
+    });
+
+    it('pays the payment part and refunds the refund part of one credit', async () => {
+      const { workspaceId, accountId, closed, bankRow, bill, detail, split } = await setup();
+      const idOf = await categoryIds();
+      const credit = await bankRow('credit-1', 10_000, {
+        ...onDue(closed),
+        providerId: 'mixed-identity',
+      });
+      await split(credit.id, [
+        { amountCents: 6_000, categoryId: idOf('shopping') },
+        { amountCents: 4_000, categoryId: idOf('card_payment') },
+      ]);
+      expect(await bill()).toMatchObject({ totalCents: 30_000, paidCents: 4_000 });
+      // Dated on the due date, the refund part lowers the next bill.
+      const next = (await detail()).bills.find((each) => each.month === addMonths(closed.month, 1));
+      expect(next?.totalCents).toBe(-6_000);
+      // A bank listing of the credit's id is that credit, never a payment of all of it.
+      await withTenant(t.prisma, { workspaceId, userId: null }, (tx) =>
+        tx.creditCardBill.create({
+          data: {
+            workspaceId,
+            accountId,
+            externalId: 'bill-1',
+            dueDate: new Date(`${addMonths(closed.month, 1)}-10T00:00:00Z`),
+            totalCents: 0n,
+            payments: [{ externalId: 'mixed-identity', date: closed.dueDate, amountCents: 10_000 }],
+          },
+        }),
+      );
+      const paid = (await detail()).bills.reduce((sum, each) => sum + each.paidCents, 0);
+      expect(paid).toBe(4_000);
+    });
+
+    it('pays what the split copy keeps, whichever copy sorts first', async () => {
+      for (const order of ['unsplit first', 'split first']) {
+        const { closed, bankRow, bill, split } = await setup();
+        const payment = {
+          ...onDue(closed),
+          providerId: 'payment-identity',
+          operationType: 'PAGAMENTO_FATURA',
+        };
+        if (order === 'unsplit first') await bankRow('copy-0', 20_000, payment);
+        const copy = await bankRow('copy-1', 20_000, payment);
+        const parts = await split(copy.id, [{ amountCents: 12_000 }, { amountCents: 8_000 }]);
+        const ignored = parts.find((part) => part.amountCents === 8_000);
+        await ana.patch(`/api/transactions/${ignored?.id ?? ''}`, { ignored: true });
+        if (order === 'split first') await bankRow('copy-2', 20_000, payment);
+        expect(await bill(), order).toMatchObject({ paidCents: 12_000 });
+      }
+    });
+
+    it('keeps an ignored credit out of the bill when it is split', async () => {
+      const { bankRow, bill, split } = await setup();
+      const credit = await bankRow('credit-1', 10_000, { ...refund, ignored: true });
+      expect(await bill()).toMatchObject({ totalCents: 30_000 });
+      const parts = await split(credit.id, [{ amountCents: 6_000 }, { amountCents: 4_000 }]);
+      expect(parts.every((part) => part.ignored)).toBe(true);
+      expect(await bill()).toMatchObject({ totalCents: 30_000 });
+    });
   });
 
   it('splits a row once when two splits race', async () => {
