@@ -164,6 +164,82 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
     }
   });
 
+  it('lowers the bill once the member confirms the automatic category of a refund', async () => {
+    const categories = categorySchema.array().parse((await ana.get('/api/categories')).body);
+    const shopping = categories.find((category) => category.key === 'shopping')?.id;
+    const { id: accountId } = await card();
+    const closed = billOfMonth(addMonths(openBill(todayIn(), days).month, -2), days);
+    await spend(accountId, closed.startDate, -30_000, 'Loja Azul');
+    const cardPayment = categories.find((category) => category.key === 'card_payment')?.id;
+    const paid = await ana.post('/api/transactions', {
+      accountId,
+      date: closed.dueDate,
+      amountCents: 20_000,
+      description: 'Pagamento',
+      categoryId: cardPayment,
+    });
+    expect(paid.status).toBe(201);
+    const created = await ana.post('/api/transactions', {
+      accountId,
+      date: addDays(closed.startDate, 2),
+      amountCents: 10_000,
+      description: 'Loja Azul',
+      categoryId: shopping,
+    });
+    const credit = transactionSchema.parse(created.body);
+    // As merchant memory would have set it: not the member's choice.
+    const { workspaceId } = await t.prisma.account.findUniqueOrThrow({ where: { id: accountId } });
+    await withTenant(t.prisma, { workspaceId, userId: null }, (tx) =>
+      tx.transaction.update({ where: { id: credit.id }, data: { categorySource: 'MEMORY' } }),
+    );
+    const bill = async () =>
+      cardDetailSchema
+        .parse(
+          (
+            await ana.request('GET', `/api/cards/${accountId}`, undefined, {
+              [BILL_STATUS_HEADER]: BILL_STATUS_VERSION,
+            })
+          ).body,
+        )
+        .bills.find((each) => each.month === closed.month);
+    expect(await bill()).toMatchObject({ totalCents: 30_000, status: 'UNCONFIRMED' });
+
+    // The forms send the category back on every save: that alone confirms nothing.
+    await ana.patch(`/api/transactions/${credit.id}`, { categoryId: shopping, notes: 'x' });
+    expect(await bill()).toMatchObject({ totalCents: 30_000, status: 'UNCONFIRMED' });
+
+    const confirmed = await ana.patch(`/api/transactions/${credit.id}`, {
+      categoryId: shopping,
+      confirmCategory: true,
+    });
+    expect(transactionSchema.parse(confirmed.body)).toMatchObject({
+      categoryId: shopping,
+      categorySource: 'USER',
+    });
+    expect(await bill()).toMatchObject({ totalCents: 20_000, paidCents: 20_000, status: 'PAID' });
+
+    // A category that breaks the type rule (from before it) cannot be confirmed.
+    const salary = categories.find((category) => category.key === 'salary')?.id ?? '';
+    const purchase = await ana.post('/api/transactions', {
+      accountId,
+      date: closed.startDate,
+      amountCents: -5_000,
+      description: 'Mercado',
+    });
+    const spent = transactionSchema.parse(purchase.body);
+    await withTenant(t.prisma, { workspaceId, userId: null }, (tx) =>
+      tx.transaction.update({
+        where: { id: spent.id },
+        data: { categoryId: salary, categorySource: 'RULE' },
+      }),
+    );
+    const misfit = await ana.patch(`/api/transactions/${spent.id}`, {
+      categoryId: salary,
+      confirmCategory: true,
+    });
+    expect(misfit.body).toMatchObject({ code: 'CATEGORY_KIND_MISMATCH' });
+  });
+
   it('lowers the bill by a typed refund whatever its wording', async () => {
     const categories = categorySchema.array().parse((await ana.get('/api/categories')).body);
     const refunds = categories.find((category) => category.key === 'refunds')?.id;

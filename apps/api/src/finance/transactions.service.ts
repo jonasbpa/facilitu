@@ -250,6 +250,13 @@ export class TransactionsService {
       }
       const categoryChanged =
         input.categoryId !== undefined && input.categoryId !== current.categoryId;
+      // A member confirms the automatic category the row already has (a refund that nets against
+      // it, ADR 0017): from now on it is their choice, like one they picked.
+      const categoryConfirmed =
+        !categoryChanged &&
+        input.confirmCategory === true &&
+        current.categoryId !== null &&
+        current.categorySource !== 'USER';
       // The type rule holds for what this edit changes: a new category, or money that changes
       // direction. A row that already breaks it (from before the rule) still takes other edits,
       // since the forms send its category back unchanged.
@@ -257,7 +264,8 @@ export class TransactionsService {
       const amountAfter =
         movesMoney && input.amountCents !== undefined ? input.amountCents : amountBefore;
       const flipped = Math.sign(amountAfter) !== Math.sign(amountBefore);
-      if (categoryChanged || flipped) {
+      // Confirming a category makes it the member's choice, so it must fit like a new one.
+      if (categoryChanged || flipped || categoryConfirmed) {
         const categoryAfter = categoryChanged
           ? chosen
           : current.categoryId
@@ -285,6 +293,7 @@ export class TransactionsService {
                 categorySource: input.categoryId ? 'USER' : null,
               }
             : {}),
+          ...(categoryConfirmed ? { categorySource: 'USER' as const } : {}),
           ...(input.description !== undefined ? { description: input.description } : {}),
           ...(input.notes !== undefined ? { notes: input.notes || null } : {}),
           ...(input.tags !== undefined ? { tags: normalizeTags(input.tags) } : {}),
