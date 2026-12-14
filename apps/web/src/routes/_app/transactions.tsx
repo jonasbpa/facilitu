@@ -743,6 +743,10 @@ function TransactionDialog({
   const [ignored, setIgnored] = useState(row?.ignored ?? false);
   const [taxDeductible, setTaxDeductible] = useState(row?.taxDeductible ?? false);
   const [splitting, setSplitting] = useState(false);
+  const [confirmCategory, setConfirmCategory] = useState(false);
+  /** An automatic category, still the one picked: the member may confirm it as their choice. */
+  const canConfirmCategory =
+    !!row?.categoryId && row.categorySource !== 'USER' && categoryId === row.categoryId;
   /** A new row is spent by its author until someone else is picked. */
   const spentByValue = spentById ?? me.data?.user.id ?? '';
   const amountCents = direction === 'out' ? -magnitude : magnitude;
@@ -763,6 +767,7 @@ function TransactionDialog({
     // Saving other fields must not settle an IRPF decision nobody made (null = not reviewed).
     ...(taxDeductible !== (row?.taxDeductible ?? false) ? { taxDeductible } : {}),
     spentById: spentByValue || null,
+    ...(canConfirmCategory && confirmCategory ? { confirmCategory: true } : {}),
   });
   const save = useMutation({
     mutationFn: () =>
@@ -882,6 +887,14 @@ function TransactionDialog({
             kind={categoryKindsFor(direction === 'out' ? -1 : 1)}
           />
         </SelectField>
+        {canConfirmCategory ? (
+          <CheckboxField
+            label={t('transactions.fields.confirmCategory')}
+            hint={t('transactions.fields.confirmCategoryHint')}
+            checked={confirmCategory}
+            onCheckedChange={setConfirmCategory}
+          />
+        ) : null}
         {members.length > 1 ? (
           <SelectField
             label={t('transactions.fields.spentBy')}

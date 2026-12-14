@@ -486,7 +486,7 @@ export class SyncService {
       // bill) is evidence the matcher and the bill's vetoes read: a read that leaves a field out
       // says nothing new about it, so the stored value stays (a refund never turns into a payment
       // because one read was partial). A new value the bank sends still replaces it.
-      const row: ProviderTransaction = {
+      const row: StoredRead = {
         ...read,
         ...mergeDescriptions(current, read),
         merchantName: read.merchantName ?? current.merchantName,
@@ -782,6 +782,11 @@ interface StoredText {
   transferPairId: string | null;
 }
 
+/** A read merged with the stored row: whether its text is raw may still be unknown. */
+type StoredRead = Omit<ProviderTransaction, 'descriptionIsFallback'> & {
+  descriptionIsFallback: boolean | null;
+};
+
 /**
  * New provider text for a known transaction. Cards like C6 first report a generic text
  * ("Compra a Vista sem Juros MasterCard") and the merchant only days later, so the description,
@@ -790,7 +795,7 @@ interface StoredText {
  */
 function refreshedText(
   current: StoredText,
-  row: ProviderTransaction,
+  row: StoredRead,
   accountId: string,
   context: CategorizationContext,
 ) {

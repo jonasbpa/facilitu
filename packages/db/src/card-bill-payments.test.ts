@@ -47,6 +47,8 @@ interface CardRowInput {
   /** TRANSFER by default, as card_payment is. */
   categoryKind?: 'EXPENSE' | 'INCOME' | 'TRANSFER';
   categorySource?: string | null;
+  /** PROVIDER by default: a row the bank reported. */
+  source?: 'PROVIDER' | 'IMPORT' | 'MANUAL';
   installmentNumber?: number | null;
   totalInstallments?: number | null;
 }
@@ -71,6 +73,7 @@ function cardRow(input: CardRowInput) {
     providerCategory: input.providerCategory ?? null,
     operationType: input.operationType ?? null,
     categorySource: input.categorySource ?? null,
+    source: input.source ?? 'PROVIDER',
     category:
       input.categoryKey || input.categoryKind
         ? { key: input.categoryKey ?? null, kind: input.categoryKind ?? 'TRANSFER' }
@@ -1591,6 +1594,29 @@ describe('a refund a person categorised lowers the bill (round 29)', () => {
       { ...expense, categorySource: 'USER', descriptionRaw: 'PAGAMENTO ON LINE' },
     ]) {
       expect(await december(credit), JSON.stringify(credit)).toMatchObject(unchanged);
+    }
+  });
+
+  it('on a typed or imported row, whatever its wording', async () => {
+    for (const source of ['MANUAL', 'IMPORT'] as const) {
+      for (const descriptionRaw of ['Crédito de atraso', 'Loja Azul Pagamentos']) {
+        const credit = { ...expense, categorySource: 'USER', source, descriptionRaw };
+        expect(await december(credit), JSON.stringify(credit)).toMatchObject({
+          totalCents: 20_000,
+          paidCents: 20_000,
+          status: 'PAID',
+        });
+      }
+    }
+    // The structured fields still win, and an automatic category is still no evidence.
+    for (const credit of [
+      { ...expense, categorySource: 'USER', source: 'MANUAL' as const, operationType: 'TARIFA' },
+      { ...expense, categorySource: 'MEMORY', source: 'MANUAL' as const },
+    ]) {
+      expect(await december(credit), JSON.stringify(credit)).toMatchObject({
+        totalCents: 30_000,
+        status: 'UNCONFIRMED',
+      });
     }
   });
 

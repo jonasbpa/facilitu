@@ -223,8 +223,9 @@ export const pluggyMappers = {
       status: transaction.status === 'PENDING' ? 'PENDING' : 'POSTED',
       ...descriptionsOf(transaction),
       merchantName: transaction.merchant?.name || transaction.merchant?.businessName || null,
-      providerCategory: transaction.category ?? null,
-      operationType: transaction.operationType || null,
+      // Blank is no value: it must not replace the category or operation stored before.
+      providerCategory: transaction.category?.trim() || null,
+      operationType: transaction.operationType?.trim() || null,
       providerId: transaction.providerId || null,
       installmentNumber: transaction.creditCardMetadata?.installmentNumber ?? null,
       totalInstallments: transaction.creditCardMetadata?.totalInstallments ?? null,

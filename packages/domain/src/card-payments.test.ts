@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   cardCreditKind,
+  hasCardPaymentWording,
   isBillPaymentOutflow,
   isCardPaymentCorrection,
   isChargeReduction,
@@ -1024,5 +1025,72 @@ describe('a refund category a person chose is explicit evidence (round 29)', () 
       matchTransfers([debit, credit], { identityObservations: [copy(categorySource)] });
     expect(match('PROVIDER')).toEqual([[debit.id, credit.id]]);
     expect(match('USER')).toEqual([]);
+  });
+});
+
+describe('on a row a person typed or imported, their refund category beats its text', () => {
+  const shopping = { categoryKey: 'shopping', categoryKind: 'EXPENSE' as const };
+  const refunds = { categoryKey: 'refunds', categoryKind: 'INCOME' as const };
+  const chosen = { categorySource: 'USER' };
+  const texts = [
+    'Crédito de compra cancelada',
+    'Crédito de confiança',
+    'Loja Azul Pagamentos',
+    'Encerramento de dívida',
+  ];
+
+  it('takes the credit for a refund whatever its wording', () => {
+    for (const descriptionRaw of texts) {
+      for (const category of [shopping, refunds]) {
+        const credit = { descriptionRaw, ...category, ...chosen, fromBank: false };
+        expect(isChargeReduction(credit), descriptionRaw).toBe(true);
+        expect(cardCreditKind(credit), descriptionRaw).toBe('NOT_PAYMENT');
+        expect(isConfirmedCardPayment(credit), descriptionRaw).toBe(false);
+      }
+    }
+  });
+
+  it('keeps the wording rule on bank rows, and when the origin is unknown', () => {
+    for (const descriptionRaw of texts) {
+      for (const fromBank of [true, null, undefined]) {
+        const credit = { descriptionRaw, ...shopping, ...chosen, fromBank };
+        expect(isChargeReduction(credit), `${descriptionRaw} ${String(fromBank)}`).toBe(false);
+      }
+    }
+  });
+
+  it('still needs a person, and still yields to the structured fields', () => {
+    const credit = { descriptionRaw: 'Crédito de compra cancelada', ...shopping, fromBank: false };
+    expect(isChargeReduction({ ...credit, categorySource: 'MEMORY' })).toBe(false);
+    for (const structured of [
+      { operationType: 'PAGAMENTO_FATURA' },
+      { operationType: 'TARIFA' },
+      { providerCategory: 'Credit card payment' },
+      { providerCategory: 'Transfer - Internal' },
+    ]) {
+      expect(
+        isChargeReduction({ ...credit, ...chosen, ...structured }),
+        JSON.stringify(structured),
+      ).toBe(false);
+    }
+  });
+});
+
+describe('hasCardPaymentWording', () => {
+  it('tells text the card checks read from text that says nothing', () => {
+    for (const text of [
+      'Estorno tarifa',
+      'Crédito de atraso',
+      'Pagamento recebido',
+      'PAGAMENTO ON LINE',
+      'Pgto Fat Cartao C6',
+      'C6 BANK',
+      'Limite convertido',
+    ]) {
+      expect(hasCardPaymentWording(text), text).toBe(true);
+    }
+    for (const text of ['Compra a Vista sem Juros', 'MERCADO AZUL', 'Uber']) {
+      expect(hasCardPaymentWording(text), text).toBe(false);
+    }
   });
 });

@@ -40,6 +40,12 @@ export interface PaymentSignals {
    * by an old match (RULE) may be wrong, so it weighs less than fee or refund evidence.
    */
   categorySource?: string | null;
+  /**
+   * Whether the bank reported the row (a synced one). On a row a person typed or imported there is
+   * no bank evidence, only text a person wrote or chose, so their refund category beats it. Unknown
+   * (undefined or null) counts as the bank's.
+   */
+  fromBank?: boolean | null;
 }
 
 /** What a credit arriving on a card looks like, read broadly. */
@@ -104,6 +110,8 @@ export function cardCreditKind(signals: PaymentSignals): CardCreditKind {
   // The provider's explicit payment category, or a person's choice, beats the text ("Crédito de
   // pagamento de fatura").
   if (category === EXPLICIT_PAYMENT_CATEGORY || chosenAsPayment(signals)) return 'PAYMENT';
+  // On a typed or imported row, a person's refund category beats its text ("Loja Pagamentos").
+  if (signals.fromBank === false && chosenAsRefund(signals)) return 'NOT_PAYMENT';
   if (eitherText(signals, NOT_PAYMENT_TEXT)) return 'NOT_PAYMENT';
   if (CARD_PAYMENT_CATEGORIES.has(category)) return 'PAYMENT';
   if (FEE_CATEGORIES.has(category)) return 'NOT_PAYMENT';
@@ -124,12 +132,21 @@ const OTHER_CREDIT_TEXT = new RegExp(
 /**
  * Whether a person categorised a card credit as a refund: an expense category it nets against
  * (ADR 0017) or "Reembolsos". An automatic category never says so, and what the bank says the
- * credit is (a payment, a fee, contracted credit, debt relief) beats the person's category.
+ * credit is (a payment, a fee, contracted credit, debt relief) beats the person's category. On a
+ * row a person typed or imported only the structured fields can say so, never its text: that
+ * text is theirs too ("Crédito de compra cancelada").
  */
 function chosenAsRefund(signals: PaymentSignals): boolean {
   if (signals.categorySource !== 'USER') return false;
   if (signals.categoryKind !== 'EXPENSE' && signals.categoryKey !== 'refunds') return false;
-  if (CARD_NOT_PAYMENT_OPERATIONS.has(signals.operationType?.toUpperCase() ?? '')) return false;
+  const operation = signals.operationType?.toUpperCase() ?? '';
+  if (CARD_NOT_PAYMENT_OPERATIONS.has(operation)) return false;
+  if (signals.fromBank === false) {
+    return (
+      !CARD_PAYMENT_OPERATIONS.has(operation) &&
+      !CARD_PAYMENT_CATEGORIES.has(fold(signals.providerCategory))
+    );
+  }
   return !eitherText(signals, OTHER_CREDIT_TEXT) && cardCreditKind(signals) !== 'PAYMENT';
 }
 
@@ -289,6 +306,20 @@ export function isCardPaymentCorrection(read: {
     read.previousText !== null &&
     fold(read.previousText) !== fold(read.text) &&
     describedAs({ descriptionRaw: read.text }, QUALIFIED_CREDITS)
+  );
+}
+
+/**
+ * Whether a description has wording the payment and refund checks read: refund, credit or
+ * payment words, or a bank's known bill payment text. Text without any ("Compra a vista") is no
+ * evidence either way.
+ */
+export function hasCardPaymentWording(text: string): boolean {
+  const folded = fold(text);
+  if (NOT_PAYMENT_TEXT.test(folded) || OTHER_CREDIT_TEXT.test(folded)) return true;
+  if (CARD_PAYMENT_TEXT.test(folded) || BILL_PAYMENT_TEXT.test(folded)) return true;
+  return [...QUALIFIED_DEBITS, ...QUALIFIED_CREDITS].some((descriptor) =>
+    descriptor.text.test(folded),
   );
 }
 

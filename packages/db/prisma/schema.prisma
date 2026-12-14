@@ -475,7 +475,8 @@ model Transaction {
   /// The provider's own cleaned text (Pluggy `description`). Refund wording in it counts too.
   descriptionClean      String?
   /// `descriptionRaw` is not the bank's raw text: that one is unknown or was corrected away.
-  descriptionIsFallback Boolean           @default(false)
+  /// Null: not known either way (stored before the cleaned text was kept apart).
+  descriptionIsFallback Boolean?          @default(false)
   description           String
   merchantName          String?
   /// Normalized merchant used by merchant memory.

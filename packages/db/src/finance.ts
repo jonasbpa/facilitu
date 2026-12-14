@@ -212,6 +212,7 @@ export async function applyTransferMatching(
       operationType: true,
       categoryId: true,
       categorySource: true,
+      source: true,
       merchantKey: true,
       providerId: true,
       replacedById: true,
@@ -270,6 +271,7 @@ export async function applyTransferMatching(
             operationType: true,
             providerCategory: true,
             categorySource: true,
+            source: true,
             category: { select: { key: true, kind: true } },
           },
         });

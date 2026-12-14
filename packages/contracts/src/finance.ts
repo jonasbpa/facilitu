@@ -262,6 +262,11 @@ export const updateTransactionRequestSchema = z.object({
   spentById: z.uuid().nullable().optional(),
   /** When the category changes, remember it for this merchant (default) or not. */
   rememberMerchant: z.boolean().default(true),
+  /**
+   * Takes the category the row already has, set automatically, as the member's own choice. A
+   * category sent back unchanged is not one: the forms always send it.
+   */
+  confirmCategory: z.boolean().optional(),
 });
 export type UpdateTransactionRequest = z.input<typeof updateTransactionRequestSchema>;
 

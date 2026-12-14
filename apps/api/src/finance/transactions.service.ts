@@ -250,6 +250,13 @@ export class TransactionsService {
       }
       const categoryChanged =
         input.categoryId !== undefined && input.categoryId !== current.categoryId;
+      // A member confirms the automatic category the row already has (a refund that nets against
+      // it, ADR 0017): from now on it is their choice, like one they picked.
+      const categoryConfirmed =
+        !categoryChanged &&
+        input.confirmCategory === true &&
+        current.categoryId !== null &&
+        current.categorySource !== 'USER';
       // The type rule holds for what this edit changes: a new category, or money that changes
       // direction. A row that already breaks it (from before the rule) still takes other edits,
       // since the forms send its category back unchanged.
@@ -257,7 +264,8 @@ export class TransactionsService {
       const amountAfter =
         movesMoney && input.amountCents !== undefined ? input.amountCents : amountBefore;
       const flipped = Math.sign(amountAfter) !== Math.sign(amountBefore);
-      if (categoryChanged || flipped) {
+      // Confirming a category makes it the member's choice, so it must fit like a new one.
+      if (categoryChanged || flipped || categoryConfirmed) {
         const categoryAfter = categoryChanged
           ? chosen
           : current.categoryId
@@ -266,6 +274,19 @@ export class TransactionsService {
         if (categoryAfter && !categoryFitsAmount(categoryAfter.kind, amountAfter)) {
           throw new ApiException('CATEGORY_KIND_MISMATCH');
         }
+      }
+      if (categoryConfirmed) {
+        // Only the category the member saw: a rule may have replaced it since it was read.
+        const confirmed = await tx.transaction.updateMany({
+          where: {
+            id: current.id,
+            workspaceId: scope.workspaceId,
+            categoryId: current.categoryId,
+            categorySource: current.categorySource,
+          },
+          data: { categorySource: 'USER' },
+        });
+        if (confirmed.count === 0) throw new ApiException('CONFLICT');
       }
       const updated = await tx.transaction.update({
         where: { id: current.id },
@@ -524,7 +545,12 @@ export class TransactionsService {
           assertFits(category.kind, part.amountCents);
         }
       }
-      await tx.transaction.update({ where: { id: parent.id }, data: { isSplit: true } });
+      // Still unsplit when written: a split that ran at the same time and committed first wins.
+      const marked = await tx.transaction.updateMany({
+        where: { id: parent.id, workspaceId: scope.workspaceId, isSplit: false },
+        data: { isSplit: true },
+      });
+      if (marked.count === 0) throw new ApiException('CONFLICT');
       const created: Prisma.TransactionGetPayload<object>[] = [];
       for (const part of input.parts) {
         created.push(
@@ -540,6 +566,12 @@ export class TransactionsService {
               descriptionRaw: parent.descriptionRaw,
               descriptionClean: parent.descriptionClean,
               descriptionIsFallback: parent.descriptionIsFallback,
+              // What the bank says the row is (a refund, a bill payment) holds for every part.
+              // Not providerId: parts sharing it with other amounts would contest each other.
+              providerCategory: parent.providerCategory,
+              operationType: parent.operationType,
+              // A row the member left out of the totals stays out in every part.
+              ignored: parent.ignored,
               description: part.description ?? parent.description,
               merchantName: parent.merchantName,
               merchantKey: parent.merchantKey,

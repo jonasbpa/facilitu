@@ -35,6 +35,7 @@ import {
 } from '@facilitu/domain';
 
 import { loadAmbiguousCardLogins } from './card-logins.js';
+import type { DataSource } from './generated/prisma/enums.js';
 import { centsFromDb, nullableCentsFromDb } from './money.js';
 import type { Tx } from './tenant.js';
 
@@ -126,6 +127,7 @@ export async function loadCardStates(
         accountId: true,
         externalId: true,
         providerId: true,
+        parentId: true,
         date: true,
         amountCents: true,
         description: true,
@@ -140,6 +142,7 @@ export async function loadCardStates(
         providerCategory: true,
         operationType: true,
         categorySource: true,
+        source: true,
         category: { select: { key: true, kind: true } },
       },
     }),
@@ -193,8 +196,28 @@ export async function loadCardStates(
   const credits: CreditObservation[] = [];
   // An institution id seen both as money in and money out on one card is contradictory: none of
   // its rows moves the bill, neither as a charge nor as a payment or refund.
-  const identityKey = (row: { accountId: string; providerId: string | null }) =>
-    row.providerId ? `${row.accountId}|${row.providerId}` : null;
+  // A split part is its original row's money: it carries that row's institution id here.
+  const parents = await splitParents(tx, workspaceId, current);
+  const identityOf = (row: { providerId: string | null; parentId: string | null }) =>
+    row.providerId ?? (row.parentId ? (parents.get(row.parentId)?.providerId ?? null) : null);
+  const aliasesOf = (row: {
+    externalId: string | null;
+    providerId: string | null;
+    parentId: string | null;
+  }) => {
+    const parent = row.parentId ? parents.get(row.parentId) : undefined;
+    return [row.externalId, row.providerId, parent?.externalId, parent?.providerId].filter(
+      (id): id is string => !!id,
+    );
+  };
+  const identityKey = (row: {
+    accountId: string;
+    providerId: string | null;
+    parentId: string | null;
+  }) => {
+    const id = identityOf(row);
+    return id ? `${row.accountId}|${id}` : null;
+  };
   const directions = new Map<string, Set<boolean>>();
   for (const row of current) {
     const key = identityKey(row);
@@ -203,7 +226,7 @@ export async function loadCardStates(
     seen.add(row.amountCents > 0n);
     directions.set(key, seen);
   }
-  const twoWay = (row: { accountId: string; providerId: string | null }) =>
+  const twoWay = (row: { accountId: string; providerId: string | null; parentId: string | null }) =>
     (directions.get(identityKey(row) ?? '')?.size ?? 0) > 1;
   /** Dates of contested charges, per card: a derived bill holding one is never proven paid. */
   const contestedCharges = new Map<string, DateOnly[]>();
@@ -241,7 +264,8 @@ export async function loadCardStates(
         id: row.id,
         accountId: row.accountId,
         providerId: row.providerId,
-        aliases: [row.externalId, row.providerId].filter((id): id is string => !!id),
+        parentId: row.parentId,
+        aliases: aliasesOf(row),
         amountCents,
         date,
         // A PENDING debit has not left the bank yet: it never dates the payment.
@@ -265,7 +289,8 @@ export async function loadCardStates(
         id: row.id,
         accountId: row.accountId,
         providerId: row.providerId,
-        aliases: [row.externalId, row.providerId].filter((id): id is string => !!id),
+        parentId: row.parentId,
+        aliases: aliasesOf(row),
         amountCents,
         date,
         debitDate: null,
@@ -306,7 +331,11 @@ export async function loadCardStates(
       });
     }
   }
-  const { counted, unconfirmed } = countPayments(credits, movements, daysByAccount);
+  const { counted, unconfirmed } = countPayments(
+    collapseSplitCopies(credits, parents),
+    movements,
+    daysByAccount,
+  );
   const plans = groupInstallments(installmentRows, daysByAccount);
   const installmentIds = new Set(installmentRows.map((row) => row.id));
   billLateInstallments(movements, installmentRows, plans, daysByAccount);
@@ -559,10 +588,15 @@ export async function loadCardStates(
   return { accounts, states };
 }
 
-/** A row's category as the payment and refund checks read it. */
+/** A row's category, and whether the bank reported it, as the payment and refund checks read it. */
 export const categorySignals = (row: {
   category: { key: string | null; kind: CategoryKind } | null;
-}) => ({ categoryKey: row.category?.key ?? null, categoryKind: row.category?.kind ?? null });
+  source: DataSource;
+}) => ({
+  categoryKey: row.category?.key ?? null,
+  categoryKind: row.category?.kind ?? null,
+  fromBank: row.source === 'PROVIDER',
+});
 
 type PairLeg = CardPaymentLeg & { id: string; accountId: string; providerId: string | null };
 
@@ -579,6 +613,19 @@ interface CreditObservation {
   id: string;
   accountId: string;
   providerId: string | null;
+  /** The row it was split from, when it is a part. */
+  parentId: string | null;
+  /**
+   * A split copy taken back as one observation: the parts that move its share (a payment's, or a
+   * refund's), each with its own amount and category.
+   */
+  parts?: CreditShare[];
+  /** Refund parts of a split copy that also pays: they lower the charges when it counts. */
+  refundParts?: CreditShare[];
+  /** Some of it is a refund: no listing of its ids is ever a payment of it. */
+  refundEvidence?: boolean;
+  /** The row a split copy came from: a stable order among copies. */
+  splitFrom?: string;
   aliases: string[];
   amountCents: number;
   /** The date the card shows. */
@@ -673,7 +720,11 @@ function countPayments(
       list.push({
         aliases: new Set(group.flatMap((credit) => credit.aliases)),
         amountCents:
-          observationsAgree(group) && refunds.length === 0 ? (group[0]?.amountCents ?? null) : null,
+          observationsAgree(group) &&
+          refunds.length === 0 &&
+          !group.some((credit) => credit.refundEvidence)
+            ? (group[0]?.amountCents ?? null)
+            : null,
         dates: [...new Set(group.flatMap((credit) => credit.seenDates))],
       });
       unconfirmed.set(accountId, list);
@@ -690,13 +741,17 @@ function countPayments(
         !group.some((credit) => credit.kind === 'UNVERIFIED_PAYMENT') &&
         observationsAgree(group);
       if (!clean) continue;
-      movements.get(refund.accountId)?.push({
-        id: refund.id,
-        date: refund.date,
-        amountCents: refund.amountCents,
-        isPayment: false,
-        categoryId: refund.categoryId,
-      });
+      // Copies agree on the amount: a split copy's parts say how it divides among categories.
+      const counted = splitAllocation(refunds) ?? refund;
+      for (const share of counted.parts ?? [counted]) {
+        movements.get(refund.accountId)?.push({
+          id: share.id,
+          date: counted.date,
+          amountCents: share.amountCents,
+          isPayment: false,
+          categoryId: share.categoryId,
+        });
+      }
       continue;
     }
     const payment: CountedPayment = {
@@ -713,15 +768,152 @@ function countPayments(
     const [date] = settledOn;
     const agree = refunds.length === 0 && settledOn.size === 1 && observationsAgree(group);
     if (!agree || !date) continue;
+    // Copies agree on the amount: a split copy's parts say what of it pays (a part someone
+    // ignored pays nothing) and what of it is a refund.
+    const counted = splitAllocation(confirmed) ?? first;
     movements.get(first.accountId)?.push({
-      id: first.id,
+      id: counted.id,
       date,
-      amountCents: first.amountCents,
+      amountCents: counted.parts
+        ? counted.parts.reduce((sum, part) => sum + part.amountCents, 0)
+        : counted.amountCents,
       isPayment: true,
-      categoryId: first.categoryId,
+      categoryId: counted.categoryId,
     });
+    // Its refund parts lower the charges only when every copy's card date falls in one bill, as
+    // for a refund: the debit dates the payment, not the refund.
+    const days = daysByAccount.get(first.accountId);
+    const refundBill =
+      !!days && new Set(group.map((credit) => billForDate(credit.date, days).month)).size === 1;
+    for (const share of refundBill ? (counted.refundParts ?? []) : []) {
+      movements.get(first.accountId)?.push({
+        id: share.id,
+        date: counted.date,
+        amountCents: share.amountCents,
+        isPayment: false,
+        categoryId: share.categoryId,
+      });
+    }
   }
   return { counted: byCard, unconfirmed };
+}
+
+/**
+ * The split copy whose parts say how an agreeing identity divides, when one of its copies is
+ * split: the member's allocation beats an unsplit copy, and among split copies the one split
+ * from the first row (by id) is chosen, so the order of the copies never matters.
+ */
+function splitAllocation(observations: readonly CreditObservation[]) {
+  return observations
+    .filter((credit) => credit.parts && credit.splitFrom)
+    .sort((a, b) => (a.splitFrom ?? '').localeCompare(b.splitFrom ?? ''))[0];
+}
+
+/** What one part of a split credit moves when it counts. */
+type CreditShare = Pick<CreditObservation, 'id' | 'amountCents' | 'categoryId'>;
+
+/** A row that card rows were split from: its institution identity and amount. */
+interface SplitParent {
+  externalId: string | null;
+  providerId: string | null;
+  amountCents: number;
+}
+
+/** The rows the given rows were split from, by id. */
+async function splitParents(
+  tx: Tx,
+  workspaceId: string,
+  rows: readonly { parentId: string | null }[],
+): Promise<Map<string, SplitParent>> {
+  const ids = [...new Set(rows.flatMap((row) => row.parentId ?? []))];
+  if (ids.length === 0) return new Map();
+  const found = await tx.transaction.findMany({
+    where: { workspaceId, id: { in: ids } },
+    select: { id: true, externalId: true, providerId: true, amountCents: true },
+  });
+  return new Map(
+    found.map((parent) => [
+      parent.id,
+      {
+        externalId: parent.externalId,
+        providerId: parent.providerId,
+        amountCents: centsFromDb(parent.amountCents),
+      },
+    ]),
+  );
+}
+
+/**
+ * Takes the parts of a bank row split by a person back as one observation of that row: its
+ * institution ids and its amount, so it is decided with every other copy of the same id, and a
+ * bank listing of the row's id is known as this credit. When it counts, each part moves its own
+ * share (and category); a part someone ignored moves nothing. Parts that disagree on what they
+ * are prove nothing together, except refund parts beside neutral ones: those refund their share.
+ * Parts of a typed row (no ids) stay as they are.
+ */
+function collapseSplitCopies(
+  credits: readonly CreditObservation[],
+  parents: ReadonlyMap<string, SplitParent>,
+): CreditObservation[] {
+  const families = new Map<string, CreditObservation[]>();
+  for (const credit of credits) {
+    const parent = credit.parentId ? parents.get(credit.parentId) : undefined;
+    if (!credit.parentId || !parent || !(parent.externalId || parent.providerId)) continue;
+    const family = families.get(credit.parentId) ?? [];
+    family.push(credit);
+    families.set(credit.parentId, family);
+  }
+  const collapsed = new Map<string, CreditObservation>();
+  for (const [parentId, family] of families) {
+    const [first] = family;
+    const parent = parents.get(parentId);
+    if (!first || !parent) continue;
+    const share = (part: CreditObservation): CreditShare => ({
+      id: part.id,
+      amountCents: part.amountCents,
+      categoryId: part.categoryId,
+    });
+    const payments = family.filter((part) => part.kind === 'PAYMENT');
+    const refunds = family.filter((part) => part.kind === 'REFUND');
+    const mayPay = family.some((part) => part.kind === 'UNVERIFIED_PAYMENT');
+    // Each part is what it was before the split: a payment part pays its share, a refund part
+    // refunds its share, a neutral part moves nothing. A part that only looks like a payment
+    // beside refund parts leaves the whole credit unexplained.
+    const kind: CreditObservation['kind'] =
+      payments.length > 0
+        ? 'PAYMENT'
+        : refunds.length > 0
+          ? mayPay
+            ? 'UNVERIFIED_PAYMENT'
+            : 'REFUND'
+          : mayPay
+            ? 'UNVERIFIED_PAYMENT'
+            : 'UNVERIFIED';
+    const shares = kind === 'PAYMENT' ? payments : kind === 'REFUND' ? refunds : family;
+    collapsed.set(parentId, {
+      ...first,
+      providerId: parent.providerId,
+      aliases: [parent.externalId, parent.providerId].filter((id): id is string => !!id),
+      amountCents: parent.amountCents,
+      date: family.map((part) => part.date).sort()[0] ?? first.date,
+      debitDate: family.find((part) => part.debitDate)?.debitDate ?? null,
+      seenDates: [...new Set(family.flatMap((part) => part.seenDates))],
+      contested: family.some((part) => part.contested),
+      kind,
+      splitFrom: parentId,
+      refundEvidence: refunds.length > 0,
+      ...(kind === 'PAYMENT' && refunds.length > 0 ? { refundParts: refunds.map(share) } : {}),
+      parts: shares.map(share),
+    });
+  }
+  const emitted = new Set<string>();
+  return credits.flatMap((credit) => {
+    const family = credit.parentId ? collapsed.get(credit.parentId) : undefined;
+    if (!family || !credit.parentId) return [credit];
+    if (emitted.has(credit.parentId)) return [];
+    emitted.add(credit.parentId);
+    return [family];
+  });
 }
 
 /** Every leg of each transfer pair, as `isCardPaymentPair` needs it, by pair id. */
@@ -749,6 +941,7 @@ async function loadPairLegs(
       providerCategory: true,
       operationType: true,
       categorySource: true,
+      source: true,
       category: { select: { key: true, kind: true } },
       account: { select: { type: true, connectionId: true, name: true } },
     },
@@ -890,6 +1083,7 @@ export async function storedCardPairCounts(
           descriptionClean: true,
           providerCategory: true,
           categorySource: true,
+          source: true,
           category: { select: { key: true, kind: true } },
         },
       })
