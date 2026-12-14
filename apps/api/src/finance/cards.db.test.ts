@@ -312,6 +312,92 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
     expect(await total()).toBe(20_000);
   });
 
+  it('counts a refund the bank reports twice once, after one copy is split', async () => {
+    const { id: accountId } = await card();
+    const closed = billOfMonth(addMonths(openBill(todayIn(), days).month, -2), days);
+    await spend(accountId, closed.startDate, -30_000, 'Loja Azul');
+    const { workspaceId } = await t.prisma.account.findUniqueOrThrow({ where: { id: accountId } });
+    const copy = (externalId: string) =>
+      withTenant(t.prisma, { workspaceId, userId: null }, (tx) =>
+        tx.transaction.create({
+          data: {
+            workspaceId,
+            accountId,
+            source: 'PROVIDER',
+            externalId,
+            providerId: 'refund-identity',
+            date: new Date(`${addDays(closed.startDate, 2)}T00:00:00Z`),
+            amountCents: 10_000n,
+            descriptionRaw: 'LOJA AZUL',
+            description: 'Loja Azul',
+            operationType: 'ESTORNO',
+          },
+        }),
+      );
+    const first = await copy('refund-copy-1');
+    await copy('refund-copy-2');
+    const total = async () =>
+      cardDetailSchema
+        .parse((await ana.get(`/api/cards/${accountId}`)).body)
+        .bills.find((bill) => bill.month === closed.month)?.totalCents;
+    expect(await total()).toBe(20_000);
+
+    const split = await ana.post(`/api/transactions/${first.id}/split`, {
+      parts: [{ amountCents: 6_000 }, { amountCents: 4_000 }],
+    });
+    expect(split.status).toBe(200);
+    expect(await total()).toBe(20_000);
+    // Both copies split: still one refund.
+    const [, second] = await withTenant(t.prisma, { workspaceId, userId: null }, (tx) =>
+      tx.transaction.findMany({
+        where: { workspaceId, providerId: 'refund-identity' },
+        orderBy: { externalId: 'asc' },
+      }),
+    );
+    const again = await ana.post(`/api/transactions/${second?.id ?? ''}/split`, {
+      parts: [{ amountCents: 3_000 }, { amountCents: 7_000 }],
+    });
+    expect(again.status).toBe(200);
+    expect(await total()).toBe(20_000);
+  });
+
+  it('counts a payment the bank reports twice once, after one copy is split', async () => {
+    const { id: accountId } = await card();
+    const closed = billOfMonth(addMonths(openBill(todayIn(), days).month, -2), days);
+    await spend(accountId, closed.startDate, -20_000, 'Loja Azul');
+    const { workspaceId } = await t.prisma.account.findUniqueOrThrow({ where: { id: accountId } });
+    const copy = (externalId: string) =>
+      withTenant(t.prisma, { workspaceId, userId: null }, (tx) =>
+        tx.transaction.create({
+          data: {
+            workspaceId,
+            accountId,
+            source: 'PROVIDER',
+            externalId,
+            providerId: 'payment-identity',
+            date: new Date(`${closed.dueDate}T00:00:00Z`),
+            amountCents: 20_000n,
+            descriptionRaw: 'PAGAMENTO',
+            description: 'Pagamento',
+            operationType: 'PAGAMENTO_FATURA',
+          },
+        }),
+      );
+    const first = await copy('payment-copy-1');
+    await copy('payment-copy-2');
+    const closedBill = async () =>
+      cardDetailSchema
+        .parse((await ana.get(`/api/cards/${accountId}`)).body)
+        .bills.find((bill) => bill.month === closed.month);
+    expect(await closedBill()).toMatchObject({ totalCents: 20_000, paidCents: 20_000 });
+
+    const split = await ana.post(`/api/transactions/${first.id}/split`, {
+      parts: [{ amountCents: 12_000 }, { amountCents: 8_000 }],
+    });
+    expect(split.status).toBe(200);
+    expect(await closedBill()).toMatchObject({ totalCents: 20_000, paidCents: 20_000 });
+  });
+
   it('lists a card without closing days as not configured', async () => {
     await ana.post('/api/accounts', { type: 'CREDIT_CARD', name: 'Inter' });
     const overview = cardsOverviewSchema.parse((await ana.get('/api/cards')).body);
