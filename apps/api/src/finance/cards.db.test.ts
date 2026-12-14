@@ -218,6 +218,46 @@ describe.skipIf(!hasServices)('cards api (PostgreSQL + Redis)', () => {
     });
     expect(await bill()).toMatchObject({ totalCents: 20_000, paidCents: 20_000, status: 'PAID' });
 
+    // A rule that replaces the category while the confirmation is in flight wins: the member
+    // confirmed the category they saw, so the confirmation fails and they can retry.
+    const racing = await ana.post('/api/transactions', {
+      accountId,
+      date: addDays(closed.startDate, 3),
+      amountCents: 5_000,
+      description: 'Loja Verde',
+      categoryId: shopping,
+    });
+    const raced = transactionSchema.parse(racing.body);
+    await withTenant(t.prisma, { workspaceId, userId: null }, (tx) =>
+      tx.transaction.update({ where: { id: raced.id }, data: { categorySource: 'MEMORY' } }),
+    );
+    let confirmation: Promise<{ status: number; body: unknown }> | undefined;
+    await withTenant(t.prisma, { workspaceId, userId: null }, async (tx) => {
+      // Holds the row, so the confirmation reads it and then waits to write it.
+      await tx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${raced.id}::uuid FOR UPDATE`;
+      confirmation = ana.patch(`/api/transactions/${raced.id}`, {
+        categoryId: shopping,
+        confirmCategory: true,
+      });
+      // Until the confirmation has read the row and waits on it.
+      for (let tries = 0; tries < 100; tries += 1) {
+        const [waiting] = await t.prisma.$queryRaw<{ count: bigint }[]>`
+          SELECT count(*) AS count FROM pg_locks WHERE NOT granted`;
+        if ((waiting?.count ?? 0n) > 0n) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      await tx.transaction.update({
+        where: { id: raced.id },
+        data: { categoryId: cardPayment ?? null, categorySource: 'RULE' },
+      });
+    });
+    const lost = await confirmation;
+    expect(lost).toMatchObject({ status: 409, body: { code: 'CONFLICT' } });
+    const after = await withTenant(t.prisma, { workspaceId, userId: null }, (tx) =>
+      tx.transaction.findUniqueOrThrow({ where: { id: raced.id } }),
+    );
+    expect(after).toMatchObject({ categoryId: cardPayment, categorySource: 'RULE' });
+
     // A category that breaks the type rule (from before it) cannot be confirmed.
     const salary = categories.find((category) => category.key === 'salary')?.id ?? '';
     const purchase = await ana.post('/api/transactions', {

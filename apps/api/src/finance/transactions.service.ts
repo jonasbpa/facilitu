@@ -275,6 +275,19 @@ export class TransactionsService {
           throw new ApiException('CATEGORY_KIND_MISMATCH');
         }
       }
+      if (categoryConfirmed) {
+        // Only the category the member saw: a rule may have replaced it since it was read.
+        const confirmed = await tx.transaction.updateMany({
+          where: {
+            id: current.id,
+            workspaceId: scope.workspaceId,
+            categoryId: current.categoryId,
+            categorySource: current.categorySource,
+          },
+          data: { categorySource: 'USER' },
+        });
+        if (confirmed.count === 0) throw new ApiException('CONFLICT');
+      }
       const updated = await tx.transaction.update({
         where: { id: current.id },
         data: {
@@ -293,7 +306,6 @@ export class TransactionsService {
                 categorySource: input.categoryId ? 'USER' : null,
               }
             : {}),
-          ...(categoryConfirmed ? { categorySource: 'USER' as const } : {}),
           ...(input.description !== undefined ? { description: input.description } : {}),
           ...(input.notes !== undefined ? { notes: input.notes || null } : {}),
           ...(input.tags !== undefined ? { tags: normalizeTags(input.tags) } : {}),
