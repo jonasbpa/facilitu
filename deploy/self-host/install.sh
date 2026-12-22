@@ -25,10 +25,16 @@ if len(host) > 253 or not re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?
     sys.exit('Use a lowercase public DNS hostname.')
 if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version):
     sys.exit('Use a published stable version without v.')
-network = ipaddress.IPv4Network(cidr, strict=True)
+try:
+    network = ipaddress.IPv4Network(cidr, strict=True)
+except ValueError:
+    sys.exit('Use an IPv4 address or network for ADMIN_IPV4_CIDR, such as 203.0.113.7/32.')
 if network.prefixlen == 0:
     sys.exit('Restrict SSH to an administrator address or trusted network.')
-zoneinfo.ZoneInfo(zone)
+try:
+    zoneinfo.ZoneInfo(zone)
+except (ValueError, OSError, zoneinfo.ZoneInfoNotFoundError):
+    sys.exit('Use a time zone name such as America/Sao_Paulo.')
 PY
 
 if [[ -f $root/state.json ]]; then
@@ -123,10 +129,14 @@ if [[ ! -e $root/state.json ]]; then
   fi
   if [[ ! -e $root/releases/$version ]]; then
     PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$source_dir python3 - "$root" "$version" <<'PY'
-import pathlib, sys
+import pathlib, subprocess, sys
 from release import stage_release
 root, version = sys.argv[1:]
-stage_release(pathlib.Path(root, 'releases', version), version)
+try:
+    stage_release(pathlib.Path(root, 'releases', version), version)
+except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+    sys.exit(f'Release {version} is not published or its origin could not be verified '
+             f'({type(error).__name__}). Check the version and the connection, then run this again.')
 PY
   fi
   docker volume create facilitu_pg_initial >/dev/null

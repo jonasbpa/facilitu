@@ -15,7 +15,10 @@ bundle=$root/releases/$version/self-host
 action=${1:-tick}
 case "$action" in
   tick|recover|backup|start|finish-setup|discard-failed) exec python3 "$bundle/updater.py" "$action" ;;
-  restore) exec python3 "$bundle/updater.py" restore "${2:?Usage: facilitu-host restore DUMP_FILE}" ;;
+  restore)
+    [[ $# == 2 && -f $2 ]] || { echo 'Usage: facilitu-host restore DUMP_FILE' >&2; exit 2; }
+    exec python3 "$bundle/updater.py" restore "$2"
+    ;;
   grant-support|revoke-support) exec bash "$bundle/support.sh" "$@" ;;
   *) echo 'Usage: facilitu-host {tick|backup|recover|start|finish-setup|discard-failed|restore|grant-support|revoke-support}' >&2; exit 2 ;;
 esac

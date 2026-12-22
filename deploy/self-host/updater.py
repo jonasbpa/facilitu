@@ -638,5 +638,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, KeyError, ValueError, subprocess.SubprocessError):
-        sys.exit("Facilitu updater stopped. Check the instance status or the protected host journal.")
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError) as error:
+        # Only our own codes are printed: other messages may quote commands or configuration.
+        code = str(error) if re.fullmatch(r"[a-z_]{1,40}", str(error)) else type(error).__name__
+        sys.exit(f"Facilitu updater stopped ({code}). Check the history in the instance panel.")
