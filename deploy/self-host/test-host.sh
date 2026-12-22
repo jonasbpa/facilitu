@@ -64,7 +64,7 @@ socket.create_connection((target, int(port)), 2, (source, 0)).close()' "$1" "$2"
 }
 
 mkdir -p /run/sshd /root/.ssh
-ssh-keygen -q -t ed25519 -N '' -f /root/key
+for key in key other; do ssh-keygen -q -t ed25519 -N '' -f "/root/$key"; done
 cp /root/key.pub /root/.ssh/authorized_keys
 server() { # ports...
   pkill -xo sshd || true
@@ -73,8 +73,8 @@ server() { # ports...
   sleep 0.3
   /usr/sbin/sshd
 }
-login() { # source port user command
-  ip netns exec outside ssh -b "$1" -p "$2" -i /root/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+login() { # source port user command [key]
+  ip netns exec outside ssh -b "$1" -p "$2" -i "${5:-/root/key}" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
     -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=3 "$3@10.9.0.1" "$4"
 }
 root=/var/lib/facilitu
@@ -157,6 +157,16 @@ user=facilitu-support
 atd 2>/dev/null || true
 redis_like() { python3 -c 'import socket, sys; socket.create_connection((sys.argv[1], 3000), 2)' "$1"; }
 support() { login $helper 2222 $user "$1"; }
+useradd --uid 50000 --create-home resident
+setpriv --reuid 50000 --clear-groups sleep 600 &
+resident=$!
+check 'revoking leaves another account with the reserved id alone' facilitu-host revoke-support
+check 'with its processes and files' bash -c "kill -0 $resident && [[ -e /home/resident/.bashrc ]]"
+check 'and support cannot open beside it' refuse facilitu-host grant-support /root/key.pub $helper/32
+check 'nor can the installer start' says 'account resident uses the id 50000' \
+  bash /src/deploy/self-host/install.sh app.example.com 1.0.0 10.9.1.0/24
+kill $resident 2>/dev/null || true
+userdel --remove resident 2>/dev/null
 check 'a wide source is refused' refuse facilitu-host grant-support /root/key.pub 10.0.0.0/8
 check 'support opens for one address' facilitu-host grant-support /root/key.pub $helper/32
 check 'support signs in' support true
@@ -178,11 +188,14 @@ support 'mv .ssh old 2>/dev/null; mkdir -p .ssh/authorized_keys; cp /dev/null .s
   touch /tmp/left /var/tmp/left /dev/shm/left; mkdir -p "/tmp/a dir
 with a line"; chmod 000 .ssh
   for i in 1 2 3; do (trap "" TERM HUP INT; setsid bash -c "while :; do sleep 1 & sleep 0.05; done") >/dev/null 2>&1 </dev/null & done' || true
-install -o $user -g $user -m 600 /root/key.pub /home/$user/.ssh/authorized_keys2 2>/dev/null || true
+# As good as they could make it: readable by sshd, with a key that only this file allows.
+chmod 700 /home/$user/.ssh
+for file in .ssh/authorized_keys2 .ssh/keys; do install -o $user -g $user -m 600 /root/other.pub "/home/$user/$file"; done
 printf '* * * * * touch /tmp/cron-ran\n' >/var/spool/cron/crontabs/$user
 chown $user:crontab /var/spool/cron/crontabs/$user
 mkdir -p /var/lib/systemd/linger && touch /var/lib/systemd/linger/$user
-check 'their second key file does not count' refuse support 'exit 1'
+check 'the granted key still works' support true
+check 'their second key file does not count' refuse login $helper 2222 $user true /root/other
 runuser -u $user -- sleep 300 &
 check 'they still have processes' pgrep -U 50000
 check 'revoking succeeds' facilitu-host revoke-support

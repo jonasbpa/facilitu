@@ -34,9 +34,16 @@ remove_schedules() {
 
 # Runs every step even when one fails, then checks the result instead of trusting the steps.
 revoke() {
-  local left=() mount
+  local left=() mount owner
   iptables -w 10 -F FACILITU_SUPPORT 2>/dev/null
   rm -rf -- "$keys"
+  owner=$(getent passwd "$uid" | cut -d: -f1)
+  if [[ -n $owner && $owner != "$account" ]]; then
+    # The steps below go by id, so they would end this account's processes and delete its files.
+    echo "The account $owner uses the id $uid, which is reserved for support, so nothing of it was touched." >&2
+    ! getent passwd "$account" >/dev/null
+    return
+  fi
   if getent passwd "$account" >/dev/null; then
     # An expired account cannot sign in or start scheduled jobs while the rest is removed.
     usermod --expiredate 1 --lock --shell /usr/sbin/nologin "$account"

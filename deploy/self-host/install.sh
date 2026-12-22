@@ -15,6 +15,11 @@ if ! command -v python3 >/dev/null; then
   apt-get update -qq
   apt-get install -y python3
 fi
+other=$(getent passwd 50000 | cut -d: -f1) || true
+if [[ -n $other && $other != facilitu-support ]]; then
+  echo "The account $other uses the id 50000, which Facilitu reserves for support access and blocks from the network. Use a dedicated server." >&2
+  exit 1
+fi
 host=$1 version=$2 admin_network=$3 zone=${4:-America/Sao_Paulo}
 root=/var/lib/facilitu
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
