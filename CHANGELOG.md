@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/jonasbpa/facilitu/compare/v0.2.1...v0.3.0) (2026-12-22)
+
+
+### Features
+
+* **deploy:** add the self-host install and administration flow ([#33](https://github.com/jonasbpa/facilitu/issues/33)) ([82179d5](https://github.com/jonasbpa/facilitu/commit/82179d50fca8c92e598048f4765a615f8fcf79c1))
+
+
+### Bug Fixes
+
+* **deps:** clear the open dependency alerts ([#36](https://github.com/jonasbpa/facilitu/issues/36)) ([f9f0bc5](https://github.com/jonasbpa/facilitu/commit/f9f0bc54ce58d0c3c5e29fdcee9262e0da695073))
+
 ## [0.2.1](https://github.com/jonasbpa/facilitu/compare/v0.2.0...v0.2.1) (2026-12-14)
 
 
