@@ -80,7 +80,7 @@ jobs:
         run: |
           for script in deploy/self-host/*.sh deploy/self-host/facilitu-host; do bash -n "$script"; done
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deploy/self-host -p 'test_*.py'
-          deploy/self-host/test-host.sh
+          bash deploy/self-host/test-host.sh
 
       - name: Lint, type-check, test, build
         run: pnpm turbo run lint typecheck test build --cache-dir=.turbo/cache
