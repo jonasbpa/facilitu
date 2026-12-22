@@ -38,7 +38,7 @@ async function renewSubscription(event) {
   const windows = await self.clients.matchAll({ type: 'window' });
   const visible = windows.find((client) => client.visibilityState === 'visible');
   if (visible) {
-    // The open app owns the session refresh; two at once could end the session.
+    // The open app registers it, and shows the change.
     visible.postMessage({ type: 'push-subscription-change' });
     return;
   }
@@ -48,9 +48,14 @@ async function renewSubscription(event) {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     });
+  // One refresh at a time with the tabs, hidden ones included: src/lib/session-lock.ts.
+  const refresh = () => post('refresh', {});
+  const { locks } = self.navigator;
+  const refreshAlone = () =>
+    locks ? locks.request('facilitu-session-refresh', refresh) : refresh();
   const readKey = () => self.fetch('/api/auth/push-devices/web-key', { cache: 'no-store' });
   let response = await readKey();
-  if (response.status === 401 && (await post('refresh', {})).ok) response = await readKey();
+  if (response.status === 401 && (await refreshAlone()).ok) response = await readKey();
   if (!response.ok) return;
   const { publicKey } = await response.json();
   if (!publicKey) return;

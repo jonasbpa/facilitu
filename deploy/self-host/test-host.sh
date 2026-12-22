@@ -33,7 +33,7 @@ case "$1" in
   show) echo "Listen=0.0.0.0:$(cat /tmp/socket-port 2>/dev/null || echo 22) (Stream)"; echo UnitFileState=enabled ;;
   is-active) [[ $* == *ssh.service ]] ;;
   is-enabled) exit 1 ;;
-  reload) pkill -HUP -xo sshd; sleep 0.5 ;;
+  reload | try-reload-or-restart) pkill -HUP -xo sshd; sleep 0.5 ;;
   restart) [[ $2 != facilitu-firewall.service ]] || exec python3 /var/lib/facilitu/current/self-host/firewall.py apply ;;
 esac
 STUB
@@ -151,6 +151,100 @@ check 'our rules come first again after another tool adds one' refuse reach $str
 check 'an open session survived all of it' wait $session
 iptables -D INPUT -p tcp --dport 3000 -j ACCEPT
 
+echo '--- SSH on a web port'
+server 2222 443
+check 'the installer refuses it' says 'SSH uses port 443' python3 /src/deploy/self-host/firewall.py check 10.9.1.0/24
+check 'the firewall limits it' says 'SSH uses port 443' facilitu-host firewall
+check 'a stranger does not reach SSH there' refuse reach $stranger 443
+check 'nor over IPv6' refuse reach fd09::5 443 fd09::1
+check 'the administrator does' login $admin 443 root true
+server 2222
+facilitu-host firewall
+python3 -m http.server --bind :: 443 >/dev/null 2>&1 &
+web=$!
+sleep 1
+check 'the website is open again on that port' reach $stranger 443
+server 2222 443
+check 'a port SSH names but the website holds is reported' says 'where the website answers' facilitu-host firewall
+check 'and stays open to everyone' reach $stranger 443
+check 'over IPv6 too' reach fd09::5 443 fd09::1
+check 'while SSH stays limited on its own port' refuse reach $stranger 2222
+kill $web
+wait $web 2>/dev/null || true
+check 'with nobody on the port, the firewall does not report success' refuse facilitu-host firewall
+check 'closes it to strangers' says REJECT iptables -S FACILITU_INPUT
+check 'which the public rule no longer names' refuse grep -q '443 -j ACCEPT' <(iptables -S FACILITU_INPUT | grep -v -- ' -s ')
+check 'and leaves the check to the next minute' refuse ls /run/facilitu-firewall.lock
+python3 -m http.server --bind :: 443 >/dev/null 2>&1 &
+web=$!
+sleep 1
+check 'which opens it once the website answers' facilitu-host firewall
+check 'to everyone' reach $stranger 443
+server 2222
+facilitu-host firewall
+
+echo '--- Full disk'
+# The saved files live on a file system without a free block.
+live() { iptables -S FACILITU_INPUT | grep -q -- "-s $1 "; }
+mkdir /small
+mount -t tmpfs -o size=64k tmpfs /small
+cp -a "$root/config.json" "$root/ssh-ports.json" /small/
+small() { python3 "$root/current/self-host/firewall.py" "$@" --root /small; }
+head -c 1M /dev/zero >/small/full 2>/dev/null || true
+check 'changing the address fails' refuse small set-admin 10.9.3.5/32
+check 'and the rules match the saved address' live 10.9.1.0/24
+check 'which is still the old one' grep -q '"10.9.1.0/24"' /small/config.json
+check 'loading the rules does not need free space' small apply
+rm /small/full
+check 'with space the address changes' small set-admin 10.9.3.5/32
+check 'in the rules' live 10.9.3.5/32
+check 'and in the saved value' grep -q '"10.9.3.5/32"' /small/config.json
+facilitu-host firewall
+umount /small
+
+echo '--- Failures at boot'
+boot() { # as after a restart: no rules, no marker
+  rm -f /run/facilitu-firewall.lock
+  local tool chain
+  for tool in iptables ip6tables; do
+    for chain in INPUT OUTPUT FACILITU_INPUT FACILITU_OUTPUT FACILITU_SUPPORT; do $tool -F $chain; done
+    for chain in FACILITU_INPUT FACILITU_OUTPUT FACILITU_SUPPORT; do $tool -X $chain; done
+  done 2>/dev/null || true
+}
+boot
+cp "$root/config.json" /tmp/config.json
+echo '{"adminNet' >"$root/config.json"
+check 'a damaged configuration still fails' refuse facilitu-host firewall
+check 'but the administrator gets in, from the last address in use' reach $admin 2222
+check 'and a stranger does not' refuse reach $stranger 2222
+check 'the console can change the address' facilitu-host set-admin-network 10.9.3.5/32
+check 'which repairs the file' grep -q '"timezone": "America/Sao_Paulo"' "$root/config.json"
+check 'and moves SSH' reach $stranger 2222
+facilitu-host set-admin-network 10.9.1.0/24 >/dev/null
+boot
+rm "$root/config.last.json"
+echo '{"adminNet' >"$root/config.json"
+check 'without a copy it is reported' says 'SSH accepts connections from no address' facilitu-host firewall
+boot
+check 'as a failure' refuse facilitu-host firewall
+check 'SSH is closed to a stranger' refuse reach $stranger 2222
+check 'and to the administrator, who has the console' refuse reach $admin 2222
+check 'other ports are closed' refuse reach $stranger 3000
+check 'the website stays open' reach $stranger 443
+check 'the next run is not told that the rules are in place' refuse ls /run/facilitu-firewall.lock
+cp /tmp/config.json "$root/config.json"
+check 'the console opens SSH again after the repair' facilitu-host firewall
+check 'to the administrator' login $admin 2222 root true
+boot
+printf '#!/bin/bash\nexit 1\n' >/stub/ip6tables-restore
+chmod +x /stub/ip6tables-restore
+check 'one family that cannot load is reported' says 'No rules at all: ip6tables' facilitu-host firewall
+check 'and the other one still protects SSH' refuse reach $stranger 2222
+check 'which the administrator reaches' reach $admin 2222
+rm /stub/ip6tables-restore
+facilitu-host firewall
+kill $web
+
 echo '--- Hostile support user'
 user=facilitu-support
 /usr/sbin/cron
@@ -247,6 +341,31 @@ check 'a later run with another address names the command' says 'set-admin-netwo
 sed -i '/^AI_KEY_SECRET/d' "$root/instance.env"
 "${install[@]}" right.example.com 1.0.0 10.9.1.0/24 >/tmp/install 2>&1 || true
 check 'an older server gets the assistant secret' grep -q '^AI_KEY_SECRET=' "$root/instance.env"
+
+echo '--- SSH passwords'
+# Stands in for the application, so that the installer reaches its end.
+echo 'pass' >"$root/releases/1.0.0/self-host/updater.py"
+finish() { "${install[@]}" right.example.com 1.0.0 10.9.1.0/24; }
+sign_in() { printf 'PasswordAuthentication %s\nKbdInteractiveAuthentication %s\n' "$1" "$2" >/etc/ssh/sshd_config.d/20-sign-in.conf; }
+warning='SSH on this server accepts passwords'
+sign_in yes no
+sha256sum /etc/ssh/sshd_config /etc/ssh/sshd_config.d/* >/tmp/ssh-files
+check 'the installer warns about passwords' says "$warning" finish
+check 'and still finishes' finish
+check 'without changing the SSH settings' diff /tmp/ssh-files <(sha256sum /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*)
+sign_in no yes
+check 'keyboard-interactive counts too' says "$warning" finish
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nMatch User operator\nPasswordAuthentication yes\n' \
+  >/etc/ssh/sshd_config.d/20-sign-in.conf
+check 'and so does a rule for the person who installs' says "$warning" env SUDO_USER=operator "${install[@]}" \
+  right.example.com 1.0.0 10.9.1.0/24
+sign_in yes yes
+finish >/tmp/warned 2>&1
+sed -n 's/^  sudo //p' /tmp/warned >/tmp/advice
+check 'its advice runs' bash -ec '[[ -s /tmp/advice ]]; . /tmp/advice'
+check 'and ends the warning' bash -c "! grep -q '$warning' <<<\"\$(${install[*]} right.example.com 1.0.0 10.9.1.0/24 2>&1)\""
+check 'the key still signs in' login $admin 2222 root true
+rm /etc/ssh/sshd_config.d/00-keys-only.conf /etc/ssh/sshd_config.d/20-sign-in.conf
 
 echo '--- Host files'
 sed -i 's/HOST_FILES=1$/HOST_FILES=2/' "$root/releases/1.0.0/self-host/facilitu-host"

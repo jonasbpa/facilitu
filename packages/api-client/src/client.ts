@@ -170,6 +170,8 @@ export interface ApiClientOptions {
    * and the `x-facilitu-client` header, and refresh sends the refresh token in the body.
    */
   tokens?: TokenStore;
+  /** Wraps each refresh. The web runs one at a time across its tabs, which share the cookie. */
+  refreshLock?: <T>(refresh: () => Promise<T>) => Promise<T>;
   /** Called when a refresh fails: the session is over and the app should show the login. */
   onSessionExpired?: () => void;
 }
@@ -247,6 +249,7 @@ export function createApiClient({
   headers = {},
   onSessionExpired,
   tokens,
+  refreshLock = (refresh) => refresh(),
 }: ApiClientOptions = {}) {
   const root = withoutTrailingSlashes(baseUrl);
   let refreshing: Promise<'ok' | 'rejected' | 'unavailable'> | null = null;
@@ -285,12 +288,14 @@ export function createApiClient({
    */
   function refreshSession(): Promise<'ok' | 'rejected' | 'unavailable'> {
     const refreshToken = tokens?.get()?.refreshToken;
-    refreshing ??= send('/auth/refresh', {
-      method: 'POST',
-      headers: { accept: 'application/json', 'content-type': 'application/json', ...headers },
-      body: JSON.stringify(refreshToken ? { refreshToken } : {}),
-      credentials: 'same-origin',
-    })
+    refreshing ??= refreshLock(() =>
+      send('/auth/refresh', {
+        method: 'POST',
+        headers: { accept: 'application/json', 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(refreshToken ? { refreshToken } : {}),
+        credentials: 'same-origin',
+      }),
+    )
       .then(async (response) => {
         if (response.status >= 500) return 'unavailable' as const;
         if (!response.ok) return 'rejected' as const;

@@ -55,7 +55,7 @@ No DNS do seu domínio, crie um registro do tipo **A** com o nome escolhido, por
    ssh -i CAMINHO_DA_CHAVE_PRIVADA ubuntu@IP_DO_SERVIDOR
    ```
 
-2. Crie uma senha para o usuário `ubuntu` e guarde-a no gerenciador. Ela serve para entrar pelo console do provedor se o SSH falhar. Pela internet, continua valendo só a chave.
+2. Crie uma senha para o usuário `ubuntu` e guarde-a no gerenciador. Ela serve para entrar pelo console do provedor se o SSH falhar. Nas imagens oficiais do Ubuntu para nuvem, o SSH aceita só a chave. Em outras, ele pode aceitar também senhas. Nesse caso, o instalador avisa no final e mostra como deixar só a chave.
 
    ```sh
    sudo passwd ubuntu
@@ -245,8 +245,8 @@ Faça isto no seu computador, nunca no servidor.
 2. No servidor, restaure e apague o arquivo:
 
    ```sh
-   sudo facilitu-host restore facilitu.dump
-   rm facilitu.dump
+   sudo facilitu-host restore "$HOME/facilitu.dump"
+   rm "$HOME/facilitu.dump"
    ```
 
 O Facilitu volta como estava no dia do backup. **Os dados que estavam em uso não são apagados.** Eles ficam guardados no servidor, e as atualizações automáticas param até você decidir o que fazer com eles.

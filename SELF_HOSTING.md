@@ -16,10 +16,10 @@ Read the setup code privately on the server from `/var/lib/facilitu/bootstrap-to
 
 In **Configurações → Instância**, enter Pluggy and optionally Resend credentials. The complete saved credentials override the corresponding environment settings. Selecting **Usar configuração do servidor** removes the saved override. Secrets are write-only and use the dedicated `INSTANCE_CONFIG_KEY` shared by the API and worker. Lose this key and you must re-enter Pluggy and Resend credentials. Financial data remains intact. The household's assistant settings are separate and use `AI_KEY_SECRET`, which the installer also generates. Preserve the instance configuration securely along with backup recovery material.
 
-An existing installation has no instance owner until its operator assigns one, once, after deploying a version with the panel. On the server, in the directory with `compose.yml` and `.env`, replace the email and pass the release's `deploy/self-host/assign-owner.sql`:
+An existing installation has no instance owner until its operator assigns one, once, after deploying a version with the panel. On the server, in the directory with `compose.yml` and `.env`, replace the email and `RELEASE_DIR`, the folder that holds the release's source:
 
 ```sh
-docker compose exec -T postgres sh -c 'exec psql -X -v owner_email="$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh 'person@example.com' < assign-owner.sql
+docker compose exec -T postgres sh -c 'exec psql -X -v owner_email="$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh 'person@example.com' < RELEASE_DIR/deploy/self-host/assign-owner.sql
 ```
 
 It refuses an unknown email and an instance that already has an owner. Saving credentials in the panel also needs `INSTANCE_CONFIG_KEY` in `.env` (`openssl rand -hex 32`). Without it, the environment values keep working and the panel is read-only for credentials. Deployments without the host updater show no update controls.
@@ -82,7 +82,25 @@ After losing the whole server, install on the new one with your saved `instance.
 
 ### Host firewall
 
-The host accepts HTTP and HTTPS from anywhere and SSH only from the administration address, on every port the running `sshd` configuration names. The rules cover IPv4 and IPv6, load at boot before the network and Docker, and change together or not at all. When they cannot be applied, the previous ones stay and the history records it. Connections already open are kept. The installer never edits your SSH settings, and other firewall rules stay in place after its own.
+The host accepts HTTP and HTTPS from anywhere and SSH only from the administration address, on every port the running `sshd` configuration names. The rules cover IPv4 and IPv6, load at boot before the network and Docker, and change together or not at all. When they cannot be applied, the previous ones stay and the history records it. Connections already open are kept. The installer never edits your SSH settings, but it warns at the end when SSH accepts passwords. Other firewall rules stay in place after its own.
+
+At boot there are no previous rules to keep. If the rules cannot load then, the host closes what it can: the website stays open and SSH accepts only the saved administration address, or no address when that cannot be read. The provider's console is then the way in. If one address family takes no rules at all, SSH still starts and only the provider's firewall limits it there. Either way the history shows **Regras de firewall não aplicadas**, the host tries again every minute, and with `HC_PING_URL` in `backup.env` a failed retry is reported there once. `sudo systemctl status facilitu-firewall` shows the reason.
+
+The address and the other settings of the installer are in `/var/lib/facilitu/config.json`. Each time the rules load, the host keeps a copy in `config.last.json`. If the file is damaged or missing, SSH stays with the address in the copy, and the updater puts the copy in its place and keeps what was there as `config.damaged.json`. If the copy cannot be read either, SSH closes to everyone and the updater stops, so the panel shows no updater and the history gets no new entries. From the provider's console, write the file again with your values and run `sudo facilitu-host firewall`:
+
+```json
+{
+  "host": "app.example.com",
+  "project": "facilitu",
+  "adminNetwork": "203.0.113.7/32",
+  "timezone": "America/Sao_Paulo",
+  "backupEnabled": false
+}
+```
+
+If backups were on, run `sudo facilitu-host backup` afterwards.
+
+SSH cannot share ports 80 and 443 with the website. The installer refuses such a server. If SSH moves to one of them later, the firewall keeps that port for the administration address and closes it to everyone else. A port that the SSH settings only name, while the website is what answers there, stays open. Remove it from the SSH settings, because SSH could take it after a restart.
 
 - After changing the SSH port, run `sudo facilitu-host firewall` before closing your session.
 - `sudo facilitu-host set-admin-network CIDR` changes the administration address. It refuses an address that would lock out the SSH session it runs in. If your address already changed, run it from the provider's console, where there is no SSH session, and update the provider's firewall too.

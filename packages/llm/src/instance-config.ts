@@ -24,6 +24,28 @@ export function sealInstanceConfig<K extends keyof InstanceCredentials>(
   return sealSecret(JSON.stringify(value), key, `instance:${field}`);
 }
 
+/** Waits between reads of a saved configuration when the database fails for a moment. */
+const READ_AGAIN_MS = [250, 1_000, 2_000];
+
+/**
+ * Reads a sealed configuration, again if that fails. Undefined after the last try, which means the
+ * server configuration. Repeat only this read, never the call to a provider that follows it.
+ */
+export async function readInstanceConfig(
+  read: () => Promise<string | null | undefined>,
+  onUnavailable: () => void,
+): Promise<string | null | undefined> {
+  for (const wait of [...READ_AGAIN_MS, null]) {
+    try {
+      return await read();
+    } catch {
+      if (wait !== null) await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  onUnavailable();
+  return undefined;
+}
+
 export function resolveInstanceConfig<K extends keyof InstanceCredentials>(
   field: K,
   sealed: string | null | undefined,

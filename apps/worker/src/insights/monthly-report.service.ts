@@ -17,8 +17,8 @@ import { MAILER } from './mailer.js';
 
 /**
  * Last month's summary by email, on the first day of the month (Phase 7). One email per member
- * who wants it, computed with that member's view; the MonthlyReport row keeps a retried job
- * from sending twice.
+ * who wants it, computed with that member's view. The MonthlyReport row is stored before sending, so
+ * a job that runs again never sends twice, even when the provider's answer was lost.
  */
 @Injectable()
 export class MonthlyReportService {
@@ -98,7 +98,12 @@ export class MonthlyReportService {
     const money = (cents: number) => formatMoney(cents);
     const change = summary.outCents - summary.previous.outCents;
     const fees = findFees(data.movements).reduce((sum, fee) => sum + fee.amountCents, 0);
-    const sent = await this.mailer.send(
+    const claimed = await this.db.monthlyReport.createMany({
+      data: { workspaceId, userId, month },
+      skipDuplicates: true,
+    });
+    if (claimed.count === 0) return false;
+    return this.mailer.send(
       renderMonthlyReport({
         to: membership.user.email,
         name: membership.user.name,
@@ -123,9 +128,5 @@ export class MonthlyReportService {
       }),
       'monthlyReport',
     );
-    if (sent) {
-      await this.db.monthlyReport.create({ data: { workspaceId, userId, month } });
-    }
-    return sent;
   }
 }

@@ -122,13 +122,16 @@ export class InstanceService {
     auth: AuthContext,
     code: string,
     data: Prisma.InstanceSettingsUpdateManyMutationInput,
+    only: Prisma.InstanceSettingsWhereInput = {},
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const result = await tx.instanceSettings.updateMany({
-        where: { id: 1, ownerUserId: auth.userId },
-        data,
-      });
-      if (result.count !== 1) throw new ApiException('FORBIDDEN');
+      const owned = { id: 1, ownerUserId: auth.userId };
+      const result = await tx.instanceSettings.updateMany({ where: { ...only, ...owned }, data });
+      if (result.count !== 1) {
+        // Someone else made the same change first, or this person is no longer the owner.
+        if (await tx.instanceSettings.count({ where: owned })) return;
+        throw new ApiException('FORBIDDEN');
+      }
       await tx.instanceEvent.create({
         data: { actorId: auth.userId, type: 'admin', result: 'succeeded', code },
       });
@@ -186,7 +189,12 @@ export class InstanceService {
     // A second click asks for what is already queued.
     if (settings.updateRequest) return;
     this.requireUpdater(settings);
-    await this.change(auth, 'update_request', { updateRequest: new Date() });
+    await this.change(
+      auth,
+      'update_request',
+      { updateRequest: new Date() },
+      { updateRequest: null },
+    );
   }
 
   async schedule(auth: AuthContext, schedule: UpdateSchedule) {

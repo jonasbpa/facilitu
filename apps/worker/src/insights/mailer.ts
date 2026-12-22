@@ -1,6 +1,6 @@
 import { createMailer, type Mailer } from '@facilitu/mail';
 import type { PrismaClient } from '@facilitu/db';
-import { resolveInstanceConfig } from '@facilitu/llm';
+import { readInstanceConfig, resolveInstanceConfig } from '@facilitu/llm';
 import { Logger, type Provider } from '@nestjs/common';
 
 import { WORKER_CONFIG } from '../config/config.module.js';
@@ -16,13 +16,20 @@ export const mailerProvider: Provider<Mailer> = {
   useFactory: (config: Env, db: PrismaClient) => ({
     async send(mail, tag) {
       try {
-        const row = await db.instanceSettings.findUnique({
-          where: { id: 1 },
-          select: { resend: true },
-        });
+        const logger = new Logger('Mailer');
+        const saved = await readInstanceConfig(
+          async () => {
+            const row = await db.instanceSettings.findUnique({
+              where: { id: 1 },
+              select: { resend: true },
+            });
+            return row?.resend;
+          },
+          () => logger.warn('Saved email settings unavailable; using the server configuration'),
+        );
         const { source, value } = resolveInstanceConfig(
           'resend',
-          row?.resend,
+          saved,
           config.INSTANCE_CONFIG_KEY,
         );
         const transport =
@@ -32,7 +39,7 @@ export const mailerProvider: Provider<Mailer> = {
           from: value?.from ?? config.MAIL_FROM,
           mailpitUrl: config.MAILPIT_URL,
           resendApiKey: value?.apiKey ?? config.RESEND_API_KEY,
-          logger: new Logger('Mailer'),
+          logger,
         }).send(mail, tag);
         if (!sent && transport !== 'log')
           await db.instanceEvent

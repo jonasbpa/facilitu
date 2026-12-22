@@ -21,4 +21,5 @@ it('answers a notification test within its limit when Redis never replies', asyn
   expect(sockets.length).toBeGreaterThan(0);
   for (const socket of sockets) socket.destroy();
   silent.close();
+  await queue.onApplicationShutdown();
 });

@@ -1,5 +1,5 @@
 import { type AccountMailMessage, createMailer, renderAccountMail } from '@facilitu/mail';
-import { resolveInstanceConfig } from '@facilitu/llm';
+import { readInstanceConfig, resolveInstanceConfig } from '@facilitu/llm';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { APP_CONFIG } from '../config/config.module.js';
@@ -23,16 +23,25 @@ export class MailService {
     private readonly prisma: PrismaService,
   ) {}
 
+  private savedResend() {
+    return readInstanceConfig(
+      async () => {
+        const row = await this.prisma.instanceSettings.findUnique({
+          where: { id: 1 },
+          select: { resend: true },
+        });
+        return row?.resend;
+      },
+      () => this.logger.warn('Saved email settings unavailable; using the server configuration'),
+    );
+  }
+
   async send(message: MailMessage): Promise<void> {
     try {
       const config = this.config;
-      const row = await this.prisma.instanceSettings.findUnique({
-        where: { id: 1 },
-        select: { resend: true },
-      });
       const { source, value } = resolveInstanceConfig(
         'resend',
-        row?.resend,
+        await this.savedResend(),
         config.INSTANCE_CONFIG_KEY,
       );
       const transport =

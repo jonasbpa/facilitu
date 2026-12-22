@@ -17,6 +17,7 @@ async function changeSubscription({ visible = false, expired = false, signedOut 
   runInNewContext(source, {
     URL,
     self: {
+      navigator: {},
       fetch: (path: string, init: { method?: string; body?: string } = {}) => {
         const method = init.method ?? 'GET';
         calls.push({ path, method, body: init.body ? JSON.parse(init.body) : undefined });
@@ -73,7 +74,7 @@ describe('pushsubscriptionchange', () => {
     expect(bodies.at(-1)?.body).toEqual({ endpoint: 'https://push.example.test/old' });
   });
 
-  it('leaves the work to an open app, which owns the session refresh', async () => {
+  it('leaves the work to an open app', async () => {
     const { calls, messages } = await changeSubscription({ visible: true });
     expect(calls).toEqual([]);
     expect(messages).toEqual([{ type: 'push-subscription-change' }]);
