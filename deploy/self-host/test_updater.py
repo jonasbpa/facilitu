@@ -1,3 +1,4 @@
+import errno
 import json
 from pathlib import Path
 import re
@@ -360,6 +361,56 @@ class StateTest(unittest.TestCase):
                 self.host.recover()
         ping.assert_called_once_with("https://ping.example.test/id/fail")
 
+    def fill_disk(self, freed_by):
+        """No write succeeds from the first copied byte until freed_by() is true."""
+        real = updater.atomic_json
+
+        def write(path, data):
+            if any("cp -a" in call for call in self.host.calls) and not freed_by():
+                raise OSError(errno.ENOSPC, "No space left on device")
+            real(path, data)
+        patcher = patch.object(updater, "atomic_json", write)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.host.fail = lambda text: "cp -a" in text
+
+    def test_a_full_disk_is_freed_before_the_first_write_of_a_recovery(self):
+        self.releases = [published("1.1.0")]
+        self.fill_disk(lambda: any("volume rm drill_pg_" in call for call in self.host.done))
+        self.at_night()
+        self.assertEqual(self.host.state["phase"], "recovered")
+        self.assertEqual(self.host.volumes(), {"drill_pg_initial", "drill_redis_initial"})
+        self.assertFalse(self.host.marker.exists())
+        self.assertFalse(self.host.stopped.exists())
+
+    def test_a_disk_that_stays_full_changes_the_message_and_alerts_once(self):
+        (self.root / "backup.env").write_text("HC_PING_URL=https://ping.example.test/id\n")
+        self.releases = [published("1.1.0")]
+        freed = []
+        self.fill_disk(lambda: freed)
+        with patch.object(updater, "fetch") as ping:
+            with self.assertRaises(OSError):
+                self.at_night()
+            self.assertTrue(self.host.stopped.exists())
+            # Nothing could be saved, so the timer starts from the file on disk each time.
+            with self.assertRaises(OSError):
+                self.restarted().tick()
+        ping.assert_called_once_with("https://ping.example.test/id/fail")
+        self.assertTrue(self.host.stopped.exists())
+        freed.append(True)
+        self.restarted().tick()
+        self.assertEqual(self.host.state["phase"], "recovered")
+        self.assertEqual(self.host.state["active"]["volume"], "drill_pg_initial")
+        self.assertNotIn("transaction", self.host.state)
+        self.assertFalse(self.host.stopped.exists())
+        self.assertFalse(self.host.marker.exists())
+
+    def restarted(self):
+        """The next run of the updater: only the files and the Docker state remain."""
+        previous, self.host = self.host, FakeHost(self.root, self.clock)
+        self.host.calls, self.host.done, self.host.fail = previous.calls, previous.done, previous.fail
+        return self.host
+
     def lose_container_state(self, also=lambda text: False):
         """Docker lists dead containers as running, and Compose starts only what it creates."""
         stale = [True]
@@ -573,7 +624,7 @@ class StateTest(unittest.TestCase):
         self.assertNotIn("person", path.read_text())
 
     def test_every_recorded_code_has_a_label(self):
-        codes = set(re.findall(r'record\("([a-z_]+)"', (HOST / "updater.py").read_text(encoding="utf-8")))
+        codes = set(re.findall(r'(?:record|note)\("([a-z_]+)"', (HOST / "updater.py").read_text(encoding="utf-8")))
         catalog = HOST.parents[1] / "packages/i18n/src/locales/pt-BR/common.json"
         labels = json.loads(catalog.read_text(encoding="utf-8"))["settings"]["instance"]["phases"]
         self.assertEqual(codes - labels.keys(), set())

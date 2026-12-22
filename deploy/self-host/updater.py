@@ -214,6 +214,13 @@ class Updater:
             self.state["result"] = result
         self.save()
 
+    def note(self, *event, **details):
+        """Records on the way to a recovery, which must go on even when the disk takes no writes."""
+        try:
+            self.record(*event, **details)
+        except OSError:
+            pass
+
     def disk_free(self):
         docker_root = self.run(["docker", "info", "--format", "{{.DockerRootDir}}"], timeout=15).stdout.decode().strip()
         return shutil.disk_usage(docker_root).free
@@ -419,8 +426,8 @@ class Updater:
     def drop_partial_copy(self, txn):
         """Deletes a loaded dump or half a copy, which only repeats data that exists elsewhere.
 
-        That frees the space the old database may need. A copy that cannot be deleted now is left
-        for the sweep: it must not keep the old version from starting.
+        That frees the space the old database may need, so it comes before any write. A copy that
+        cannot be deleted now is left for the sweep: it must not keep the old version from starting.
         """
         if not txn.get("copyStarted") or txn.get("dropped"):
             return
@@ -436,27 +443,31 @@ class Updater:
 
     def recover(self):
         txn = self.state["transaction"]
-        self.marker.touch()
-        self.stopped.unlink(missing_ok=True)
-        self.record("rollback", "started")
+        alerted = self.state.get("restoreRequired") or self.stopped.exists()
         try:
             self.clear_containers()
+            self.drop_partial_copy(txn)
+            self.marker.touch()
+            self.record("rollback", "started")
             self.state["active"] = txn["old"]
             self.save()
-            self.drop_partial_copy(txn)
-            self.save()
             self.readiness(txn["old"], reconcile=True)
+            self.record("recovered", "succeeded")
         except (ValueError, OSError, subprocess.SubprocessError):
-            alerted = self.state.get("restoreRequired")
             self.state["restoreRequired"] = True
-            self.record("restore_required", "failed")
-            self.stopped.touch()
+            try:
+                self.stopped.touch()
+            except OSError:
+                pass  # The maintenance page is still there.
+            self.note("restore_required", "failed")
             print(RECOVERY_STEPS, file=sys.stderr)
             if not alerted:
                 self.alert()
-            self.compose(txn["old"], ["stop", *SERVICES])
+            try:
+                self.compose(txn["old"], ["stop", *SERVICES])
+            except (OSError, subprocess.SubprocessError):
+                pass  # The first failure is the one worth reporting.
             raise
-        self.record("recovered", "succeeded")
         if txn.get("copyStarted") and not txn.get("dropped"):
             self.retire(self.state.get("failed"))
             self.state["failed"] = txn["candidate"]
@@ -604,7 +615,7 @@ class Updater:
                 self.migrate(candidate)
                 self.readiness(candidate, reconcile=True)
             except (OSError, ValueError, subprocess.SubprocessError):
-                self.record("restore", "failed")
+                self.note("restore", "failed")
                 self.recover()
                 raise ValueError("restore_failed") from None
             self.record("restored", "succeeded")
@@ -626,7 +637,7 @@ class Updater:
             self.clear_containers()
             self.readiness(candidate, reconcile=True)
         except (OSError, ValueError, subprocess.SubprocessError):
-            self.record("use_copy", "failed")
+            self.note("use_copy", "failed")
             self.recover()
             raise ValueError("use_copy_failed") from None
         self.record("copy_in_use", "succeeded")
@@ -716,8 +727,8 @@ class Updater:
             self.finish()
         except (OSError, ValueError, subprocess.SubprocessError):
             if self.state.get("result") == "started":
-                self.record(self.state["phase"], "failed")
-            self.record("update_failed", "failed")
+                self.note(self.state["phase"], "failed")
+            self.note("update_failed", "failed")
             if txn.get("maintenance"):
                 self.recover()
         finally:
@@ -751,9 +762,9 @@ class Updater:
                 self.state.pop("transaction")
                 self.save()
             return
-        if self.marker.exists():
-            # Crash after committing the healthy generation and before reopening writes.
-            self.marker.unlink()
+        # Crash after committing the healthy generation and before reopening writes.
+        self.stopped.unlink(missing_ok=True)
+        self.marker.unlink(missing_ok=True)
         self.refresh_firewall()
         if self.host_files >= self.state.get("hostFilesNeeded", 0):
             self.state.pop("hostFilesNeeded", None)
