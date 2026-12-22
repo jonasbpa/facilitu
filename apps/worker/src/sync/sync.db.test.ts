@@ -937,11 +937,12 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
 
   it('releases the debit when the replacement no longer pays the bill with it', async () => {
     // Inter: a POSTED bill payment and the card's text-only PENDING credit a day later.
+    // Keep the pending credit inside the overlap when UTC has advanced past São Paulo's day.
     provider.checkingName = 'BANCO INTER TITULAR';
     const pending = tx({
       externalId: 'pending-credit',
       providerId: 'pid-credit',
-      date: recent(7),
+      date: recent(6),
       amountCents: 25000,
       status: 'PENDING',
       descriptionRaw: 'Pagamento on line',
@@ -951,7 +952,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
       'acc-checking': [
         tx({
           externalId: 'debit',
-          date: recent(8),
+          date: recent(7),
           amountCents: -25000,
           descriptionRaw: 'Pagamento efetuado - Pagamento Fatura',
           providerCategory: 'Transfers',
@@ -970,7 +971,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     // It settles five days after the PENDING copy, six after the debit: no longer one payment
     // the bill can count, so no row keeps the pair.
     provider.transactions['acc-card'] = [
-      { ...pending, externalId: 'posted-credit', date: recent(2), status: 'POSTED' },
+      { ...pending, externalId: 'posted-credit', date: recent(1), status: 'POSTED' },
     ];
     expect(await sync.syncConnection(connectionId, 'MANUAL')).toMatchObject({
       status: 'SUCCEEDED',
