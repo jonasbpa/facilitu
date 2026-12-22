@@ -102,6 +102,10 @@ export async function createTestApp(
       evaluateAlerts: (...args: unknown[]) => jobs.push({ name: 'evaluateAlerts', data: args }),
       categorizeWithLlm: (...args: unknown[]) =>
         jobs.push({ name: 'categorizeWithLlm', data: args }),
+      testWebPush: (...args: unknown[]) => {
+        jobs.push({ name: 'testWebPush', data: args });
+        return Promise.resolve(true);
+      },
       onApplicationShutdown: () => Promise.resolve(),
     })
     .overrideProvider(LLM_CLIENT_FACTORY)

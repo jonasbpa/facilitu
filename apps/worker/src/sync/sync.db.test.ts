@@ -5,9 +5,11 @@ import {
   type PrismaClient,
   withTenant,
 } from '@facilitu/db';
+import { syncJobs } from '@facilitu/contracts';
 import { addDays, todayIn } from '@facilitu/domain';
 import { prepareTestDatabase, testDatabaseUrl, truncateAll } from '@facilitu/db/testing';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Job, Queue } from 'bullmq';
 
 import { parseEnv } from '../config/env.js';
 import {
@@ -25,6 +27,8 @@ import {
 import { ConnectorRegistry } from '../provider/connector-registry.js';
 import { pluggyMappers } from '../provider/pluggy.connector.js';
 import type { RealtimePublisher } from '../realtime/realtime.publisher.js';
+import { ReconcileScheduler } from './reconcile.scheduler.js';
+import { SyncProcessor } from './sync.processor.js';
 import { SyncService } from './sync.service.js';
 
 /** A day within the incremental sync's overlap, so the second sync reads it again. */
@@ -937,11 +941,12 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
 
   it('releases the debit when the replacement no longer pays the bill with it', async () => {
     // Inter: a POSTED bill payment and the card's text-only PENDING credit a day later.
+    // Keep the pending credit inside the overlap when UTC has advanced past São Paulo's day.
     provider.checkingName = 'BANCO INTER TITULAR';
     const pending = tx({
       externalId: 'pending-credit',
       providerId: 'pid-credit',
-      date: recent(7),
+      date: recent(6),
       amountCents: 25000,
       status: 'PENDING',
       descriptionRaw: 'Pagamento on line',
@@ -951,7 +956,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
       'acc-checking': [
         tx({
           externalId: 'debit',
-          date: recent(8),
+          date: recent(7),
           amountCents: -25000,
           descriptionRaw: 'Pagamento efetuado - Pagamento Fatura',
           providerCategory: 'Transfers',
@@ -970,7 +975,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     // It settles five days after the PENDING copy, six after the debit: no longer one payment
     // the bill can count, so no row keeps the pair.
     provider.transactions['acc-card'] = [
-      { ...pending, externalId: 'posted-credit', date: recent(2), status: 'POSTED' },
+      { ...pending, externalId: 'posted-credit', date: recent(1), status: 'POSTED' },
     ];
     expect(await sync.syncConnection(connectionId, 'MANUAL')).toMatchObject({
       status: 'SUCCEEDED',
@@ -1754,5 +1759,34 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(await sync.staleConnectionIds()).toEqual([connectionId]);
     await sync.syncConnection(connectionId, 'INITIAL');
     expect(await sync.staleConnectionIds()).toEqual([]);
+    // After an update the webhooks of the downtime are gone, so every connection is read again.
+    expect(await sync.staleConnectionIds(true)).toEqual([connectionId]);
+  });
+
+  it('keeps the request to read everything again until every connection is queued', async () => {
+    await sync.syncConnection(connectionId, 'INITIAL');
+    await db.instanceSettings.upsert({
+      where: { id: 1 },
+      create: { id: 1, reconcileAt: new Date() },
+      update: { reconcileAt: new Date() },
+    });
+    const pending = async () =>
+      (await db.instanceSettings.findUniqueOrThrow({ where: { id: 1 } })).reconcileAt;
+    const add = vi.fn().mockRejectedValueOnce(new Error('redis')).mockResolvedValue(undefined);
+    const queue = { add, upsertJobScheduler: vi.fn() } as unknown as Queue;
+    const processor = new SyncProcessor(sync, queue, queue, db);
+    const job = { name: syncJobs.reconcile, data: {} } as Job;
+    await expect(processor.process(job)).rejects.toThrow('redis');
+    expect(await pending()).not.toBeNull();
+    const env = parseEnv({ REDIS_URL: 'redis://x:1', DATABASE_URL: url });
+    await new ReconcileScheduler(queue, env, db).schedule();
+    expect(add).toHaveBeenLastCalledWith(
+      syncJobs.reconcile,
+      {},
+      expect.objectContaining({ attempts: 4 }),
+    );
+    expect(await pending()).not.toBeNull();
+    expect(await processor.process(job)).toBe(1);
+    expect(await pending()).toBeNull();
   });
 });

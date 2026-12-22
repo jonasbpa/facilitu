@@ -1,0 +1,21 @@
+[Unit]
+Description=Revoke Facilitu support access at boot
+After=facilitu-firewall.service
+Before=ssh.service systemd-user-sessions.service cron.service atd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/facilitu-host revoke-support
+NoNewPrivileges=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -88,10 +88,15 @@ export class AuthService {
     };
   }
 
-  async assertSignupAllowed(tx: Prisma.TransactionClient, bootstrapToken?: string): Promise<void> {
+  async assertSignupAllowed(
+    tx: Prisma.TransactionClient,
+    bootstrapToken?: string,
+  ): Promise<boolean> {
     // With ReadCommitted, the check sees the household created by the previous lock holder.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('facilitu:signup'))`;
-    this.checkSignupPolicy(await this.signupStatus(tx), bootstrapToken);
+    const status = await this.signupStatus(tx);
+    this.checkSignupPolicy(status, bootstrapToken);
+    return status.bootstrapRequired;
   }
 
   private checkSignupPolicy(
@@ -120,8 +125,9 @@ export class AuthService {
     try {
       created = await this.prisma.$transaction(
         async (tx) => {
+          let claimInstance = false;
           if (!invite) {
-            await this.assertSignupAllowed(tx, input.bootstrapToken);
+            claimInstance = await this.assertSignupAllowed(tx, input.bootstrapToken);
             if (!input.workspaceName) {
               throw new ApiException('VALIDATION_FAILED', undefined, [
                 { path: ['workspaceName'], code: 'REQUIRED' },
@@ -155,6 +161,16 @@ export class AuthService {
               memberships: { create: { userId: user.id, role: 'OWNER' } },
             },
           });
+          if (claimInstance) {
+            await tx.instanceSettings.upsert({
+              where: { id: 1 },
+              create: { ownerUserId: user.id },
+              update: { ownerUserId: user.id },
+            });
+            await tx.instanceEvent.create({
+              data: { actorId: user.id, type: 'admin', result: 'succeeded', code: 'bootstrap' },
+            });
+          }
           return { userId: user.id, workspaceId: workspace.id };
         },
         { isolationLevel: 'ReadCommitted' },
@@ -589,6 +605,7 @@ export class AuthService {
       where: { id: userId },
       include: {
         memberships: { include: { workspace: true }, orderBy: { createdAt: 'asc' } },
+        instanceOwnership: { select: { id: true } },
       },
     });
     if (!user) throw new ApiException('UNAUTHORIZED');
@@ -609,6 +626,7 @@ export class AuthService {
       select: { newEmail: true },
     });
     return {
+      instanceOwner: user.instanceOwnership !== null,
       user: {
         id: user.id,
         name: user.name,

@@ -1,11 +1,15 @@
+import { createHash } from 'node:crypto';
+
 import { INSIGHTS_QUEUE, SYNC_QUEUE } from '@facilitu/contracts';
+import type { PrismaClient } from '@facilitu/db';
+import { resolveInstanceConfig } from '@facilitu/llm';
 import { BullModule } from '@nestjs/bullmq';
 import { type DynamicModule, Module } from '@nestjs/common';
 import { Redis } from 'ioredis';
 
 import { WORKER_CONFIG, WorkerConfigModule } from './config/config.module.js';
 import type { Env } from './config/env.js';
-import { DbModule } from './db/db.module.js';
+import { DB, DbModule } from './db/db.module.js';
 import { AlertsService } from './insights/alerts.service.js';
 import {
   CategorizeService,
@@ -69,12 +73,39 @@ export class WorkerModule {
         {
           // One connector per `Connection.provider` (docs/connectors.md).
           provide: ConnectorRegistry,
-          inject: [WORKER_CONFIG],
-          useFactory: (config: Env) =>
+          inject: [WORKER_CONFIG, DB],
+          useFactory: (config: Env, db: PrismaClient) =>
             new ConnectorRegistry([
               new PluggyConnector({
                 clientId: config.PLUGGY_CLIENT_ID,
                 clientSecret: config.PLUGGY_CLIENT_SECRET,
+                credentials: async () => {
+                  const row = await db.instanceSettings.findUnique({
+                    where: { id: 1 },
+                    select: { pluggy: true },
+                  });
+                  const envCredentials =
+                    config.PLUGGY_CLIENT_ID && config.PLUGGY_CLIENT_SECRET
+                      ? {
+                          clientId: config.PLUGGY_CLIENT_ID,
+                          clientSecret: config.PLUGGY_CLIENT_SECRET,
+                        }
+                      : undefined;
+                  const { value } = resolveInstanceConfig(
+                    'pluggy',
+                    row?.pluggy,
+                    config.INSTANCE_CONFIG_KEY,
+                    envCredentials,
+                  );
+                  const revision = createHash('sha256')
+                    .update(row?.pluggy ?? JSON.stringify(envCredentials ?? null))
+                    .digest('hex');
+                  return {
+                    clientId: value?.clientId,
+                    clientSecret: value?.clientSecret,
+                    cacheKey: `facilitu:pluggy:api-key:${revision}`,
+                  };
+                },
                 baseUrl: config.PLUGGY_API_URL,
                 redis: new Redis(config.REDIS_URL, {
                   connectionName: 'facilitu-worker-pluggy',

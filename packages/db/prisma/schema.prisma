@@ -99,6 +99,36 @@ model User {
   recoveryCodes     RecoveryCode[]
   oauthAccounts     OAuthAccount[]
   passkeys          Passkey[]
+  instanceOwnership InstanceSettings?
+}
+
+/// Instance-wide configuration. The database constrains this table to one row.
+model InstanceSettings {
+  id            Int       @id @default(1)
+  ownerUserId   String?   @unique @db.Uuid
+  owner         User?     @relation(fields: [ownerUserId], references: [id], onDelete: SetNull)
+  pluggy        String?
+  resend        String?
+  autoUpdate    Boolean   @default(true)
+  updateTime    String    @default("03:00")
+  updateRequest DateTime?
+  updaterSeenAt DateTime?
+  updaterStatus Json?
+  reconcileAt   DateTime?
+}
+
+model InstanceEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorId     String?  @db.Uuid
+  type        String
+  result      String
+  code        String
+  fromVersion String?
+  toVersion   String?
+  trigger     String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 /// A WebAuthn credential (passkey) that signs in without a password. Requires user verification

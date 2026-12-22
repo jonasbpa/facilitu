@@ -85,6 +85,7 @@ export const envSchema = z
     PLUGGY_WEBHOOK_SECRET: optionalSecret,
     /** Pluggy application id; webhooks for another clientId are refused. */
     PLUGGY_CLIENT_ID: optionalSecret,
+    PLUGGY_CLIENT_SECRET: optionalSecret,
     /**
      * Seals the households' LLM API keys in the database: openssl rand -hex 32. Without it the
      * assistant is unavailable. Changing it makes every saved key unreadable, so they are entered
@@ -119,6 +120,8 @@ export const envSchema = z
       ),
     /** Web push: public half of the worker's VAPID pair. Empty: browsers cannot subscribe. */
     VAPID_PUBLIC_KEY: optionalSecret,
+    INSTANCE_CONFIG_KEY: optionalSecret.pipe(z.string().min(32).optional()),
+    FACILITU_VERSION: optionalSecret,
     AI_KEY_SECRET: z.preprocess(
       (value) => (value === '' ? undefined : value),
       z.string().min(32).optional(),

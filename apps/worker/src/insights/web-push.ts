@@ -115,6 +115,7 @@ export function createWebPushSender(
   vapid: VapidConfig,
   fetchImpl: typeof fetch = fetch,
   logger: Pick<Logger, 'warn'> = new Logger('WebPush'),
+  report?: (accepted: boolean) => void,
 ): PushSender {
   return {
     async send(messages: readonly PushMessage[]) {
@@ -123,6 +124,7 @@ export function createWebPushSender(
         // Stored values were validated on the way in; this keeps the worker from ever posting to
         // anything but a push service, even if a row was written some other way.
         if (!webKeys || !isWebPushEndpoint(to)) {
+          report?.(false);
           invalidTokens.push(to);
           continue;
         }
@@ -132,6 +134,7 @@ export function createWebPushSender(
         } catch {
           // A key that is not a valid curve point can never receive anything.
           invalidTokens.push(to);
+          report?.(false);
           continue;
         }
         try {
@@ -148,13 +151,14 @@ export function createWebPushSender(
             body: new Uint8Array(payload),
             signal: AbortSignal.timeout(TIMEOUT_MS),
           });
+          report?.(response.ok);
           if (response.status === 404 || response.status === 410) invalidTokens.push(to);
           else if (!response.ok) {
             logger.warn(`Web push answered ${String(response.status)} for ${endpointLabel(to)}`);
           }
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : 'unknown';
-          logger.warn(`Web push not sent to ${endpointLabel(to)}: ${reason}`);
+        } catch {
+          report?.(false);
+          logger.warn(`Web push not sent to ${endpointLabel(to)}`);
         }
       }
       return { invalidTokens };

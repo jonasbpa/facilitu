@@ -2,6 +2,99 @@
 
 Run your own instance on a Linux host (amd64 or arm64) with Docker Engine and Compose v2 (including `--wait`). Choose an HTTPS origin such as `https://app.example.com`. Manual accounts and OFX/CSV imports work immediately. You can configure bank sync, the assistant, mail and push separately.
 
+## Ubuntu installer and instance settings
+
+For a dedicated Ubuntu 24.04 server, follow the [step-by-step guide](docs/friend-setup.md) (in Portuguese, for people who have never run a server). Helpers have a [checklist](docs/friend-installer.md). The primary option is an OCI Pay As You Go tenancy with a Brazilian home region. Use an eligible A1 Flex VM with 2 OCPUs, 12 GB RAM and a 50 GB boot volume when the tenancy has room in its allowance. A plain Ubuntu amd64 or arm64 VPS uses the same stack. Set an OCI budget alert and review actual usage. If you use `x.jonasbpa.dev`, whoever controls its DNS can redirect the hostname, remove it, or use control of that name to obtain a certificate.
+
+Run the installer from a trusted published release that includes `deploy/self-host/install.sh`. It installs Docker, Caddy and GitHub CLI from their package sources, configures the [host firewall](#host-firewall), and generates secrets on the server, including the Web Push key pair and passwords for PostgreSQL and Redis. Until the first install finishes, a rerun uses the arguments you give it and keeps the secrets. Allow SSH in the provider firewall from the same administration address. Keep the TLS endpoint and server login under your control.
+
+```sh
+sudo bash deploy/self-host/install.sh app.example.com X.Y.Z ADMIN_IPV4_CIDR America/Sao_Paulo
+```
+
+Read the setup code privately on the server from `/var/lib/facilitu/bootstrap-token` and use **Criar conta**. The first account established with the setup code becomes the **instance owner**, separate from roles in any household. After signing in, run `sudo facilitu-host finish-setup`. The installer installs no native mobile app. Use the installable web app on desktop, Android or iPhone. On iPhone add the app to the Home Screen before enabling Web Push. Use **Configurações → Notificações** to enable and test each browser separately. A push provider accepting the test confirms submission. Check the device's system notification center for delivery.
+
+In **Configurações → Instância**, enter Pluggy and optionally Resend credentials. The complete saved credentials override the corresponding environment settings. Selecting **Usar configuração do servidor** removes the saved override. Secrets are write-only and use the dedicated `INSTANCE_CONFIG_KEY` shared by the API and worker. Lose this key and you must re-enter Pluggy and Resend credentials. Financial data remains intact. The household's assistant settings are separate and use `AI_KEY_SECRET`, which the installer also generates. Preserve the instance configuration securely along with backup recovery material.
+
+An existing installation has no instance owner until its operator assigns one, once, after deploying a version with the panel. On the server, in the directory with `compose.yml` and `.env`, replace the email and pass the release's `deploy/self-host/assign-owner.sql`:
+
+```sh
+docker compose exec -T postgres sh -c 'exec psql -X -v owner_email="$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh 'person@example.com' < assign-owner.sql
+```
+
+It refuses an unknown email and an instance that already has an owner. Saving credentials in the panel also needs `INSTANCE_CONFIG_KEY` in `.env` (`openssl rand -hex 32`). Without it, the environment values keep working and the panel is read-only for credentials. Deployments without the host updater show no update controls.
+
+### Updates
+
+The Ubuntu installer creates a host-only updater. The web panel requests an update and shows its status when the host agent is present. Instances deployed by another method use their existing deployment workflow. The updater uses the official release, verifies the four image attestations anonymously using GitHub CLI and pulls by verified digest. It stages its own next version, the host commands, the firewall script and the Compose files from the same attested release commit. Automatic updates are on by default at 03:00 in the chosen timezone, three days after a release. Choose a different time or turn them off in the panel. To mark an urgent release, maintainers can include `deploy/self-host/urgent-security-release` containing that release's exact version in the attested source commit.
+
+To enable scheduled encrypted database backups on an installed host, fill `/var/lib/facilitu/backup.env` following [Backups](#backups), using a private store and an age recipient you control. Keep your age identity offline. Run `sudo facilitu-host backup` to start the backup service and verify the first backup. The service begins with a run of its own, and the command waits for it. Securely keep `/var/lib/facilitu/instance.env` and the backup configuration, and test [restore](#restore) on an isolated host.
+
+Changing the update time or switching automatic updates back on takes effect at the next local time, never right away. If the server was off at that time, the update runs when it comes back. Automatic updates install the newest release that is at least three days old. When a release turns out to be bad, maintainers should mark it as a pre-release so hosts skip it.
+
+What an update does:
+
+1. Verifies the origin of the release and starts its updater once as a check.
+2. Checks disk space and writes a fresh backup to your storage, reading it back. Without a recent verified backup nothing is updated, and the panel says so.
+3. Downloads the images, closes the site and stops everything that writes.
+4. Copies the PostgreSQL and Redis volumes, then migrates and starts **the copy**. The volumes in use are only read.
+5. Checks health and reopens the site. The worker then reads every bank connection again, because webhooks sent during the update were refused. Check Pluggy's delivery history for deletion events from that window.
+
+If any step fails, the previous version starts again on its untouched volumes. A release that failed is never retried automatically; a newer one is. **Atualizar agora** can retry it.
+
+The update history lives on the host as well, so it survives a restored database. It holds steps, versions and results, never credentials or financial data.
+
+#### Data copies on the host
+
+`sudo facilitu-host copies` and the panel list what the host keeps besides the data in use:
+
+| Copy       | Holds                                           | Deleted                                             |
+| ---------- | ----------------------------------------------- | --------------------------------------------------- |
+| `previous` | the data as it was before the last update       | by the next successful update                       |
+| `failed`   | the copy a failed update was working on         | by the next successful update or a later failed one |
+| `replaced` | data that a restore or `use-copy` took out of use | **only by `discard-copy`**                          |
+
+Replaced data can hold entries that exist nowhere else, so automatic updates pause while any is kept, and the panel says so. **Atualizar agora** still works and keeps it.
+
+- `sudo facilitu-host use-copy ID` puts a copy back in use. The data in use becomes a `replaced` copy, so you can go back.
+- `sudo facilitu-host discard-copy ID` says what the copy holds. Adding `--confirm` deletes it for good.
+
+#### Host files
+
+The `facilitu-host` launcher and the systemd units are the only parts an update cannot change. The updater writes files only in its own directory, although its access to Docker still makes it as powerful as root. These parts only start the active release's code and carry a version. When a release brings newer ones, the panel shows one command, `sudo facilitu-host install-files`, which installs them from the release the updater has already verified. An update that cannot work without them does not start until you run it.
+
+#### If recovery fails
+
+When the previous version cannot start again, the site stays closed with a message that asks for attention, and nothing is deleted. With `HC_PING_URL` in `backup.env`, the host also reports a failure there once. On the server:
+
+1. Check free space and Docker with `df -h` and `systemctl status docker`.
+2. Run `sudo facilitu-host recover`. It removes and recreates the containers, never the data volumes.
+3. If it fails again, restart Docker with `sudo systemctl restart docker` and run `recover` once more. A disk that was completely full can leave Docker with a wrong record of what is running.
+4. If it still fails, download the latest archive on the computer that holds your age identity and open it with [db-backup restore](https://github.com/jonasbpa/db-backup#restore). Copy only `postgres/facilitu.dump` to the server and run:
+
+   ```sh
+   sudo facilitu-host restore facilitu.dump
+   ```
+
+`restore` checks the free space first, loads the dump into new volumes, migrates them and reopens the site. The data it replaces stays as a `replaced` copy, so anything written after the backup is still there. If the dump does not load, the data in use comes back. Delete `facilitu.dump` from the server afterwards.
+
+After losing the whole server, install on the new one with your saved `instance.env` placed in `/var/lib/facilitu/` first (owned by root, mode `0600`), then run the same `restore`. Losing `INSTANCE_CONFIG_KEY` only means entering the Pluggy and Resend credentials again. Losing the VAPID pair means enabling alerts again on each device. Losing `AUTH_SECRET` signs everyone out and disables authenticator codes.
+
+### Host firewall
+
+The host accepts HTTP and HTTPS from anywhere and SSH only from the administration address, on every port the running `sshd` configuration names. The rules cover IPv4 and IPv6, load at boot before the network and Docker, and change together or not at all. When they cannot be applied, the previous ones stay and the history records it. Connections already open are kept. The installer never edits your SSH settings, and other firewall rules stay in place after its own.
+
+- After changing the SSH port, run `sudo facilitu-host firewall` before closing your session.
+- `sudo facilitu-host set-admin-network CIDR` changes the administration address. It refuses an address that would lock out the SSH session it runs in. If your address already changed, run it from the provider's console, where there is no SSH session, and update the provider's firewall too.
+
+### Support access
+
+There are two ways to let someone help, with very different exposure.
+
+**Limited access.** `sudo facilitu-host grant-support <public-key-file> <source-ipv4-cidr>` opens the `facilitu-support` account for one hour, with the corresponding temporary cloud security rule. It has no `sudo`, cannot read the secrets, and cannot start any network connection, including to Redis, PostgreSQL, the app ports and the container networks. It can look at the system as any local user can, so it helps with diagnosis and not with repairs. Access ends after one hour or at the next reboot. To end it sooner, run `sudo facilitu-host revoke-support`. Revoking ends every process, removes the key, scheduled jobs, account and home, and reports anything it could not remove. Remove the provider rule yourself.
+
+**Full administrator help.** Anyone with `sudo`, Docker access or an administrator's SSH key can read and change everything: financial data, provider credentials, backup credentials and the server itself. No setting limits that, and nothing can prove afterwards what was done or left behind. Prefer sharing your screen while you type the commands. If you stop trusting someone who had this access, rotate the provider and storage credentials and move to a new server.
+
 ## Configure
 
 Download or clone a [release](https://github.com/jonasbpa/facilitu/releases/latest). Use that release's Compose files and environment template. From its directory, run:
@@ -36,7 +129,7 @@ docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.self-host
 
 ### What Compose runs
 
-Compose starts PostgreSQL and Redis, runs migrations, and waits for the API, worker and web services. The API and web ports bind to loopback, and the data services live on an internal network.
+Compose starts PostgreSQL and Redis, runs migrations, and waits for the API, worker and web services. The API and web ports bind to loopback, and the data services live on an internal network. Redis has no password by default, because only the app containers reach that network. Any user who can open connections from the host can reach it too, so do not give shell access to people you do not trust with the data. The Ubuntu installer sets a password on new servers through `deploy/self-host/compose.host.yml`.
 
 ## Serve HTTPS
 
@@ -78,15 +171,14 @@ For a source install, use `deploy/compose.self-host.yml` in place of `deploy/com
 
 Meu Pluggy's free API path is for reading your own banking data, with up to five connections for personal, non-commercial use. Each operator uses their own Pluggy development application and Meu Pluggy account. Meu Pluggy refreshes the data every 24 hours. For unsupported banks or additional accounts, use manual accounts and imports.
 
-[Back up PostgreSQL](#back-up) before reconnecting, replacing an item or removing a connection. Removing a connection in Facilitu deletes its linked accounts, all transactions on those accounts and their stored credit card bills. Facilitu deletes the same records when it processes Pluggy's `item/deleted` webhook, which you register in step 5. You can also export the transactions as CSV or XLSX for a separate copy.
+[Back up PostgreSQL](#back-up) before reconnecting, replacing an item or removing a connection. Removing a connection in Facilitu deletes its linked accounts, all transactions on those accounts and their stored credit card bills. Facilitu deletes the same records when it processes Pluggy's `item/deleted` webhook. You can also export the transactions as CSV or XLSX for a separate copy.
 
-1. Connect and authorize each bank in Meu Pluggy.
-2. Sign in to the Pluggy Dashboard with the same account. Under **Applications**, create a development application and put its client ID and client secret in `PLUGGY_CLIENT_ID` and `PLUGGY_CLIENT_SECRET`.
-3. In the application's **Demo** tab, choose **Connect Account**, select the **MeuPluggy** connector and sign in. If you use a custom connector selection, enable MeuPluggy there first.
-4. Copy each `itemId` from **Connected Items** on the Demo page. After rerunning Compose with the Pluggy credentials, open **Contas** in Facilitu and add each connection using its item ID.
-5. For webhook-driven sync, generate `PLUGGY_WEBHOOK_SECRET` and rerun Compose. In the application's **Webhooks** tab in Pluggy, register `https://app.example.com/api/webhooks/pluggy` for event `all`. Add the custom `x-facilitu-webhook-secret` header with that value. Daily reconciliation also runs independently of webhooks.
+1. Connect and authorize each bank in Meu Pluggy. Enable **Acesso à API** in Pluggy Passport and select the connections to share. Passport supplies the client ID, client secret and each selected connection's `itemId`. If you already use a Dashboard application, follow the separate MeuPluggy connector flow described in [Pluggy's personal-use guide](https://docs.pluggy.ai/en/docs/guides/meu-pluggy-personal-use).
+2. In **Configurações → Instância**, save the client ID and secret and test the connection. For environment-based installs, set `PLUGGY_CLIENT_ID` and `PLUGGY_CLIENT_SECRET` on the server and recreate the app containers.
+3. In **Contas**, add each connection with its item ID. Daily reconciliation runs without webhooks.
+4. If the application has Dashboard webhook settings, configure the `all` event with the endpoint copied from **Instância**. Set the custom `x-facilitu-webhook-secret` header to the secret you saved in the panel (or supplied via `PLUGGY_WEBHOOK_SECRET` on an environment-based install). Verify delivery before depending on webhooks. [Pluggy webhook reference](https://docs.pluggy.ai/en/docs/developer-tools/webhooks-ref)
 
-The app warns before authorization expires. To renew the application's authorization, repeat step 3. Check the resulting item ID in Pluggy before resuming sync. Bank-level consent may also need renewal in Meu Pluggy. If the item ID changes, check your options in [Discussions Q&A](https://github.com/jonasbpa/facilitu/discussions/categories/q-a) before removing the old connection. [Pluggy's personal-use guide](https://docs.pluggy.ai/en/docs/guides/meu-pluggy-personal-use) · [Webhook reference](https://docs.pluggy.ai/en/docs/developer-tools/webhooks-ref)
+The app warns before authorization expires. Renew bank consent in Meu Pluggy and, for a Dashboard application, repeat its connector authorization if needed. Check the resulting item ID before resuming sync. If the item ID changes, check your options in [Discussions Q&A](https://github.com/jonasbpa/facilitu/discussions/categories/q-a) before removing the old connection. [Pluggy consent renewal](https://docs.pluggy.ai/en/docs/guides/meu-pluggy-personal-use#how-to-renew-it)
 
 ## Optional integrations
 
@@ -100,7 +192,7 @@ Generate `AI_KEY_SECRET` with `openssl rand -hex 32` and rerun Compose to enable
 
 ### Web Push
 
-Generate a VAPID key pair with `node scripts/generate-vapid-keys.mjs`. Run the helper wherever Node.js is available. Keep the private output local. Set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `.env`, rerun Compose, and enable alerts in the app on each browser. On iOS, open the installed web app from the Home Screen. [Web Push design notes](docs/adr/0016-installable-web-and-web-push.md)
+Generate a VAPID key pair with `node scripts/generate-vapid-keys.mjs`. Run the helper wherever Node.js is available. Keep the private output local. Set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `.env`, rerun Compose, and enable alerts in the app on each browser. On iOS, open the installed web app from the Home Screen. Browsers sometimes replace a subscription. Those that announce it to the app register the new one right away. In the others, alerts return the next time the app is opened. [Web Push design notes](docs/adr/0016-installable-web-and-web-push.md)
 
 If you rotate the key pair, update both values and rerun Compose to recreate the API and worker. In each previously subscribed browser, reload Facilitu and open **Configurações**. The old subscription can leave **Receber avisos neste aparelho** switched on. Turn it off if it is on, then turn it on to subscribe with the new key.
 

@@ -289,6 +289,24 @@ describe('PluggyConnector', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('tries again later when the saved credentials cannot be read, without quoting why', async () => {
+    const provider = new PluggyConnector({
+      clientId: undefined,
+      clientSecret: undefined,
+      credentials: () => Promise.reject(new Error('database: private detail')),
+      baseUrl: 'https://api.pluggy.test',
+      redis: memoryRedis(),
+      fetch: vi.fn(),
+    });
+    const error: unknown = await provider
+      .reader({ id: 'c', provider: 'pluggy', externalId: 'x' })
+      .getItem()
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ProviderError);
+    expect(error).toMatchObject({ code: 'PROVIDER_UNAVAILABLE', retryable: true });
+    expect(String(error)).not.toContain('private detail');
+  });
+
   it('marks rate limits as retryable', async () => {
     const redis = memoryRedis();
     await redis.set('facilitu:pluggy:api-key', 'cached');

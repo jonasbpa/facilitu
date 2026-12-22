@@ -5,9 +5,11 @@ import { z } from 'zod';
 import { type ApiRequest, Public } from '../auth/auth.context.js';
 import { isUniqueViolation } from '../auth/auth.service.js';
 import { safeEqual, sha256 } from '../auth/crypto.js';
+import { RateLimiterService } from '../auth/rate-limiter.service.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { ApiException } from '../errors/api.exception.js';
+import { InstanceService } from '../instance/instance.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeService } from '../realtime/realtime.service.js';
 import { SyncQueue } from './sync-queue.service.js';
@@ -37,6 +39,8 @@ export class WebhooksController {
     private readonly prisma: PrismaService,
     private readonly queue: SyncQueue,
     private readonly realtime: RealtimeService,
+    private readonly instance: InstanceService,
+    private readonly limiter: RateLimiterService,
     @Inject(APP_CONFIG) private readonly config: Env,
   ) {}
 
@@ -44,16 +48,21 @@ export class WebhooksController {
   @Post('pluggy')
   @HttpCode(HttpStatus.OK)
   async pluggy(@Req() request: ApiRequest, @Body() body: unknown): Promise<{ status: string }> {
-    const secret = this.config.PLUGGY_WEBHOOK_SECRET;
+    const pluggy = await this.instance.pluggy();
+    const useEnvironment = pluggy.source === 'environment' || pluggy.source === 'unset';
+    const secret = useEnvironment ? this.config.PLUGGY_WEBHOOK_SECRET : pluggy.value?.webhookSecret;
     if (!secret) throw new ApiException('NOT_FOUND');
     const header = request.headers[WEBHOOK_SECRET_HEADER];
     if (typeof header !== 'string' || !safeEqual(header, secret)) {
+      await this.recordRejection();
       throw new ApiException('UNAUTHORIZED');
     }
     const parsed = pluggyWebhookSchema.safeParse(body);
     if (!parsed.success) throw new ApiException('BAD_REQUEST');
     const payload = parsed.data;
-    if (this.config.PLUGGY_CLIENT_ID && payload.clientId !== this.config.PLUGGY_CLIENT_ID) {
+    const clientId = useEnvironment ? this.config.PLUGGY_CLIENT_ID : pluggy.value?.clientId;
+    if (clientId && payload.clientId !== clientId) {
+      await this.recordRejection();
       throw new ApiException('UNAUTHORIZED');
     }
 
@@ -98,6 +107,22 @@ export class WebhooksController {
       where: { id: stored.id },
       data: { processedAt: new Date() },
     });
+    await this.prisma.instanceEvent
+      .create({
+        data: { type: 'webhook', result: 'succeeded', code: 'pluggy_delivery' },
+      })
+      .catch(() => undefined);
     return { status: 'accepted' };
+  }
+
+  /**
+   * A wrong secret is the usual setup mistake, so the owner sees it in the instance history. The
+   * endpoint is public: one entry per 15 minutes keeps strangers from filling that history.
+   */
+  private async recordRejection(): Promise<void> {
+    if (!(await this.limiter.oncePer('webhook-rejected', 900))) return;
+    await this.prisma.instanceEvent
+      .create({ data: { type: 'webhook', result: 'failed', code: 'pluggy_rejected' } })
+      .catch(() => undefined);
   }
 }

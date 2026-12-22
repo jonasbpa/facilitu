@@ -93,6 +93,7 @@ export const workspaceSummarySchema = z.object({
 export type WorkspaceSummary = z.infer<typeof workspaceSummarySchema>;
 
 export const meResponseSchema = z.object({
+  instanceOwner: z.boolean().optional(),
   user: z.object({
     id: z.uuid(),
     name: z.string(),

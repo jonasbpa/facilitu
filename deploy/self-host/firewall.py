@@ -1,0 +1,228 @@
+"""Host firewall of a Facilitu server: web for everyone, SSH for the administration network.
+
+Each address family changes in one transaction, and a failure in the second one undoes the first.
+"""
+
+import argparse
+import fcntl
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+INPUT, OUTPUT, SUPPORT = "FACILITU_INPUT", "FACILITU_OUTPUT", "FACILITU_SUPPORT"
+JUMPS = (("INPUT", INPUT), ("OUTPUT", OUTPUT))
+# support.sh creates the support account with this id. Services inside containers use low ids.
+SUPPORT_UID = 50000
+
+
+def run(args, stdin=None):
+    return subprocess.run(args, check=True, capture_output=True, text=True, input=stdin, timeout=60).stdout
+
+
+def network(value):
+    try:
+        parsed = ipaddress.IPv4Network(value, strict=True)
+    except ValueError:
+        sys.exit("Use an IPv4 address or network for the administrator, such as 203.0.113.7/32.")
+    if parsed.prefixlen == 0:
+        sys.exit("Restrict SSH to an administrator address or trusted network.")
+    return parsed
+
+
+def ssh_ports(root):
+    """Every port SSH answers on, or the last known ones when they cannot be read now."""
+    saved = root / "ssh-ports.json"
+    ports = set()
+    try:
+        # sshd refuses to print its configuration without this directory, which appears late in the boot.
+        Path("/run/sshd").mkdir(mode=0o755, exist_ok=True)
+        for line in run(["sshd", "-T"]).splitlines():
+            if match := re.fullmatch(r"port (\d+)|listenaddress .*:(\d+)", line.strip()):
+                ports.add(int(match[1] or match[2]))
+        socket = run(["systemctl", "show", "ssh.socket", "-p", "Listen", "-p", "ActiveState", "-p", "UnitFileState"])
+        if "ActiveState=active" in socket or "UnitFileState=enabled" in socket:
+            ports.update(int(port) for port in re.findall(r":(\d+) \(Stream\)", socket))
+        if not ports:
+            raise ValueError("unknown_ssh_port")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        try:
+            ports.update(json.loads(saved.read_text()))
+        except (OSError, ValueError):
+            sys.exit("The SSH port could not be read, so the firewall was left as it was. Check: sshd -T")
+    if len(ports) > 15:
+        sys.exit("SSH listens on too many ports for one firewall rule.")
+    return sorted(ports)
+
+
+def current_session():
+    """Address and port of the SSH connection this command runs in. sudo hides it from the environment."""
+    pid = os.getppid()
+    while pid > 1:
+        try:
+            environment = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+            parent = int(Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[1])
+        except (OSError, ValueError):
+            return None
+        for item in environment:
+            if item.startswith(b"SSH_CONNECTION="):
+                client, _, _, port = item.decode().partition("=")[2].split()
+                return address(client), int(port)
+        pid = parent
+    return None
+
+
+def address(value):
+    parsed = ipaddress.ip_address(value.strip("[]").split("%")[0])
+    return getattr(parsed, "ipv4_mapped", None) or parsed
+
+
+def guard(allowed, ports, session, peers=()):
+    """Refuses rules that would lock out the person who is connected right now."""
+    if session:
+        client, port = session
+        if port not in ports:
+            sys.exit(f"This SSH connection uses port {port}, but the SSH configuration names "
+                     f"{', '.join(map(str, ports))}. Apply the SSH configuration first.")
+        if allowed and client not in allowed:
+            sys.exit(f"This SSH connection comes from {client}, outside {allowed}. "
+                     "Check the administrator address.")
+    elif peers and not any(peer in allowed for peer in peers):
+        sys.exit("No current SSH connection comes from the administration network. Check the administrator address.")
+
+
+def connected_peers(ports):
+    query = "( " + " or ".join(f"sport = :{port}" for port in ports) + " )"
+    lines = run(["ss", "-Htn", "state", "established", query]).splitlines()
+    return [address(line.split()[-1].rpartition(":")[0]) for line in lines if line.strip()]
+
+
+def rules(allowed, ports):
+    """The family's rules. SSH is IPv4 only, because the administration network is."""
+    listed = ",".join(map(str, ports))
+    established = f"-A {INPUT} -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
+    web = f"-A {INPUT} -p tcp -m multiport --dports 80,443 -j ACCEPT"
+    support = f"-A {OUTPUT} -m owner --uid-owner {SUPPORT_UID} -m conntrack ! --ctstate ESTABLISHED,RELATED -j REJECT"
+    return {
+        "iptables": [
+            f"-A {INPUT} -i lo -j RETURN", established, web,
+            f"-A {INPUT} -s {allowed} -p tcp -m multiport --dports {listed} -j ACCEPT",
+            f"-A {INPUT} -p tcp -m multiport --dports {listed} -j {SUPPORT}",
+            f"-A {INPUT} -p icmp -j RETURN",
+            f"-A {INPUT} -p udp --sport 67 --dport 68 -j RETURN",
+            f"-A {INPUT} -j REJECT", support,
+        ],
+        "ip6tables": [
+            f"-A {INPUT} -i lo -j RETURN", established, web,
+            f"-A {INPUT} -p ipv6-icmp -j RETURN",
+            f"-A {INPUT} -p udp --dport 546 -j RETURN",
+            f"-A {INPUT} -j REJECT", support,
+        ],
+    }
+
+
+def saved_rules(tool):
+    return [line for line in run([f"{tool}-save", "-t", "filter"]).splitlines() if line.startswith(("-A ", ":"))]
+
+
+def jump_changes(current):
+    """Puts our jumps first in their chains, once, whatever other tools added since."""
+    changes = []
+    for parent, chain in JUMPS:
+        existing = [line for line in current if line.startswith(f"-A {parent} ")]
+        ours = f"-A {parent} -j {chain}"
+        if existing[:1] == [ours] and existing.count(ours) == 1:
+            continue
+        changes += [f"-D {parent} -j {chain}"] * existing.count(ours) + [f"-I {parent} 1 -j {chain}"]
+    return changes
+
+
+def transaction(lines):
+    return "\n".join(["*filter", *lines, "COMMIT", ""])
+
+
+def undo(current):
+    """Brings our chains back to an earlier state. Unused chains stay empty and unreachable."""
+    kept = [line for line in current if line.startswith((f"-A {INPUT} ", f"-A {OUTPUT} "))]
+    drops = [f"-D {parent} -j {chain}" for parent, chain in JUMPS if f"-A {parent} -j {chain}" not in current]
+    return transaction([f":{INPUT} - [0:0]", f":{OUTPUT} - [0:0]", *kept, *drops])
+
+
+def has_ipv6():
+    return Path("/proc/net/if_inet6").exists()
+
+
+def apply(root, allowed, ports, booted):
+    planned = []
+    for tool, lines in rules(allowed, ports).items():
+        if tool == "ip6tables" and not has_ipv6():
+            continue
+        current = saved_rules(tool)
+        chains = [f":{INPUT} - [0:0]", f":{OUTPUT} - [0:0]"]
+        # Declaring a chain empties it: support access survives a refresh, never a boot.
+        if tool == "iptables" and (booted or not any(line.startswith(f":{SUPPORT} ") for line in current)):
+            chains.append(f":{SUPPORT} - [0:0]")
+        planned.append((tool, transaction([*chains, *lines, *jump_changes(current)]), undo(current)))
+    for tool, wanted, _ in planned:
+        run([f"{tool}-restore", "-w", "10", "--noflush", "--test"], wanted)
+    done = []
+    try:
+        for tool, wanted, before in planned:
+            run([f"{tool}-restore", "-w", "10", "--noflush"], wanted)
+            done.append((tool, before))
+    except (OSError, subprocess.SubprocessError):
+        for tool, before in done:
+            run([f"{tool}-restore", "-w", "10", "--noflush"], before)
+        raise
+    write_json(root / "ssh-ports.json", ports)
+
+
+def write_json(path, data):
+    temporary = path.with_suffix(".new")
+    temporary.write_text(json.dumps(data))
+    temporary.chmod(0o600)
+    os.replace(temporary, path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("apply", "check", "set-admin"))
+    parser.add_argument("network", nargs="?")
+    parser.add_argument("--root", type=Path, default=Path("/var/lib/facilitu"))
+    options = parser.parse_args()
+    if options.action == "check":
+        allowed, ports = network(options.network or ""), ssh_ports(options.root)
+        guard(allowed, ports, current_session(), connected_peers(ports))
+        return
+    config_path = options.root / "config.json"
+    applied = Path("/run/facilitu-firewall.lock")
+    booted = not applied.exists()
+    with applied.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            config = json.loads(config_path.read_text())
+            allowed = network(options.network or "" if options.action == "set-admin" else config["adminNetwork"])
+            ports = ssh_ports(options.root)
+            # From the provider's console there is no SSH session, which is the way back in.
+            guard(allowed if options.action == "set-admin" else None, ports, current_session())
+            apply(options.root, allowed, ports, booted)
+        except BaseException:
+            if booted:
+                applied.unlink()
+            raise
+        if options.action == "set-admin":
+            config["adminNetwork"] = str(allowed)
+            write_json(config_path, config)
+            print(f"SSH now accepts connections from {allowed}. Change the provider's firewall to match, "
+                  "and test a second connection before closing this one.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError) as error:
+        sys.exit(f"The firewall was left as it was ({type(error).__name__}).")

@@ -1,13 +1,10 @@
-import {
-  type AccountMailMessage,
-  createMailer,
-  type Mailer,
-  renderAccountMail,
-} from '@facilitu/mail';
+import { type AccountMailMessage, createMailer, renderAccountMail } from '@facilitu/mail';
+import { resolveInstanceConfig } from '@facilitu/llm';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { APP_CONFIG } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 
 export type MailMessage = AccountMailMessage;
 export { renderAccountMail as renderMail };
@@ -19,19 +16,41 @@ export { renderAccountMail as renderMail };
  */
 @Injectable()
 export class MailService {
-  private readonly mailer: Mailer;
+  private readonly logger = new Logger(MailService.name);
 
-  constructor(@Inject(APP_CONFIG) config: Env) {
-    this.mailer = createMailer({
-      transport: config.MAIL_TRANSPORT,
-      from: config.MAIL_FROM,
-      mailpitUrl: config.MAILPIT_URL,
-      resendApiKey: config.RESEND_API_KEY,
-      logger: new Logger(MailService.name),
-    });
-  }
+  constructor(
+    @Inject(APP_CONFIG) private readonly config: Env,
+    private readonly prisma: PrismaService,
+  ) {}
 
   async send(message: MailMessage): Promise<void> {
-    await this.mailer.send(renderAccountMail(message), message.template);
+    try {
+      const config = this.config;
+      const row = await this.prisma.instanceSettings.findUnique({
+        where: { id: 1 },
+        select: { resend: true },
+      });
+      const { source, value } = resolveInstanceConfig(
+        'resend',
+        row?.resend,
+        config.INSTANCE_CONFIG_KEY,
+      );
+      const transport =
+        source === 'saved' ? 'resend' : source === 'unreadable' ? 'log' : config.MAIL_TRANSPORT;
+      const mailer = createMailer({
+        transport,
+        from: value?.from ?? config.MAIL_FROM,
+        mailpitUrl: config.MAILPIT_URL,
+        resendApiKey: value?.apiKey ?? config.RESEND_API_KEY,
+        logger: this.logger,
+      });
+      const sent = await mailer.send(renderAccountMail(message), message.template);
+      if (!sent && transport !== 'log')
+        await this.prisma.instanceEvent.create({
+          data: { type: 'notification', result: 'failed', code: 'mail_delivery' },
+        });
+    } catch {
+      this.logger.warn('Account email unavailable');
+    }
   }
 }

@@ -1,8 +1,10 @@
 import { Logger, type Provider } from '@nestjs/common';
+import type { PrismaClient } from '@facilitu/db';
 
 import type { Env } from '../config/env.js';
 import { WORKER_CONFIG } from '../config/config.module.js';
 import { createWebPushSender } from './web-push.js';
+import { DB } from '../db/db.module.js';
 
 export const PUSH_SENDER = Symbol('PUSH_SENDER');
 
@@ -108,16 +110,28 @@ export function createPushSender(
 
 export const pushSenderProvider: Provider<PushSender> = {
   provide: PUSH_SENDER,
-  inject: [WORKER_CONFIG],
-  useFactory: (config: Env) =>
+  inject: [WORKER_CONFIG, DB],
+  useFactory: (config: Env, db: PrismaClient) =>
     createPushSender(
       createExpoPushSender(),
       config.VAPID_PUBLIC_KEY && config.VAPID_PRIVATE_KEY
-        ? createWebPushSender({
-            publicKey: config.VAPID_PUBLIC_KEY,
-            privateKey: config.VAPID_PRIVATE_KEY,
-            subject: config.APP_ORIGIN,
-          })
+        ? createWebPushSender(
+            {
+              publicKey: config.VAPID_PUBLIC_KEY,
+              privateKey: config.VAPID_PRIVATE_KEY,
+              subject: config.APP_ORIGIN,
+            },
+            fetch,
+            new Logger('WebPush'),
+            (accepted) => {
+              if (!accepted)
+                void db.instanceEvent
+                  .create({
+                    data: { type: 'notification', result: 'failed', code: 'push_delivery' },
+                  })
+                  .catch(() => undefined);
+            },
+          )
         : null,
     ),
 };

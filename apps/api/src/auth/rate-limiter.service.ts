@@ -36,6 +36,13 @@ export class RateLimiterService {
     }
   }
 
+  /** True once per window. False when Redis is down, so it suits optional work only. */
+  async oncePer(key: string, windowSeconds: number): Promise<boolean> {
+    const redisKey = `facilitu:once:${key}`;
+    const set = this.redis.client.set(redisKey, '1', 'EX', windowSeconds, 'NX');
+    return (await set.catch(() => null)) === 'OK';
+  }
+
   /** Clears a counter, e.g. the per-email login counter after a successful login. */
   async reset(key: string): Promise<void> {
     await this.redis.client.del(`facilitu:ratelimit:${key}`).catch(() => undefined);

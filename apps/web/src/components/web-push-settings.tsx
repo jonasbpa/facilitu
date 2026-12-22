@@ -9,14 +9,14 @@ import {
   disableWebPush,
   enableWebPush,
   needsInstallForPush,
+  testWebPush,
+  WEB_PUSH_STATE_KEY as STATE_KEY,
   webPushEnabled,
   webPushSupported,
 } from '../lib/web-push';
 import { Switch } from './form';
 import { SettingRow, SettingsSection } from './settings-layout';
-import { Notice } from './ui';
-
-const STATE_KEY = ['web-push-state'];
+import { Button, Notice } from './ui';
 
 /** This browser's alerts. Hidden when the server has no VAPID keys, since nothing would arrive. */
 export function WebPushSettings() {
@@ -28,12 +28,12 @@ export function WebPushSettings() {
   const publicKey = useQuery({
     queryKey: ['web-push-key'],
     queryFn: ({ signal }) => apiClient.getWebPushKey(signal),
-    staleTime: Infinity,
+    staleTime: 60_000,
   });
   const enabled = useQuery({
-    queryKey: STATE_KEY,
-    queryFn: webPushEnabled,
-    enabled: supported,
+    queryKey: [...STATE_KEY, publicKey.data ?? null, me.user.id],
+    queryFn: () => (publicKey.data ? webPushEnabled(publicKey.data) : false),
+    enabled: supported && Boolean(publicKey.data),
   });
   const save = useMutation({
     mutationFn: async ({
@@ -57,12 +57,20 @@ export function WebPushSettings() {
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: STATE_KEY }),
   });
+  const test = useMutation({
+    mutationFn: testWebPush,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: STATE_KEY }),
+  });
 
-  if (!publicKey.data) return null;
   const denied = supported && Notification.permission === 'denied';
+  const androidBrowser =
+    /Android/i.test(navigator.userAgent) && !matchMedia('(display-mode: standalone)').matches;
   return (
     <SettingsSection title={t('settings.webPush.title')} description={t('settings.push.body')}>
-      {supported ? (
+      {androidBrowser ? (
+        <p className="text-sm text-ink-muted">{t('settings.webPush.androidInstall')}</p>
+      ) : null}
+      {supported && publicKey.data ? (
         <SettingRow label={t('settings.webPush.toggle')} htmlFor={id}>
           <Switch
             id={id}
@@ -73,14 +81,32 @@ export function WebPushSettings() {
             }
           />
         </SettingRow>
-      ) : (
+      ) : !supported ? (
         <Notice tone="warning">
           {needsInstallForPush()
             ? t('settings.webPush.install')
             : t('settings.webPush.unavailable')}
         </Notice>
+      ) : publicKey.isError ? (
+        <Notice tone="danger">{errorMessage(t, publicKey.error)}</Notice>
+      ) : publicKey.isPending ? null : (
+        <Notice tone="warning">{t('settings.webPush.notConfigured')}</Notice>
       )}
       {denied ? <Notice tone="warning">{t('settings.webPush.denied')}</Notice> : null}
+      {enabled.isError ? (
+        <Notice tone="warning">{t('settings.webPush.linkUnavailable')}</Notice>
+      ) : null}
+      {me.user.notifyByPush && enabled.data === true && !denied ? (
+        <Button variant="secondary" disabled={test.isPending} onClick={() => test.mutate()}>
+          {t('settings.webPush.test')}
+        </Button>
+      ) : null}
+      {test.isSuccess ? (
+        <Notice tone={test.data ? 'positive' : 'warning'}>
+          {t(test.data ? 'settings.webPush.testAccepted' : 'settings.webPush.testFailed')}
+        </Notice>
+      ) : null}
+      {test.isError ? <Notice tone="danger">{errorMessage(t, test.error)}</Notice> : null}
       {save.isError ? <Notice tone="danger">{errorMessage(t, save.error)}</Notice> : null}
     </SettingsSection>
   );

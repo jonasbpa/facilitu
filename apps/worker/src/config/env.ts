@@ -57,6 +57,7 @@ export const envSchema = z
     /** Web push pair from `node scripts/generate-vapid-keys.mjs`. Without it, browsers get no push. */
     VAPID_PUBLIC_KEY: optionalSecret,
     VAPID_PRIVATE_KEY: optionalSecret,
+    INSTANCE_CONFIG_KEY: optionalSecret.pipe(z.string().min(32).optional()),
   })
   .superRefine((env, context) => {
     if (env.MAIL_TRANSPORT === 'resend' && !env.RESEND_API_KEY) {

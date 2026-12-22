@@ -1,0 +1,21 @@
+# Compose override for servers where another person may get a shell (deploy/self-host/install.sh).
+# Any process on the host can reach a container's address, so Redis asks for a password here. The
+# password goes through standard input because every user can read command lines.
+services:
+  redis:
+    command:
+      - sh
+      - -c
+      - |
+        exec docker-entrypoint.sh redis-server - --appendonly yes --maxmemory-policy noeviction <<EOF
+        requirepass $$REDISCLI_AUTH
+        EOF
+    environment:
+      # redis-cli reads this name, so the health check signs in too.
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+  api:
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379
+  worker:
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379

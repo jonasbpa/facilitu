@@ -34,6 +34,7 @@ import { z } from 'zod';
 
 import { apiClient } from '../../api';
 import { AssistantSettings } from '../../components/assistant-settings';
+import { InstanceSettings } from '../../components/instance-settings';
 import { MfaSettings } from '../../components/mfa-settings';
 import { ProviderMark } from '../../components/oauth-buttons';
 import { PasskeySettings } from '../../components/passkeys';
@@ -62,6 +63,7 @@ const sections = [
   'assistant',
   'notifications',
   'security',
+  'instance',
 ] as const;
 type Section = (typeof sections)[number];
 
@@ -72,6 +74,7 @@ const sectionIcons: Record<Section, LucideIcon> = {
   assistant: Sparkles,
   notifications: Bell,
   security: ShieldCheck,
+  instance: Monitor,
 };
 
 export const Route = createFileRoute('/_app/settings')({
@@ -81,34 +84,38 @@ export const Route = createFileRoute('/_app/settings')({
 
 function SettingsPage() {
   const { t } = useTranslation(['common', 'errors', 'categories']);
-  const section = Route.useSearch().section ?? 'profile';
+  const { data: me } = useSuspenseQuery(meQueryOptions(apiClient));
+  const selected = Route.useSearch().section ?? 'profile';
+  const section = selected === 'instance' && !me.instanceOwner ? 'profile' : selected;
   return (
     <>
       <PageHeader title={t('settings.title')} />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-10">
         <nav aria-label={t('settings.sectionsLabel')}>
           <ul className="flex gap-1 overflow-x-auto md:sticky md:top-0 md:flex-col">
-            {sections.map((key) => {
-              const Icon = sectionIcons[key];
-              return (
-                <li key={key}>
-                  <Link
-                    to="/settings"
-                    search={{ section: key }}
-                    aria-current={key === section ? 'page' : undefined}
-                    className={cx(
-                      'flex h-9 items-center gap-2.5 rounded-md px-3 whitespace-nowrap text-ink-muted transition-colors',
-                      'hover:bg-surface-raised hover:text-ink',
-                      key === section && 'bg-surface-raised font-medium text-ink',
-                      focusRing,
-                    )}
-                  >
-                    <Icon aria-hidden className="size-4 shrink-0" strokeWidth={1.75} />
-                    {t(`settings.sections.${key}`)}
-                  </Link>
-                </li>
-              );
-            })}
+            {sections
+              .filter((key) => key !== 'instance' || me.instanceOwner)
+              .map((key) => {
+                const Icon = sectionIcons[key];
+                return (
+                  <li key={key}>
+                    <Link
+                      to="/settings"
+                      search={{ section: key }}
+                      aria-current={key === section ? 'page' : undefined}
+                      className={cx(
+                        'flex h-9 items-center gap-2.5 rounded-md px-3 whitespace-nowrap text-ink-muted transition-colors',
+                        'hover:bg-surface-raised hover:text-ink',
+                        key === section && 'bg-surface-raised font-medium text-ink',
+                        focusRing,
+                      )}
+                    >
+                      <Icon aria-hidden className="size-4 shrink-0" strokeWidth={1.75} />
+                      {t(`settings.sections.${key}`)}
+                    </Link>
+                  </li>
+                );
+              })}
           </ul>
         </nav>
         <div className="flex min-w-0 flex-col gap-6">
@@ -126,6 +133,7 @@ function SettingsPage() {
           ) : null}
           {section === 'members' ? <MembersSection /> : null}
           {section === 'assistant' ? <AssistantSettings /> : null}
+          {section === 'instance' ? <InstanceSettings /> : null}
           {section === 'notifications' ? (
             <>
               <WebPushSettings />
