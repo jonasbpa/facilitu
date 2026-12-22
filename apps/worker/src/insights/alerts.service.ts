@@ -236,7 +236,7 @@ export class AlertsService {
       );
       const toCreate = findings.filter((finding) => !existing.has(finding.dedupeKey));
       if (toCreate.length === 0) return [];
-      await tx.notification.createMany({
+      const created = await tx.notification.createManyAndReturn({
         data: toCreate.map((finding) => ({
           workspaceId,
           userId: user.id,
@@ -245,8 +245,11 @@ export class AlertsService {
           params: finding.params,
         })),
         skipDuplicates: true,
+        select: { dedupeKey: true },
       });
-      return toCreate;
+      // A second run of the same job may have stored some meanwhile, and it sends those.
+      const stored = new Set(created.map((row) => row.dedupeKey));
+      return toCreate.filter((finding) => stored.has(finding.dedupeKey));
     });
     if (fresh.length === 0) return 0;
     await this.realtime.publish(workspaceId, 'notification:new', { userId: user.id });

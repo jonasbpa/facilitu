@@ -792,7 +792,7 @@ model Notification {
   @@index([userId, createdAt])
 }
 
-/// Monthly summary emails already sent, so a retried job never sends twice.
+/// Monthly summary emails sent or about to be, so a retried job never sends twice.
 model MonthlyReport {
   id          String   @id @default(uuid(7)) @db.Uuid
   workspaceId String   @db.Uuid
