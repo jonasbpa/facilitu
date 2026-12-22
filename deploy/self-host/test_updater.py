@@ -1,39 +1,315 @@
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+import release
+import updater
 from release import version_tuple
-from updater import Updater, latest_due
+from updater import GIB, Updater, iso, latest_due
+
+
+NIGHT = datetime(2026, 7, 2, 6, 0, tzinfo=timezone.utc)  # 03:00 in São Paulo
+HOST = Path(__file__).parent
+
+
+def published(version, days=10):
+    return {"version": version, "published": iso(NIGHT - timedelta(days=days)), "notes": ""}
 
 
 class ScheduleTest(unittest.TestCase):
-    def test_late_start_catches_up_on_local_date(self):
-        due, upcoming = latest_due(
-            datetime(2026, 12, 21, 15, tzinfo=timezone.utc), ZoneInfo("America/Sao_Paulo"), "03:00"
-        )
-        self.assertEqual(due, ("2026-12-21T06:00:00Z", "2026-12-21"))
-        self.assertEqual(upcoming, "2026-12-22T06:00:00Z")
+    def due(self, instant, scheduled="03:00", zone="America/Sao_Paulo"):
+        return latest_due(datetime.fromisoformat(instant), ZoneInfo(zone), scheduled)
 
-    def test_skipped_time_runs_at_first_valid_local_minute(self):
-        due, _ = latest_due(
-            datetime(2026, 3, 8, 12, tzinfo=timezone.utc), ZoneInfo("America/New_York"), "02:30"
-        )
-        self.assertEqual(due, ("2026-03-08T07:00:00Z", "2026-03-08"))
+    def test_due_until_the_next_local_date(self):
+        due, following = self.due("2026-07-02T05:59:00+00:00")
+        self.assertEqual(due, ("2026-07-01T06:00:00Z", "2026-07-01"))
+        self.assertEqual(following, "2026-07-02T06:00:00Z")
+        self.assertEqual(self.due("2026-07-02T06:00:00+00:00")[0], ("2026-07-02T06:00:00Z", "2026-07-02"))
 
-    def test_repeated_time_keeps_first_occurrence(self):
-        due, _ = latest_due(
-            datetime(2026, 11, 1, 12, tzinfo=timezone.utc), ZoneInfo("America/New_York"), "01:30"
-        )
-        self.assertEqual(due, ("2026-11-01T05:30:00Z", "2026-11-01"))
+    def test_midnight_uses_the_server_time_zone(self):
+        due, following = self.due("2026-07-02T03:30:00+00:00", "00:00")
+        self.assertEqual(due, ("2026-07-02T03:00:00Z", "2026-07-02"))
+        self.assertEqual(following, "2026-07-03T03:00:00Z")
 
-    def test_rejects_invalid_time_and_unstable_release(self):
-        with self.assertRaises(ValueError):
-            latest_due(datetime.now(timezone.utc), ZoneInfo("UTC"), "24:00")
+    def test_skipped_wall_time_runs_at_the_next_valid_minute(self):
+        self.assertEqual(self.due("2018-11-04T04:00:00+00:00", "00:30")[0], ("2018-11-04T03:00:00Z", "2018-11-04"))
+
+    def test_repeated_wall_time_runs_once_per_date(self):
+        zone = "America/New_York"
+        self.assertEqual(self.due("2026-11-01T06:35:00+00:00", "01:30", zone)[0], ("2026-11-01T05:30:00Z", "2026-11-01"))
+
+
+class ReleaseTest(unittest.TestCase):
+    def test_semantic_version_is_not_lexical_or_prerelease(self):
         with self.assertRaises(ValueError):
             version_tuple("1.2.3-rc.0")
         self.assertGreater(version_tuple("1.10.0"), version_tuple("1.9.9"))
 
+    def test_only_newer_stable_published_releases_are_offered(self):
+        def item(tag, draft=False, prerelease=False):
+            return {"tag_name": tag, "draft": draft, "prerelease": prerelease,
+                    "published_at": "2026-07-01T00:00:00Z", "body": None}
+        listing = [item("v1.9.0"), item("v1.10.0"), item("v2.0.0", draft=True), item("v2.0.1", prerelease=True),
+                   item("v3.0.0-rc.1"), item("w9.9.9"), item("v1.0.0")]
+        with patch.object(release, "public_api", return_value=listing):
+            self.assertEqual([entry["version"] for entry in release.newer_releases("1.0.0")], ["1.10.0", "1.9.0"])
+
+
+class FakeHost(Updater):
+    """The real state machine over a scripted Docker."""
+
+    def __init__(self, root, clock):
+        self.calls, self.fail, self.settings, self.clock = [], None, {"auto": True, "time": "03:00", "request": None}, clock
+        super().__init__(root)
+
+    def run(self, args, input=None, timeout=900, env=None):
+        text = " ".join(map(str, args))
+        self.calls.append(text)
+        if self.fail and self.fail(text):
+            raise subprocess.CalledProcessError(1, args)
+        query = (input or b"").decode()
+        output = ""
+        if "docker info" in text:
+            output = "/"
+        elif " du -sk " in text:
+            output = "1024 /data"
+        elif " images -q postgres" in text:
+            output = "a" * 12
+        elif "volume ls" in text:
+            output = "\n".join(self.volumes())
+        elif "json_build_object" in query:
+            output = json.dumps(self.settings)
+        if 'SET "updateRequest"=NULL' in query:
+            self.settings["request"] = None
+        return subprocess.CompletedProcess(args, 0, output.encode(), b"")
+
+    def volumes(self):
+        kept = {"drill_pg_initial", "drill_redis_initial"}
+        for call in self.calls:
+            if match := re.search(r"volume create (\S+)", call):
+                kept.add(match[1])
+            if match := re.search(r"volume rm (\S+)", call):
+                kept.discard(match[1])
+        return kept
+
+    def disk_free(self):
+        return 100 * GIB
+
+
+class StateTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.clock = [NIGHT - timedelta(hours=5)]
+        self.releases, self.urgent, self.verified = [], set(), []
+        (self.root / "public").mkdir()
+        (self.root / "releases").mkdir()
+        self.bundle(self.root / "releases" / "1.0.0", "1.0.0")
+        updater.atomic_json(self.root / "config.json",
+                            {"project": "drill", "timezone": "America/Sao_Paulo", "backupEnabled": True})
+        updater.atomic_json(self.root / "state.json", {
+            "active": {"version": "1.0.0", "volume": "drill_pg_initial", "redisVolume": "drill_redis_initial"},
+            "backupCheckedAt": iso(NIGHT + timedelta(days=30)), "lastBackup": iso(NIGHT - timedelta(hours=8)),
+        })
+        for target, value in (("now", lambda: self.clock[0]), ("stage_release", self.stage_release),
+                              ("newer_releases", lambda _version: list(self.releases))):
+            patcher = patch.object(updater, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = patch.object(updater.time, "sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.host = FakeHost(self.root, self.clock)
+        self.host.tick()
+
+    def bundle(self, path, version):
+        path.mkdir()
+        updater.atomic_json(path / "pins.json", {"services": {"api": {"image": f"api@{version}"}}})
+        updater.atomic_json(path / "release.json", {"version": version, "urgent": version in self.urgent})
+
+    def stage_release(self, path, version):
+        if version == "unverified":
+            raise ValueError("missing_provenance")
+        self.verified.append(version)
+        self.bundle(path, version)
+
+    def at_night(self, day=0):
+        self.clock[0] = NIGHT + timedelta(days=day, minutes=1)
+        self.host.tick()
+
+    def codes(self):
+        return [event["code"] for event in json.loads((self.root / "events.json").read_text())]
+
+    @property
+    def version(self):
+        return json.loads((self.root / "state.json").read_text())["active"]["version"]
+
+    def test_updates_at_night_and_keeps_the_previous_copy(self):
+        self.releases = [published("1.1.0")]
+        self.at_night()
+        self.assertEqual(self.version, "1.1.0")
+        self.assertEqual(self.host.state["previous"]["volume"], "drill_pg_initial")
+        self.assertFalse(self.host.marker.exists())
+        self.assertNotIn("transaction", self.host.state)
+        steps = [code for code in self.codes() if code in ("verify", "backup", "pull", "snapshot", "migrate", "health", "updated")]
+        self.assertEqual(list(dict.fromkeys(steps)), ["verify", "backup", "pull", "snapshot", "migrate", "health", "updated"])
+
+    def test_writers_stop_and_maintenance_starts_before_the_copy(self):
+        self.releases = [published("1.1.0")]
+        self.at_night()
+        calls = self.host.calls
+        stop = next(i for i, call in enumerate(calls) if call.endswith("stop api worker"))
+        copy = next(i for i, call in enumerate(calls) if "cp -a" in call)
+        self.assertLess(stop, copy)
+        self.assertIn("src=drill_pg_initial,dst=/source,readonly", calls[copy])
+
+    def test_failed_migration_returns_to_the_untouched_volume(self):
+        self.releases = [published("1.1.0")]
+        self.host.fail = lambda text: "exit-code-from migrate" in text
+        self.at_night()
+        self.assertEqual(self.host.state["active"]["volume"], "drill_pg_initial")
+        self.assertEqual(self.host.state["phase"], "recovered")
+        self.assertEqual(self.host.state["failed"]["version"], "1.1.0")
+        self.assertFalse(self.host.marker.exists())
+        self.host.fail = None
+        self.host.state["lastBackup"] = iso(NIGHT + timedelta(hours=20))
+        self.at_night(1)
+        self.assertEqual(self.version, "1.0.0", "a failed release is never retried automatically")
+        self.releases.insert(0, published("1.1.1"))
+        self.host.state["lastBackup"] = iso(NIGHT + timedelta(days=1, hours=20))
+        self.at_night(2)
+        self.assertEqual(self.version, "1.1.1", "a newer release may still install")
+        self.assertNotIn("failed", self.host.state)
+
+    def test_a_failed_recovery_keeps_every_copy_and_the_site_closed(self):
+        self.releases = [published("1.1.0")]
+        self.host.fail = lambda text: "exit-code-from migrate" in text or "health/ready" in text
+        with self.assertRaises(subprocess.SubprocessError):
+            self.at_night()
+        self.assertTrue(self.host.state["restoreRequired"])
+        self.assertTrue(self.host.marker.exists())
+        self.assertFalse([call for call in self.host.calls if "volume rm" in call])
+        self.host.fail = None
+        before = len(self.host.calls)
+        self.at_night(1)
+        self.assertEqual(len(self.host.calls), before, "only a person continues from here")
+        self.host.recover()
+        self.assertEqual(self.host.state["phase"], "recovered")
+        self.assertFalse(self.host.marker.exists())
+
+    def test_resumes_recovery_after_a_crash(self):
+        old = self.host.state["active"]
+        self.host.state["transaction"] = {
+            "old": old, "maintenance": True, "copyStarted": True, "trigger": "automatic",
+            "candidate": {"version": "1.0.0", "volume": "drill_pg_new", "redisVolume": "drill_redis_new"}}
+        self.host.save()
+        FakeHost(self.root, self.clock).tick()
+        state = json.loads((self.root / "state.json").read_text())
+        self.assertEqual(state["active"], old)
+        self.assertNotIn("transaction", state)
+
+    def test_no_recent_backup_blocks_with_a_warning(self):
+        self.releases = [published("1.1.0")]
+        self.host.state["lastBackup"] = iso(NIGHT - timedelta(days=3))
+        self.at_night()
+        self.assertEqual(self.version, "1.0.0")
+        self.assertEqual(self.host.state["phase"], "no_backup")
+
+    def test_a_failed_fresh_backup_changes_nothing_and_is_tried_again(self):
+        self.releases = [published("1.1.0")]
+        self.host.fail = lambda text: text.endswith("db-backup backup")
+        self.at_night()
+        self.assertEqual(self.version, "1.0.0")
+        self.assertFalse([call for call in self.host.calls if "volume create" in call or call.endswith("stop api worker")])
+        self.host.fail = None
+        self.host.state["lastBackup"] = iso(NIGHT + timedelta(hours=20))
+        self.at_night(1)
+        self.assertEqual(self.version, "1.1.0")
+
+    def test_waits_three_days_unless_urgent(self):
+        self.releases = [published("1.1.0", days=1)]
+        self.at_night()
+        self.assertEqual(self.version, "1.0.0")
+        self.urgent.add("1.1.1")
+        self.releases.insert(0, published("1.1.1", days=0))
+        self.host.state["lastBackup"] = iso(NIGHT + timedelta(hours=20))
+        self.at_night(1)
+        self.assertEqual(self.version, "1.1.1")
+
+    def test_frequent_releases_do_not_postpone_an_older_one_forever(self):
+        self.releases = [published("1.2.0", days=1), published("1.1.0", days=4)]
+        self.at_night()
+        self.assertEqual(self.version, "1.1.0")
+
+    def test_an_unverified_release_never_installs(self):
+        with patch.object(updater, "stage_release", side_effect=ValueError("missing_provenance")):
+            self.releases = [published("1.1.0")]
+            self.at_night()
+        self.assertEqual(self.version, "1.0.0")
+        self.assertEqual(self.host.state["phase"], "release_unverified")
+        self.at_night(0.2)
+        self.assertEqual(self.version, "1.0.0")
+
+    def test_changing_the_schedule_never_updates_right_away(self):
+        self.releases = [published("1.1.0")]
+        self.clock[0] = NIGHT - timedelta(hours=1)
+        self.host.settings["time"] = "01:00"
+        self.host.tick()
+        self.assertEqual(self.version, "1.0.0")
+
+    def test_runs_a_time_missed_while_the_server_was_off(self):
+        self.releases = [published("1.1.0")]
+        self.clock[0] = NIGHT + timedelta(hours=4)
+        self.host.tick()
+        self.assertEqual(self.version, "1.1.0")
+
+    def test_update_now_runs_with_automatic_updates_off(self):
+        self.host.settings.update(auto=False)
+        self.releases = [published("1.1.0", days=0)]
+        self.at_night()
+        self.assertEqual(self.version, "1.0.0")
+        self.host.settings["request"] = "2026-07-02T06:02:00"
+        self.host.tick()
+        self.assertEqual(self.version, "1.1.0")
+        self.assertIsNone(self.host.settings["request"])
+
+    def test_keeps_two_generations_and_removes_older_images(self):
+        for day, version in enumerate(("1.1.0", "1.2.0")):
+            self.releases = [published(version)]
+            self.host.state["lastBackup"] = iso(NIGHT + timedelta(days=day - 1, hours=20))
+            self.at_night(day)
+        self.assertEqual(self.version, "1.2.0")
+        self.assertEqual(self.host.state["previous"]["version"], "1.1.0")
+        self.assertIn("docker volume rm drill_pg_initial", self.host.calls)
+        self.assertIn("docker image rm api@1.0.0", self.host.calls)
+        self.assertEqual(self.host.state["retired"], [])
+
+    def test_a_scheduled_backup_does_not_replace_the_last_update_result(self):
+        self.releases = [published("1.1.0")]
+        self.at_night()
+        self.host.record("backup", "succeeded", "backup")
+        self.assertEqual(self.host.state["phase"], "updated")
+
+    def test_public_events_carry_no_actor(self):
+        self.host.live_events([{"code": "x", "actorId": "person"}])
+        path = next((self.root / "public" / ".facilitu" / "live").glob("*/events.json"))
+        self.assertNotIn("person", path.read_text())
+
+    def test_every_recorded_code_has_a_label(self):
+        codes = set(re.findall(r'record\("([a-z_]+)"', (HOST / "updater.py").read_text(encoding="utf-8")))
+        catalog = HOST.parents[1] / "packages/i18n/src/locales/pt-BR/common.json"
+        labels = json.loads(catalog.read_text(encoding="utf-8"))["settings"]["instance"]["phases"]
+        self.assertEqual(codes - labels.keys(), set())
+
+
+class ComposeTest(unittest.TestCase):
     @patch("updater.subprocess.run")
     def test_passes_pinned_version_to_compose(self, run):
         Updater.run(["docker", "compose", "config"], env={"FACILITU_VERSION": "1.2.3"})

@@ -36,23 +36,28 @@ def version_tuple(value):
     return tuple(int(part) for part in value.split("."))
 
 
-def release(version=None):
-    endpoint = f"tags/v{version}" if version else "latest"
-    if version:
-        version_tuple(version)
-    result = public_api(f"/repos/{REPO}/releases/{endpoint}")
-    tag = result["tag_name"]
-    if result["draft"] or result["prerelease"] or not tag.startswith("v"):
+def newer_releases(current):
+    """Published stable releases above the installed version, newest first."""
+    installed = version_tuple(current)
+    found = []
+    for item in public_api(f"/repos/{REPO}/releases?per_page=30"):
+        number = item["tag_name"][1:]
+        if item["draft"] or item["prerelease"] or not item["tag_name"].startswith("v") or not VERSION.fullmatch(number):
+            continue
+        if version_tuple(number) > installed:
+            found.append({
+                "version": number,
+                "published": item["published_at"],
+                "notes": (item["body"] or "").split("<!-- facilitu-container-images", 1)[0][:20_000],
+            })
+    return sorted(found, key=lambda item: version_tuple(item["version"]), reverse=True)
+
+
+def require_published(version):
+    version_tuple(version)
+    result = public_api(f"/repos/{REPO}/releases/tags/v{version}")
+    if result["draft"] or result["prerelease"] or result["tag_name"] != f"v{version}":
         raise ValueError("unpublished_release")
-    number = tag[1:]
-    version_tuple(number)
-    if version and number != version:
-        raise ValueError("invalid_release")
-    return {
-        "version": number,
-        "published": result["published_at"],
-        "notes": (result["body"] or "").split("<!-- facilitu-container-images", 1)[0][:23_000],
-    }
 
 
 def command(args, **kwargs):
@@ -107,7 +112,7 @@ def verify_image(service, version, revision, directory, gh_env):
 
 
 def stage_release(destination, version):
-    version_tuple(version)
+    require_published(version)
     revision = public_api(f"/repos/{REPO}/commits/v{version}")["sha"]
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("invalid_revision")

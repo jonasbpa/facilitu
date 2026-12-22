@@ -11,10 +11,11 @@ import secrets
 import shutil
 import subprocess
 import sys
+import time
 import uuid
 from zoneinfo import ZoneInfo
 
-from release import release, stage_release, version_tuple
+from release import newer_releases, stage_release, version_tuple
 
 
 UTC = timezone.utc
@@ -23,6 +24,13 @@ BACKUP_AGE = timedelta(hours=36)
 LOG_MAX = 1000
 LOG_AGE = timedelta(days=30)
 SERVICES = ("api", "worker", "web")
+COPIES = ("previous", "failed")
+RECOVERY_STEPS = """The update failed and the previous version could not be restarted.
+Facilitu stays in maintenance and every data copy is kept. On this server:
+  1. Check free disk space and that Docker is running (df -h, systemctl status docker).
+  2. Run: sudo facilitu-host recover
+  3. If it fails again, restore the latest verified backup into a new database
+     (SELF_HOSTING.md, "If recovery fails"). Do not delete any Docker volume first."""
 GIB = 1024 ** 3
 TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 
@@ -152,7 +160,7 @@ class Updater:
             input=query.encode(), timeout=30,
         ).stdout.decode().strip()
 
-    def record(self, code, result, kind="update"):
+    def record(self, code, result, kind="update", version=None):
         try:
             events = json.loads(self.events_path.read_text())
         except FileNotFoundError:
@@ -161,13 +169,15 @@ class Updater:
         events.append({
             "id": str(uuid.uuid4()), "type": kind, "result": result, "code": code,
             "createdAt": iso(now()), "fromVersion": txn.get("old", {}).get("version"),
-            "toVersion": txn.get("candidate", {}).get("version"), "trigger": txn.get("trigger"),
+            "toVersion": txn.get("candidate", {}).get("version", version), "trigger": txn.get("trigger"),
         })
         events = [event for event in events if event["createdAt"] >= iso(now() - LOG_AGE)][-LOG_MAX:]
         atomic_json(self.events_path, events)
         self.live_events(events)
-        self.state["phase"] = code
-        self.state["result"] = result
+        # A scheduled backup must not replace the result of the last update.
+        if kind == "update" or txn:
+            self.state["phase"] = code
+            self.state["result"] = result
         self.save()
 
     def disk_free(self):
@@ -183,9 +193,8 @@ class Updater:
             "lastBackup": self.state.get("lastBackup"),
             "backupReady": self.backup_ready(),
             "diskFreeBytes": self.disk_free(),
-            "recoveryCopies": sum(self.state.get(key) is not None for key in ("previous", "failed", "retained")),
-            "recovery": [{"kind": key, "version": self.state[key]["version"]}
-                         for key in ("previous", "failed", "retained") if self.state.get(key)],
+            "recovery": [{"kind": key, "version": self.state[key]["version"]} for key in COPIES if self.state.get(key)]
+            + [{"kind": "retained", "version": item["version"]} for item in self.state.get("retired", [])],
             "livePath": f'/.facilitu/live/{self.state["liveToken"]}/events.json',
         }
         if current:
@@ -234,7 +243,7 @@ class Updater:
         self.record("backup", "started", "backup")
         try:
             self.compose(self.state["active"], ["--profile", "backup", "up", "-d", "--wait", "backup"])
-            self.compose(self.state["active"], ["--profile", "backup", "exec", "-T", "backup", "db-backup", "backup"])
+            self.compose(self.state["active"], ["--profile", "backup", "exec", "-T", "backup", "db-backup", "backup"], timeout=3600)
             self.compose(self.state["active"], ["--profile", "backup", "exec", "-T", "backup", "db-backup", "list", "daily"])
         except (OSError, subprocess.SubprocessError):
             self.state.pop("lastBackup", None)
@@ -243,7 +252,19 @@ class Updater:
         self.state["lastBackup"] = iso(now())
         self.record("backup", "succeeded", "backup")
 
+    def database_ready(self, generation):
+        self.compose(generation, ["up", "-d", "--wait", "postgres", "redis"])
+        # The health check uses the socket, which also answers while a new cluster initializes.
+        for _ in range(60):
+            try:
+                self.compose(generation, ["exec", "-T", "postgres", "pg_isready", "-q", "-h", "127.0.0.1"], timeout=15)
+                return
+            except subprocess.CalledProcessError:
+                time.sleep(1)
+        raise ValueError("database_unavailable")
+
     def readiness(self, generation, reconcile=False):
+        self.database_ready(generation)
         self.compose(generation, ["up", "-d", "--wait", "--wait-timeout", "180", "api", "web"])
         self.compose(generation, ["exec", "-T", "api", "node", "-e",
                      "fetch('http://127.0.0.1:3000/api/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"])
@@ -262,58 +283,116 @@ class Updater:
             if volume in volumes:
                 self.run(["docker", "volume", "rm", volume])
 
+    def release_images(self, version):
+        try:
+            pins = json.loads((self.root / "releases" / version / "pins.json").read_text())
+        except FileNotFoundError:
+            return set()
+        return {service["image"] for service in pins["services"].values() if "image" in service}
+
+    def sweep(self):
+        """Deletes superseded copies. Whatever cannot be deleted yet stays listed and is retried."""
+        protected = [self.state["active"], *(self.state[key] for key in COPIES if self.state.get(key))]
+        volumes = {copy["volume"] for copy in protected}
+        versions = {copy["version"] for copy in protected}
+        images = set().union(*(self.release_images(version) for version in versions))
+        for copy in list(self.state.get("retired", [])):
+            if copy["volume"] not in volumes:
+                try:
+                    self.remove_generation_volumes(copy)
+                except (OSError, subprocess.SubprocessError):
+                    continue
+            if copy["version"] not in versions:
+                for image in self.release_images(copy["version"]) - images:
+                    try:
+                        self.run(["docker", "image", "rm", image])
+                    except subprocess.SubprocessError:
+                        pass
+                shutil.rmtree(self.root / "releases" / copy["version"], ignore_errors=True)
+            self.state["retired"].remove(copy)
+            self.save()
+
+    def retire(self, *copies):
+        self.state.setdefault("retired", []).extend(copy for copy in copies if copy)
+
     def recover(self):
         txn = self.state["transaction"]
         self.marker.touch()
         self.record("rollback", "started")
         try:
             target = txn["candidate"] if txn.get("cloned") else txn["old"]
-            self.compose(target, ["--profile", "backup", "stop", "api", "worker", "web", "postgres", "redis", "backup"])
+            self.compose(target, ["--profile", "backup", "stop", "migrate", "api", "worker", "web", "postgres", "redis", "backup"])
             self.state["active"] = txn["old"]
             self.save()
             self.readiness(txn["old"], reconcile=True)
-            self.state["failed"] = txn["candidate"] if txn.get("copyStarted") else None
-            self.record("recovered", "succeeded")
-            self.publish()
-            self.state.pop("transaction")
-            self.state.pop("restoreRequired", None)
-            self.save()
-            self.marker.unlink(missing_ok=True)
-            self.retire_live_path()
         except (ValueError, OSError, subprocess.SubprocessError):
             self.state["restoreRequired"] = True
             self.record("restore_required", "failed")
+            print(RECOVERY_STEPS, file=sys.stderr)
             self.compose(txn["old"], ["stop", *SERVICES])
             raise
+        self.record("recovered", "succeeded")
+        if txn.get("copyStarted"):
+            self.retire(self.state.get("failed"))
+            self.state["failed"] = txn["candidate"]
+        self.finish()
+
+    def finish(self):
+        """Closes the transaction in one write, then reopens the site."""
+        self.state.pop("transaction")
+        self.state.pop("restoreRequired", None)
+        self.save()
+        try:
+            self.marker.unlink(missing_ok=True)
+            self.retire_live_path()
+            self.sweep()
+            self.publish()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass  # The outcome is saved. The next tick reopens the site, sweeps and publishes.
+
+    def stage(self, version):
+        """The verified release files, or None when their origin cannot be proven."""
+        bundle = self.root / "releases" / version
+        try:
+            if not bundle.exists():
+                self.record("verify", "started", version=version)
+                stage_release(bundle, version)
+                # The next run uses this updater, so it has to start on this host.
+                self.run([sys.executable, str(bundle / "self-host" / "updater.py"), "--help"], timeout=30,
+                         env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+                self.record("verify", "succeeded", version=version)
+            return json.loads((bundle / "release.json").read_text())
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            shutil.rmtree(bundle, ignore_errors=True)
+            self.record("release_unverified", "blocked", version=version)
+            return None
+
+    def automatic_release(self, releases):
+        """The newest release past the waiting period, or an urgent one before it."""
+        for item in releases:
+            if item["version"] in self.state.get("attempted", []):
+                return None  # Only something newer than a release that failed here is tried.
+            if now() >= datetime.fromisoformat(item["published"]) + WAIT:
+                return item
+            info = self.stage(item["version"])
+            if info and info["urgent"]:
+                return item
+            if info and self.state.get("waiting") != item["version"]:
+                self.state["waiting"] = item["version"]
+                self.record("release_wait", "blocked", version=item["version"])
+        return None
 
     def update(self, candidate_release, trigger):
         old = self.state["active"]
         version = candidate_release["version"]
         if version_tuple(version) <= version_tuple(old["version"]):
             raise ValueError("invalid_version")
+        if self.stage(version) is None:
+            return
         suffix = uuid.uuid4().hex[:16]
         candidate = {"version": version, "volume": f"{self.project}_pg_{suffix}",
                      "redisVolume": f"{self.project}_redis_{suffix}"}
-        self.state["transaction"] = {"old": old, "candidate": candidate, "trigger": trigger}
-        self.state["lastAttempt"] = version
-        self.record("verify", "started")
-        bundle = self.root / "releases" / version
-        try:
-            if not bundle.exists():
-                stage_release(bundle, version)
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-            self.record("release_unverified", "blocked")
-            self.state.pop("transaction")
-            self.save()
-            return
-        release_info = json.loads((bundle / "release.json").read_text())
-        self.record("verify", "succeeded")
-        if trigger == "automatic" and not release_info["urgent"] and now() < datetime.fromisoformat(candidate_release["published"]) + WAIT:
-            self.state.pop("lastAttempt", None)
-            self.record("release_wait", "blocked")
-            self.state.pop("transaction")
-            self.save()
-            return
+        txn = self.state["transaction"] = {"old": old, "candidate": candidate, "trigger": trigger}
         try:
             allocated = 1024 * sum(
                 int(self.compose(old, ["exec", "-T", service, "du", "-sk", directory]).stdout.split()[0])
@@ -325,36 +404,37 @@ class Updater:
             self.backup()
             self.record("pull", "started")
             self.publish(current=candidate_release)
-            self.compose(candidate, ["pull", "api", "migrate", "web", "worker"])
+            self.compose(candidate, ["pull", "api", "migrate", "web", "worker"], timeout=3600)
             self.record("pull", "succeeded")
             if self.disk_free() < allocated * 2 + GIB:
                 self.record("disk_low", "blocked")
                 return
+            self.state.setdefault("attempted", []).append(version)
+            txn["maintenance"] = True
+            self.save()
             self.marker.touch()
-            self.state["transaction"]["maintenance"] = True
             self.record("snapshot", "started")
             self.publish(current=candidate_release)
             self.compose(old, ["stop", "api", "worker"])
             if self.config.get("backupEnabled"):
                 self.compose(old, ["--profile", "backup", "stop", "backup"])
-            self.compose(old, ["stop", "postgres", "redis"])
-            self.state["transaction"]["copyStarted"] = True
-            self.save()
-            self.run(["docker", "volume", "create", candidate["volume"]])
-            self.run(["docker", "volume", "create", candidate["redisVolume"]])
             postgres_image = self.compose(old, ["images", "-q", "postgres"]).stdout.decode().strip()
             if not re.fullmatch(r"(?:sha256:)?[a-f0-9]{12,64}", postgres_image):
                 raise ValueError("missing_database_image")
+            self.compose(old, ["stop", "postgres", "redis"])
+            txn["copyStarted"] = True
+            self.save()
             for field in ("volume", "redisVolume"):
+                self.run(["docker", "volume", "create", candidate[field]])
                 self.run(["docker", "run", "--rm", "--network", "none",
                           "--mount", f'type=volume,src={old[field]},dst=/source,readonly',
                           "--mount", f'type=volume,src={candidate[field]},dst=/target',
                           "--entrypoint", "/bin/sh", postgres_image,
                           "-ec", "cp -a /source/. /target/"], timeout=1800)
-            self.state["transaction"]["cloned"] = True
+            txn["cloned"] = True
             self.record("snapshot", "succeeded")
             self.record("migrate", "started")
-            self.compose(candidate, ["up", "-d", "--wait", "postgres", "redis"])
+            self.database_ready(candidate)
             self.publish(current=candidate_release)
             self.compose(candidate, ["up", "--no-deps", "--force-recreate",
                                      "--exit-code-from", "migrate", "migrate"])
@@ -362,77 +442,98 @@ class Updater:
             self.record("health", "started")
             self.readiness(candidate, reconcile=True)
             self.record("health", "succeeded")
-            self.state["active"] = candidate
-            older = self.state.get("previous")
-            self.state["previous"] = old
             self.record("updated", "succeeded")
-            self.publish()
-            self.state.pop("transaction")
-            self.save()
-            self.marker.unlink(missing_ok=True)
-            self.retire_live_path()
-            if older and older != old and older != candidate:
-                try:
-                    self.remove_generation_volumes(older)
-                except subprocess.SubprocessError:
-                    self.state["retained"] = older
-                    self.record("copy_retained", "succeeded")
+            self.retire(self.state.get("previous"), self.state.pop("failed", None))
+            self.state["active"] = candidate
+            self.state["previous"] = old
+            self.finish()
         except (OSError, ValueError, subprocess.SubprocessError):
             if self.state.get("result") == "started":
                 self.record(self.state["phase"], "failed")
             self.record("update_failed", "failed")
-            if self.state.get("transaction", {}).get("maintenance"):
+            if txn.get("maintenance"):
                 self.recover()
         finally:
-            txn = self.state.get("transaction")
-            if txn and not txn.get("maintenance"):
+            if "transaction" in self.state and not txn.get("maintenance"):
                 self.state.pop("transaction")
                 self.save()
+
+    def slot_due(self, due, scheduled, automatic):
+        """Whether an update time passed since the last look, including while the server was off."""
+        schedule = f"{scheduled} {automatic}"
+        if self.state.get("schedule") != schedule:
+            # A changed schedule starts at its next local time, never right away.
+            self.state.update(schedule=schedule, slot=iso(now().replace(microsecond=0)))
+            self.save()
+            return False
+        if not automatic or not due or due[0] <= self.state["slot"]:
+            return False
+        self.state["slot"] = due[0]
+        self.save()
+        return True
 
     def tick(self):
         txn = self.state.get("transaction")
         if txn:
-            if not self.state.get("restoreRequired"):
-                self.recover() if txn.get("maintenance") else self.state.pop("transaction")
+            if self.state.get("restoreRequired"):
+                return
+            if txn.get("maintenance"):
+                self.recover()
+            else:
+                self.record("interrupted", "failed")
+                self.state.pop("transaction")
                 self.save()
             return
         if self.marker.exists():
             # Crash after committing the healthy generation and before reopening writes.
             self.marker.unlink()
         self.refresh_backup_receipt()
+        self.sweep()
         data = json.loads(self.pg(
             'SELECT json_build_object(\'auto\',"autoUpdate",\'time\',"updateTime",\'request\',"updateRequest")'
             ' FROM "InstanceSettings" WHERE id=1;'
         ))
         due, next_run = latest_due(now().replace(microsecond=0), self.zone, data["time"])
-        candidate = self.state.get("candidate")
-        if data["request"] or not self.state.get("checkedAt") or now() - datetime.fromisoformat(self.state["checkedAt"]) > timedelta(hours=1):
+        scheduled = self.slot_due(due, data["time"], data["auto"])
+        checked = self.state.get("checkedAt")
+        reachable = True
+        if data["request"] or scheduled or not checked or now() - datetime.fromisoformat(checked) > timedelta(hours=1):
             try:
-                candidate = release()
-                if version_tuple(candidate["version"]) <= version_tuple(self.state["active"]["version"]):
-                    candidate = None
+                self.state["releases"] = newer_releases(self.state["active"]["version"])
             except (OSError, ValueError, KeyError):
-                candidate = None
-            self.state["candidate"] = candidate
+                self.state["releases"] = []
+                reachable = False
             self.state["checkedAt"] = iso(now())
             self.save()
-        self.publish(next_run if data["auto"] else None, candidate)
+        releases = [item for item in self.state.get("releases", [])
+                    if version_tuple(item["version"]) > version_tuple(self.state["active"]["version"])]
+        self.publish(next_run if data["auto"] else None, releases[0] if releases else None)
         if data["request"]:
             self.pg('UPDATE "InstanceSettings" SET "updateRequest"=NULL WHERE id=1;')
-        if not candidate or self.state.get("failed") or self.state.get("retained") or (
-            not data["request"] and self.state.get("lastAttempt") == candidate["version"]
-        ):
+        if not data["request"] and not scheduled:
             return
-        if not self.backup_ready():
-            if self.state.get("phase") != "no_backup":
-                self.record("no_backup", "blocked", "backup")
+        if not reachable:
+            self.record("release_unavailable", "blocked")
+        elif releases and not self.backup_ready():
+            self.record("no_backup", "blocked")
+        elif data["request"] and releases:
+            self.update(releases[0], "manual")
+        elif scheduled:
+            candidate = self.automatic_release(releases)
+            if candidate:
+                self.update(candidate, "automatic")
+
+
+def acquire(lock, wait):
+    """The timer gives way to a running command; a person's command waits for a short tick."""
+    for remaining in range(wait, -1, -1):
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return
-        if data["request"]:
-            self.update(candidate, "manual")
-        elif data["auto"] and due and due[0] >= self.state["installedAt"] and self.state.get("lastAutoDate") != due[1]:
-            self.state["lastAutoDate"] = due[1]
-            self.save()
-            self.update(candidate, "automatic")
+        except BlockingIOError:
+            if not remaining:
+                sys.exit("Another Facilitu host operation is running. Try again when it finishes.")
+            time.sleep(1)
 
 
 def main():
@@ -442,7 +543,7 @@ def main():
     options = parser.parse_args()
     os.umask(0o077)
     with (options.root / "update.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        acquire(lock, 0 if options.action == "tick" else 90)
         host = Updater(options.root)
         if options.action == "tick":
             host.tick()
@@ -473,12 +574,9 @@ def main():
         elif options.action == "discard-failed":
             if host.state.get("transaction") or not host.backup_ready() or host.pg("SELECT 1;") != "1":
                 raise ValueError("no_verified_recovery")
-            for field in ("failed", "retained"):
-                saved = host.state.get(field)
-                if saved and saved not in (host.state["active"], host.state.get("previous")):
-                    host.remove_generation_volumes(saved)
-                    host.state.pop(field)
-                    host.save()
+            host.retire(host.state.pop("failed", None))
+            host.save()
+            host.sweep()
             host.publish()
         elif host.state.get("transaction"):
             host.recover()

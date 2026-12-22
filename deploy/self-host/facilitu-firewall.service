@@ -1,5 +1,7 @@
 [Unit]
 Description=Facilitu host firewall rules
+# These restore the image's own rules at boot and would drop ours if they ran later.
+After=netfilter-persistent.service iptables.service ip6tables.service ufw.service
 Before=caddy.service
 
 [Service]

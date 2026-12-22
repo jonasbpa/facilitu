@@ -6,4 +6,5 @@ Requires=docker.service
 [Service]
 Type=oneshot
 UMask=0077
+Environment=HOME=/root
 ExecStart=/usr/local/sbin/facilitu-host tick

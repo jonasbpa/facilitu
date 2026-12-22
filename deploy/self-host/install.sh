@@ -42,8 +42,23 @@ PY
 fi
 
 apt-get update -qq
-apt-get install -y ca-certificates curl python3 git openssl caddy iptables openssh-server
+apt-get install -y ca-certificates curl python3 git openssl caddy iptables iproute2 openssh-server
 install -d -m 0755 /etc/apt/keyrings
+
+# The firewall admits new SSH connections only from the administration network. Stop before
+# locking out the person who is connected right now.
+python3 - "$admin_network" <<'PY'
+import ipaddress, subprocess, sys
+network = ipaddress.IPv4Network(sys.argv[1])
+peers = subprocess.run(['ss', '-Htn', 'state', 'established', '( sport = :22 )'],
+                       check=True, capture_output=True, text=True).stdout.split('\n')
+addresses = []
+for line in filter(None, peers):
+    address = ipaddress.ip_address(line.split()[-1].rsplit(':', 1)[0].strip('[]').split('%')[0])
+    addresses.append(getattr(address, 'ipv4_mapped', None) or address)
+if addresses and not any(address in network for address in addresses):
+    sys.exit('No current SSH connection comes from the administration network. Check ADMIN_IPV4_CIDR.')
+PY
 
 # Keep official package repositories scoped to their own signing keys.
 install_source() {
@@ -108,9 +123,8 @@ if [[ ! -e $root/state.json ]]; then
   if [[ ! -e $root/releases/$version ]]; then
     PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$source_dir python3 - "$root" "$version" <<'PY'
 import pathlib, sys
-from release import release, stage_release
+from release import stage_release
 root, version = sys.argv[1:]
-release(version)
 stage_release(pathlib.Path(root, 'releases', version), version)
 PY
   fi
@@ -164,7 +178,8 @@ if ! grep -Fxq 'import /etc/caddy/facilitu.caddy' /etc/caddy/Caddyfile; then
 fi
 caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1 || { echo 'Invalid Caddy configuration.' >&2; exit 1; }
 systemctl daemon-reload
-systemctl enable --now facilitu-firewall.service
+systemctl enable facilitu-firewall.service
+systemctl restart facilitu-firewall.service
 systemctl enable --now facilitu-support-expire.service
 systemctl enable --now docker caddy
 systemctl reload caddy
