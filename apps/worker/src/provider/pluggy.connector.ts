@@ -408,7 +408,10 @@ export class PluggyConnector implements BankConnector {
     const url = new URL(path, this.options.baseUrl);
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     const credentials = this.options.credentials
-      ? await this.options.credentials()
+      ? await this.options.credentials().catch(() => {
+          // The settings could not be read. The reason is ours, not the provider's, and may be long.
+          throw new ProviderError('PROVIDER_UNAVAILABLE', true);
+        })
       : {
           clientId: this.options.clientId,
           clientSecret: this.options.clientSecret,
