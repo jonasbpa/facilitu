@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 
@@ -45,9 +46,9 @@ def ssh_ports(root):
         for line in run(["sshd", "-T"]).splitlines():
             if match := re.fullmatch(r"port (\d+)|listenaddress .*:(\d+)", line.strip()):
                 ports.add(int(match[1] or match[2]))
-        socket = run(["systemctl", "show", "ssh.socket", "-p", "Listen", "-p", "ActiveState", "-p", "UnitFileState"])
-        if "ActiveState=active" in socket or "UnitFileState=enabled" in socket:
-            ports.update(int(port) for port in re.findall(r":(\d+) \(Stream\)", socket))
+        listening = run(["systemctl", "show", "ssh.socket", "-p", "Listen", "-p", "ActiveState", "-p", "UnitFileState"])
+        if "ActiveState=active" in listening or "UnitFileState=enabled" in listening:
+            ports.update(int(port) for port in re.findall(r":(\d+) \(Stream\)", listening))
         if not ports:
             raise ValueError("unknown_ssh_port")
     except (OSError, ValueError, subprocess.SubprocessError):
@@ -97,6 +98,19 @@ def web_conflict(ports):
     return shared and f"SSH uses port {shared}, which the website needs. Move SSH to another port."
 
 
+def answers(port):
+    """What listens on this port of the server now: "web", "ssh" or None."""
+    try:
+        with socket.create_connection(("127.0.0.1", port), 3) as connection:
+            connection.settimeout(3)
+            # sshd speaks first. A web server answers this even on its HTTPS port.
+            connection.sendall(b"GET / HTTP/1.0\r\n\r\n")
+            start = connection.recv(5)
+    except OSError:
+        return None
+    return {b"HTTP/": "web", b"SSH-2": "ssh"}.get(start)
+
+
 def current_session():
     """Address and port of the SSH connection this command runs in. sudo hides it from the environment."""
     pid = os.getppid()
@@ -139,14 +153,14 @@ def connected_peers(ports):
     return [address(line.split()[-1].rpartition(":")[0]) for line in lines if line.strip()]
 
 
-def rules(allowed, ports):
+def rules(allowed, ports, served=()):
     """The family's rules. SSH is IPv4 only, because the administration network is.
 
-    Without a network or a port, nobody reaches SSH.
+    Without a network or a port, nobody reaches SSH. `served` are the ports where the website answers.
     """
     listed = ",".join(map(str, ports))
-    # A port that SSH uses is never open to everyone, not even one of the website.
-    public = ",".join(str(port) for port in WEB_PORTS if port not in ports)
+    # A port that SSH names is open to everyone only while the website is what answers there.
+    public = ",".join(str(port) for port in WEB_PORTS if port not in ports or port in served)
     established = f"-A {INPUT} -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
     web = [f"-A {INPUT} -p tcp -m multiport --dports {public} -j ACCEPT"] if public else []
     ssh = [
@@ -201,8 +215,8 @@ def has_ipv6():
     return Path("/proc/net/if_inet6").exists()
 
 
-def families(allowed, ports):
-    return [(tool, lines) for tool, lines in rules(allowed, ports).items() if tool == "iptables" or has_ipv6()]
+def families(allowed, ports, served):
+    return [(tool, lines) for tool, lines in rules(allowed, ports, served).items() if tool == "iptables" or has_ipv6()]
 
 
 def plan(tool, lines, booted):
@@ -215,13 +229,13 @@ def plan(tool, lines, booted):
     return transaction([*chains, *lines, *jump_changes(current)]), undo(current)
 
 
-def apply(root, allowed, ports, booted, config=None):
-    """Loads the rules, and saves the configuration that asked for them, or changes neither."""
-    planned = [(tool, *plan(tool, lines, booted)) for tool, lines in families(allowed, ports)]
+def apply(root, allowed, ports, booted, config, changed=False, served=()):
+    """Loads the rules, and saves a changed configuration with them, or changes neither."""
+    planned = [(tool, *plan(tool, lines, booted)) for tool, lines in families(allowed, ports, served)]
     for tool, wanted, _ in planned:
         run([f"{tool}-restore", "-w", "10", "--noflush", "--test"], wanted)
     # A full disk stops here, before any rule changes.
-    staged = stage_json(root / "config.json", config) if config else None
+    staged = stage_json(root / "config.json", config) if changed else None
     done = []
     try:
         for tool, wanted, before in planned:
@@ -236,10 +250,11 @@ def apply(root, allowed, ports, booted, config=None):
             run([f"{tool}-restore", "-w", "10", "--noflush"], before)
         raise
     try:
-        os.replace(stage_json(root / "ssh-ports.json", ports), root / "ssh-ports.json")
+        # For a later run that cannot ask sshd or cannot read the configuration.
+        for name, data in (("ssh-ports.json", ports), ("config.last.json", config)):
+            os.replace(stage_json(root / name, data), root / name)
     except OSError as error:
-        # Only a later boot that cannot ask sshd reads them.
-        print(f"The SSH port was not saved ({type(error).__name__}). Check the free disk space.", file=sys.stderr)
+        print(f"The recovery copies were not saved ({type(error).__name__}). Check the free disk space.", file=sys.stderr)
 
 
 def stage_json(path, data):
@@ -254,21 +269,35 @@ def stage_json(path, data):
     return temporary
 
 
+def read_config(path):
+    config = json.loads(path.read_text())
+    if not isinstance(config, dict) or "timezone" not in config:
+        raise ValueError("invalid_config")
+    return config
+
+
+def saved_network(root):
+    """The saved administration network, from the copy when the configuration cannot say, or None."""
+    for name in ("config.json", "config.last.json"):
+        try:
+            return network(read_config(root / name)["adminNetwork"])
+        except (OSError, KeyError, TypeError, ValueError, SystemExit):
+            pass
+    return None
+
+
 def close(root):
     """After a boot whose rules did not load there is nothing to keep, so whatever can be closed is.
 
     Each family loads by itself. SSH stays with the saved network, or with nobody when that is unknown.
     """
-    try:
-        allowed = network(json.loads((root / "config.json").read_text())["adminNetwork"])
-    except (OSError, KeyError, TypeError, ValueError, SystemExit):
-        allowed = None
+    allowed = saved_network(root)
     try:
         ports = ssh_ports(root)
     except SystemExit:
         ports = []
-    failed = []
-    for tool, lines in families(allowed, ports):
+    failed, served = [], [port for port in WEB_PORTS if port in ports and answers(port) == "web"]
+    for tool, lines in families(allowed, ports, served):
         try:
             run([f"{tool}-restore", "-w", "10", "--noflush"], plan(tool, lines, True)[0])
         except (OSError, subprocess.SubprocessError):
@@ -300,14 +329,22 @@ def main():
     with applied.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            config = json.loads(config_path.read_text())
+            try:
+                config = read_config(config_path)
+            except (OSError, ValueError):
+                if options.action != "set-admin":
+                    raise
+                # Saving the new address repairs the file.
+                config = read_config(options.root / "config.last.json")
             allowed = network(options.network or "" if options.action == "set-admin" else config["adminNetwork"])
             ports = ssh_ports(options.root)
             # From the provider's console there is no SSH session, which is the way back in.
             guard(allowed if options.action == "set-admin" else None, ports, current_session())
             if options.action == "set-admin":
                 config["adminNetwork"] = str(allowed)
-            apply(options.root, allowed, ports, booted, config if options.action == "set-admin" else None)
+            shared = {port: answers(port) for port in WEB_PORTS if port in ports}
+            served = [port for port, found in shared.items() if found == "web"]
+            apply(options.root, allowed, ports, booted, config, options.action == "set-admin", served)
         except BaseException as error:
             if booted:
                 applied.unlink()
@@ -316,11 +353,20 @@ def main():
                     sys.exit(f"The firewall rules did not load ({reason}). {close(options.root)} "
                              "Fix the cause, then run: sudo facilitu-host firewall")
             raise
-        if conflict := web_conflict(ports):
+        if served:
+            print(f"The SSH settings also name port {' and '.join(map(str, served))}, where the website answers. "
+                  "It stays open to everyone. Remove it from the SSH settings.", file=sys.stderr)
+        if conflict := web_conflict([port for port in ports if port not in served]):
             print(f"{conflict} Until then only the administration address reaches it.", file=sys.stderr)
+        # Nobody answers yet, as during a boot. The updater runs this again until someone does.
+        undecided = None in shared.values()
+        if undecided:
+            applied.unlink()
         if options.action == "set-admin":
             print(f"SSH now accepts connections from {allowed}. Change the provider's firewall to match, "
                   "and test a second connection before closing this one.")
+        elif undecided:
+            sys.exit("Nothing answers on that port yet, so this is checked again in a minute.")
 
 
 if __name__ == "__main__":

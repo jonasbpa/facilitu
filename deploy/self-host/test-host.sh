@@ -164,6 +164,24 @@ python3 -m http.server --bind :: 443 >/dev/null 2>&1 &
 web=$!
 sleep 1
 check 'the website is open again on that port' reach $stranger 443
+server 2222 443
+check 'a port SSH names but the website holds is reported' says 'where the website answers' facilitu-host firewall
+check 'and stays open to everyone' reach $stranger 443
+check 'over IPv6 too' reach fd09::5 443 fd09::1
+check 'while SSH stays limited on its own port' refuse reach $stranger 2222
+kill $web
+wait $web 2>/dev/null || true
+check 'with nobody on the port, the firewall does not report success' refuse facilitu-host firewall
+check 'closes it to strangers' says REJECT iptables -S FACILITU_INPUT
+check 'which the public rule no longer names' refuse grep -q '443 -j ACCEPT' <(iptables -S FACILITU_INPUT | grep -v -- ' -s ')
+check 'and leaves the check to the next minute' refuse ls /run/facilitu-firewall.lock
+python3 -m http.server --bind :: 443 >/dev/null 2>&1 &
+web=$!
+sleep 1
+check 'which opens it once the website answers' facilitu-host firewall
+check 'to everyone' reach $stranger 443
+server 2222
+facilitu-host firewall
 
 echo '--- Full disk'
 # The saved files live on a file system without a free block.
@@ -196,7 +214,17 @@ boot() { # as after a restart: no rules, no marker
 boot
 cp "$root/config.json" /tmp/config.json
 echo '{"adminNet' >"$root/config.json"
-check 'a damaged configuration is reported' says 'SSH accepts connections from no address' facilitu-host firewall
+check 'a damaged configuration still fails' refuse facilitu-host firewall
+check 'but the administrator gets in, from the last address in use' reach $admin 2222
+check 'and a stranger does not' refuse reach $stranger 2222
+check 'the console can change the address' facilitu-host set-admin-network 10.9.3.5/32
+check 'which repairs the file' grep -q '"timezone": "America/Sao_Paulo"' "$root/config.json"
+check 'and moves SSH' reach $stranger 2222
+facilitu-host set-admin-network 10.9.1.0/24 >/dev/null
+boot
+rm "$root/config.last.json"
+echo '{"adminNet' >"$root/config.json"
+check 'without a copy it is reported' says 'SSH accepts connections from no address' facilitu-host firewall
 boot
 check 'as a failure' refuse facilitu-host firewall
 check 'SSH is closed to a stranger' refuse reach $stranger 2222

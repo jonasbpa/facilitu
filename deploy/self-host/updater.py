@@ -94,6 +94,13 @@ def latest_due(instant, zone, scheduled):
     return previous, next_run
 
 
+def read_config(path):
+    config = json.loads(path.read_text())
+    if not isinstance(config, dict) or not {"project", "timezone"} <= config.keys():
+        raise ValueError("invalid_config")
+    return config
+
+
 class Updater:
     def __init__(self, root):
         self.root = root
@@ -105,7 +112,7 @@ class Updater:
         self.firewall_loaded = Path("/run/facilitu-firewall.lock")
         self.host_files = int(os.environ.get("FACILITU_HOST_FILES", "0"))
         self.state = json.loads(self.state_path.read_text())
-        self.config = json.loads((root / "config.json").read_text())
+        self.config = self.load_config()
         self.zone = ZoneInfo(self.config["timezone"])
         self.project = self.config["project"]
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,35}", self.project):
@@ -113,6 +120,24 @@ class Updater:
         if "liveToken" not in self.state:
             self.state["liveToken"] = secrets.token_hex(24)
             self.save()
+
+    def load_config(self):
+        """The configuration, or the copy firewall.py keeps of it. The copy also replaces a damaged file."""
+        path, copy = self.root / "config.json", self.root / "config.last.json"
+        try:
+            return read_config(path)
+        except (OSError, ValueError):
+            try:
+                config = read_config(copy)
+            except (OSError, ValueError):
+                raise ValueError("config_unreadable") from None
+        try:
+            if path.exists():
+                shutil.copyfile(path, self.root / "config.damaged.json")
+            atomic_json(path, config)
+        except OSError:
+            pass  # A full disk: the copy still serves this run.
+        return config
 
     def save(self):
         atomic_json(self.state_path, self.state)
@@ -868,6 +893,7 @@ def main():
             # Read again: the administration network may have changed during the backup.
             host.config = {**json.loads((host.root / "config.json").read_text()), "backupEnabled": True}
             atomic_json(host.root / "config.json", host.config)
+            atomic_json(host.root / "config.last.json", host.config)
             host.publish()
         elif options.action == "restore":
             if not options.target:

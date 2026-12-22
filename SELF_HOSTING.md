@@ -86,7 +86,21 @@ The host accepts HTTP and HTTPS from anywhere and SSH only from the administrati
 
 At boot there are no previous rules to keep. If the rules cannot load then, the host closes what it can: the website stays open and SSH accepts only the saved administration address, or no address when that cannot be read. The provider's console is then the way in. If one address family takes no rules at all, SSH still starts and only the provider's firewall limits it there. Either way the history shows **Regras de firewall não aplicadas**, the host tries again every minute, and with `HC_PING_URL` in `backup.env` a failed retry is reported there once. `sudo systemctl status facilitu-firewall` shows the reason.
 
-SSH cannot share ports 80 and 443 with the website. The installer refuses such a server. If SSH moves to one of them later, the firewall keeps that port for the administration address and closes it to everyone else.
+The address and the other settings of the installer are in `/var/lib/facilitu/config.json`. Each time the rules load, the host keeps a copy in `config.last.json`. If the file is damaged or missing, SSH stays with the address in the copy, and the updater puts the copy in its place and keeps what was there as `config.damaged.json`. If the copy cannot be read either, SSH closes to everyone and the updater stops, so the panel shows no updater and the history gets no new entries. From the provider's console, write the file again with your values and run `sudo facilitu-host firewall`:
+
+```json
+{
+  "host": "app.example.com",
+  "project": "facilitu",
+  "adminNetwork": "203.0.113.7/32",
+  "timezone": "America/Sao_Paulo",
+  "backupEnabled": false
+}
+```
+
+If backups were on, run `sudo facilitu-host backup` afterwards.
+
+SSH cannot share ports 80 and 443 with the website. The installer refuses such a server. If SSH moves to one of them later, the firewall keeps that port for the administration address and closes it to everyone else. A port that the SSH settings only name, while the website is what answers there, stays open. Remove it from the SSH settings, because SSH could take it after a restart.
 
 - After changing the SSH port, run `sudo facilitu-host firewall` before closing your session.
 - `sudo facilitu-host set-admin-network CIDR` changes the administration address. It refuses an address that would lock out the SSH session it runs in. If your address already changed, run it from the provider's console, where there is no SSH session, and update the provider's firewall too.

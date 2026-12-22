@@ -577,6 +577,34 @@ class StateTest(unittest.TestCase):
                 self.host.firewall_loaded.touch()  # sudo facilitu-host firewall
                 self.host.tick()
 
+    def test_reports_and_repairs_a_damaged_configuration(self):
+        good = json.loads((self.root / "config.json").read_text())
+        for damaged in ('{"adminNet', "[]", "{}", None):
+            with self.subTest(damaged):
+                (self.root / "events.json").unlink(missing_ok=True)
+                updater.atomic_json(self.root / "config.last.json", good)
+                (self.root / "config.json").unlink()
+                if damaged is not None:
+                    (self.root / "config.json").write_text(damaged)
+                host = FakeHost(self.root, self.clock)
+                host.firewall_loaded.unlink()
+                host.fail = lambda text: "facilitu-firewall" in text
+                with patch.object(host, "alert") as alert:
+                    host.tick()
+                alert.assert_called_once()
+                self.assertEqual(self.codes().count("firewall"), 1)
+                self.assertEqual(json.loads((self.root / "config.json").read_text()), good)
+                if damaged is not None:
+                    self.assertEqual((self.root / "config.damaged.json").read_text(), damaged)
+                host.fail = None
+                host.firewall_loaded.touch()
+                host.tick()
+
+    def test_a_damaged_configuration_without_a_copy_stops_the_updater(self):
+        (self.root / "config.json").write_text('{"adminNet')
+        with self.assertRaises(ValueError):
+            FakeHost(self.root, self.clock)
+
     def test_redis_asks_for_a_password_only_where_one_was_generated(self):
         overlay = self.root / "releases" / "1.0.0" / "self-host" / "compose.host.yml"
         overlay.touch()

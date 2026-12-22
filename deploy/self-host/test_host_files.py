@@ -36,6 +36,8 @@ class FirewallTest(unittest.TestCase):
         self.assertEqual([line for line in lines if "443" in line and "ACCEPT" in line], [
             "-A FACILITU_INPUT -s 203.0.113.0/24 -p tcp -m multiport --dports 22,443 -j ACCEPT",
         ])
+        served = firewall.rules(ADMIN, [22, 443], [443])["iptables"]
+        self.assertIn("-A FACILITU_INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT", served)
         self.assertFalse(any("443" in line for line in firewall.rules(ADMIN, [443])["ip6tables"]))
         self.assertFalse(any("multiport" in line for line in firewall.rules(ADMIN, [80, 443])["ip6tables"]))
 
@@ -58,7 +60,7 @@ class FirewallTest(unittest.TestCase):
                 patch.object(firewall, "run", lambda args, stdin=None: "--test" in args or loaded.append((args[0], stdin))), \
                 patch.object(firewall.os, "replace", side_effect=OSError):
             with self.assertRaises(OSError):
-                firewall.apply(Path(folder), ADMIN, [22], False, {"adminNetwork": str(ADMIN)})
+                firewall.apply(Path(folder), ADMIN, [22], False, {"adminNetwork": str(ADMIN)}, changed=True)
             self.assertEqual(list(Path(folder).iterdir()), [])
         self.assertEqual([tool for tool, _ in loaded], ["iptables-restore", "ip6tables-restore"] * 2)
         self.assertEqual([lines for _, lines in loaded[2:]], [firewall.undo([])] * 2)
