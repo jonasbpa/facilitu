@@ -76,5 +76,10 @@ jobs:
       - name: Format
         run: pnpm format:check
 
+      - name: Self-host updater checks
+        run: |
+          for script in deploy/self-host/*.sh; do bash -n "$script"; done
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deploy/self-host -p test_updater.py
+
       - name: Lint, type-check, test, build
         run: pnpm turbo run lint typecheck test build --cache-dir=.turbo/cache

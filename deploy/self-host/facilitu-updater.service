@@ -1,0 +1,9 @@
+[Unit]
+Description=Check and apply verified Facilitu updates
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/local/sbin/facilitu-host tick

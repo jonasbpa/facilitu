@@ -1,0 +1,11 @@
+[Unit]
+Description=Facilitu host firewall rules
+Before=caddy.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/facilitu/firewall
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

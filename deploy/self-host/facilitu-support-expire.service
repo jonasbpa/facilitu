@@ -1,0 +1,12 @@
+[Unit]
+Description=Revoke Facilitu support access at boot
+After=facilitu-firewall.service
+Before=ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/facilitu-host revoke-support
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

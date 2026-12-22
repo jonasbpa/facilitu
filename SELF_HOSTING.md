@@ -2,6 +2,36 @@
 
 Run your own instance on a Linux host (amd64 or arm64) with Docker Engine and Compose v2 (including `--wait`). Choose an HTTPS origin such as `https://app.example.com`. Manual accounts and OFX/CSV imports work immediately. You can configure bank sync, the assistant, mail and push separately.
 
+## Ubuntu installer and instance settings
+
+Use the [installer checklist](docs/friend-installer.md) and [server owner checklist](docs/friend-setup.md) for a dedicated Ubuntu 24.04 server. The primary option is an OCI Pay As You Go tenancy with a Brazilian home region. Use an eligible A1 Flex VM with 2 OCPUs, 12 GB RAM and a 50 GB boot volume when the tenancy has room in its allowance. A plain Ubuntu amd64 or arm64 VPS uses the same stack. Set an OCI budget alert and review actual usage. If you use `x.jonasbpa.dev`, whoever controls its DNS can redirect the hostname, remove it, or use control of that name to obtain a certificate.
+
+Run the installer from a trusted published release that includes `deploy/self-host/install.sh`. It installs Docker, Caddy and GitHub CLI from their package sources, configures an IPv4 host firewall, and generates secrets on the server, including the Web Push key pair. It keeps those secrets and the selected release when rerun. Use SSH and the provider firewall from the administration address you supplied. Keep the TLS endpoint and server login under your control.
+
+```sh
+sudo bash deploy/self-host/install.sh app.example.com X.Y.Z ADMIN_IPV4_CIDR America/Sao_Paulo
+```
+
+Read the setup code privately on the server from `/var/lib/facilitu/bootstrap-token` and use **Criar conta**. The first account established with the setup code becomes the **instance owner**, separate from roles in any household. After signing in, run `sudo facilitu-host finish-setup`. The installer installs no native mobile app. Use the installable web app on desktop, Android or iPhone. On iPhone add the app to the Home Screen before enabling Web Push. Use **Configurações → Notificações** to enable and test each browser separately. A push provider accepting the test confirms submission. Check the device's system notification center for delivery.
+
+In **Configurações → Instância**, enter Pluggy and optionally Resend credentials. The complete saved credentials override the corresponding environment settings. Selecting **Usar configuração do servidor** removes the saved override. Secrets are write-only and use the dedicated `INSTANCE_CONFIG_KEY` shared by the API and worker. Lose this key and you must re-enter Pluggy and Resend credentials. Financial data remains intact. The household's assistant settings and `AI_KEY_SECRET` are separate. Preserve the instance configuration securely along with backup recovery material.
+
+For an existing installation with users, the operator must explicitly assign the owner once, after applying the migration. Substitute the existing user's ID locally. From the deployment directory on the server, using the existing Compose invocation:
+
+```sh
+docker compose exec -T postgres sh -c 'exec psql -X -v ON_ERROR_STOP=1 -v owner_id="$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh '<existing-user-uuid>' < /path/to/release/deploy/self-host/assign-owner.sql
+```
+
+### Updates and support access
+
+The Ubuntu installer creates a host-only updater. The web panel requests an update and shows its status when the host agent is present. Instances deployed by another method use their existing deployment workflow. The updater uses the official release, verifies the four image attestations anonymously using GitHub CLI and pulls by verified digest. It stages the updater and Compose files from the same attested release commit. Automatic updates are on by default at 03:00 in the chosen timezone, after a release has been available for three days. Choose a different time or disable automatic updates in the panel. The timer checks once per local date and processes a missed time when it next runs. To mark an urgent release, maintainers can include `deploy/self-host/urgent-security-release` containing that release's exact version in the attested source commit.
+
+To enable scheduled encrypted database backups on an installed host, fill `/var/lib/facilitu/backup.env` following [Backups](#backups), using a private store and an age recipient you control. Keep your age identity offline. Run `sudo facilitu-host backup` to start the backup service and verify the first backup. Securely keep `/var/lib/facilitu/instance.env` and the backup configuration, and test [restore](#restore) on an isolated host. The backup decryption identity stays with the person. Sender credentials, secrets and Web Push keys in the host configuration survive updates and need to be recovered separately after server loss.
+
+An update checks disk space, verifies an off-host backup and stops incoming writes while copying PostgreSQL and Redis to private candidate volumes. It migrates the PostgreSQL copy, starts the release and checks health. If the candidate fails, the prior application and unmodified data and queue volumes are restored to service before writes resume. The host retains a bounded, redacted update journal and can import it after database recovery. Automatic updates skip an already failed release. If recovery fails, the site remains in maintenance and the host retains the recovery volumes. After correcting the problem, run `sudo facilitu-host recover` once. If the original volume is unavailable, follow [Restore](#restore) in a fresh isolated PostgreSQL cluster first and have the operator review the host journal and configured volume before reopening the site. Once recovery is verified and there is an independently verified backup, `sudo facilitu-host discard-failed` deletes the failed candidate volumes. The active and prior recoverable generations are protected. When the site returns, the worker reconciles bank connections. Review Pluggy's delivery history for missed deletion events that may require redelivery and confirm any external notifications sent before recovery.
+
+Grant temporary SSH access with `sudo facilitu-host grant-support <public-key-file> <source-ipv4-cidr>` and the corresponding temporary cloud security rule. To end support, run `sudo facilitu-host revoke-support` and remove the provider rule. Keep backup identities and provider credentials private.
+
 ## Configure
 
 Download or clone a [release](https://github.com/jonasbpa/facilitu/releases/latest). Use that release's Compose files and environment template. From its directory, run:
