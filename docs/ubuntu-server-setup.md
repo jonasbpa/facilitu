@@ -55,7 +55,7 @@ No DNS do seu domínio, crie um registro do tipo **A** com o nome escolhido, por
    ssh -i CAMINHO_DA_CHAVE_PRIVADA ubuntu@IP_DO_SERVIDOR
    ```
 
-2. Crie uma senha para o usuário `ubuntu` e guarde-a no gerenciador. Ela serve para entrar pelo console do provedor se o SSH falhar. Pela internet, continua valendo só a chave.
+2. Crie uma senha para o usuário `ubuntu` e guarde-a no gerenciador. Ela serve para entrar pelo console do provedor se o SSH falhar. Nas imagens oficiais do Ubuntu para nuvem, o SSH aceita só a chave. Em outras, ele pode aceitar também senhas. Nesse caso, o instalador avisa no final e mostra como deixar só a chave.
 
    ```sh
    sudo passwd ubuntu

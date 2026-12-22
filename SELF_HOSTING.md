@@ -82,7 +82,7 @@ After losing the whole server, install on the new one with your saved `instance.
 
 ### Host firewall
 
-The host accepts HTTP and HTTPS from anywhere and SSH only from the administration address, on every port the running `sshd` configuration names. The rules cover IPv4 and IPv6, load at boot before the network and Docker, and change together or not at all. When they cannot be applied, the previous ones stay and the history records it. Connections already open are kept. The installer never edits your SSH settings, and other firewall rules stay in place after its own.
+The host accepts HTTP and HTTPS from anywhere and SSH only from the administration address, on every port the running `sshd` configuration names. The rules cover IPv4 and IPv6, load at boot before the network and Docker, and change together or not at all. When they cannot be applied, the previous ones stay and the history records it. Connections already open are kept. The installer never edits your SSH settings, but it warns at the end when SSH accepts passwords. Other firewall rules stay in place after its own.
 
 At boot there are no previous rules to keep. If the rules cannot load then, the host closes what it can: the website stays open and SSH accepts only the saved administration address, or no address when that cannot be read. The provider's console is then the way in. If one address family takes no rules at all, SSH still starts and only the provider's firewall limits it there. Either way the history shows **Regras de firewall não aplicadas**, the host tries again every minute, and with `HC_PING_URL` in `backup.env` a failed retry is reported there once. `sudo systemctl status facilitu-firewall` shows the reason.
 

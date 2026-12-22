@@ -33,7 +33,7 @@ case "$1" in
   show) echo "Listen=0.0.0.0:$(cat /tmp/socket-port 2>/dev/null || echo 22) (Stream)"; echo UnitFileState=enabled ;;
   is-active) [[ $* == *ssh.service ]] ;;
   is-enabled) exit 1 ;;
-  reload) pkill -HUP -xo sshd; sleep 0.5 ;;
+  reload | try-reload-or-restart) pkill -HUP -xo sshd; sleep 0.5 ;;
   restart) [[ $2 != facilitu-firewall.service ]] || exec python3 /var/lib/facilitu/current/self-host/firewall.py apply ;;
 esac
 STUB
@@ -313,6 +313,31 @@ check 'a later run with another address names the command' says 'set-admin-netwo
 sed -i '/^AI_KEY_SECRET/d' "$root/instance.env"
 "${install[@]}" right.example.com 1.0.0 10.9.1.0/24 >/tmp/install 2>&1 || true
 check 'an older server gets the assistant secret' grep -q '^AI_KEY_SECRET=' "$root/instance.env"
+
+echo '--- SSH passwords'
+# Stands in for the application, so that the installer reaches its end.
+echo 'pass' >"$root/releases/1.0.0/self-host/updater.py"
+finish() { "${install[@]}" right.example.com 1.0.0 10.9.1.0/24; }
+sign_in() { printf 'PasswordAuthentication %s\nKbdInteractiveAuthentication %s\n' "$1" "$2" >/etc/ssh/sshd_config.d/20-sign-in.conf; }
+warning='SSH on this server accepts passwords'
+sign_in yes no
+sha256sum /etc/ssh/sshd_config /etc/ssh/sshd_config.d/* >/tmp/ssh-files
+check 'the installer warns about passwords' says "$warning" finish
+check 'and still finishes' finish
+check 'without changing the SSH settings' diff /tmp/ssh-files <(sha256sum /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*)
+sign_in no yes
+check 'keyboard-interactive counts too' says "$warning" finish
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nMatch User operator\nPasswordAuthentication yes\n' \
+  >/etc/ssh/sshd_config.d/20-sign-in.conf
+check 'and so does a rule for the person who installs' says "$warning" env SUDO_USER=operator "${install[@]}" \
+  right.example.com 1.0.0 10.9.1.0/24
+sign_in yes yes
+finish >/tmp/warned 2>&1
+sed -n 's/^  sudo //p' /tmp/warned >/tmp/advice
+check 'its advice runs' bash -ec '[[ -s /tmp/advice ]]; . /tmp/advice'
+check 'and ends the warning' bash -c "! grep -q '$warning' <<<\"\$(${install[*]} right.example.com 1.0.0 10.9.1.0/24 2>&1)\""
+check 'the key still signs in' login $admin 2222 root true
+rm /etc/ssh/sshd_config.d/00-keys-only.conf /etc/ssh/sshd_config.d/20-sign-in.conf
 
 echo '--- Host files'
 sed -i 's/HOST_FILES=1$/HOST_FILES=2/' "$root/releases/1.0.0/self-host/facilitu-host"

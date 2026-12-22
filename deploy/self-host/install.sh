@@ -206,5 +206,7 @@ systemctl enable --now caddy
 systemctl reload caddy
 facilitu-host start
 systemctl enable --now facilitu-updater.timer
+# Last, so that it is not lost among the messages above.
+PYTHONDONTWRITEBYTECODE=1 python3 "$source_dir/firewall.py" passwords "$admin_network"
 printf 'Open https://%s. The first-account setup code is in %s/bootstrap-token (root only).\n' "$host" "$root"
 echo 'Once signed in, run sudo facilitu-host finish-setup to remove the bootstrap code.'

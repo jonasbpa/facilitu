@@ -60,6 +60,37 @@ def ssh_ports(root):
     return sorted(ports)
 
 
+def accepts_passwords(settings):
+    """Whether these settings, as sshd -T prints them, let someone in with a password alone."""
+    values = dict(line.lower().split(" ", 1) for line in settings.splitlines() if " " in line)
+    ways = {"password": values.get("passwordauthentication") == "yes",
+            "keyboard-interactive": values.get("kbdinteractiveauthentication") == "yes"}
+    methods = values.get("authenticationmethods", "any").strip()
+    if methods == "any":
+        return any(ways.values())
+    # Each list names every step of one way in, such as publickey,password.
+    return any(all(ways.get(step.split(":")[0]) for step in way.split(",")) for way in methods.split())
+
+
+def password_warning(allowed):
+    """What to say when the person who installs could sign in with a password, or nothing."""
+    # The settings can differ by user and address.
+    source = f"user={os.environ.get('SUDO_USER') or 'root'},host=admin,addr={allowed.network_address}"
+    try:
+        if not accepts_passwords(run(["sshd", "-T", "-C", source])):
+            return ""
+    except (OSError, subprocess.SubprocessError):
+        return "WARNING: the SSH settings could not be read. Check if SSH accepts passwords: sudo sshd -T"
+    return """
+WARNING: SSH on this server accepts passwords. The firewall limits SSH to the administration
+address, but without its rules anyone could try to guess one. Nothing was changed.
+To accept only keys, first check that you sign in with a key, then run:
+  sudo sh -c 'printf "PasswordAuthentication no\\nKbdInteractiveAuthentication no\\n" >/etc/ssh/sshd_config.d/00-keys-only.conf'
+  sudo sh -c 'sshd -t && systemctl try-reload-or-restart ssh'
+Test a new connection before closing this one. Passwords keep working on the provider's console.
+"""
+
+
 def web_conflict(ports):
     """What to say when SSH uses a port of the website, or nothing."""
     shared = " and ".join(str(port) for port in ports if port in WEB_PORTS)
@@ -249,10 +280,14 @@ def close(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("apply", "check", "set-admin"))
+    parser.add_argument("action", choices=("apply", "check", "set-admin", "passwords"))
     parser.add_argument("network", nargs="?")
     parser.add_argument("--root", type=Path, default=Path("/var/lib/facilitu"))
     options = parser.parse_args()
+    if options.action == "passwords":
+        if warning := password_warning(network(options.network or "")):
+            print(warning, file=sys.stderr)
+        return
     if options.action == "check":
         allowed, ports = network(options.network or ""), ssh_ports(options.root)
         guard(allowed, ports, current_session(), connected_peers(ports))

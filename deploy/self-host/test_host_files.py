@@ -63,6 +63,18 @@ class FirewallTest(unittest.TestCase):
         self.assertEqual([tool for tool, _ in loaded], ["iptables-restore", "ip6tables-restore"] * 2)
         self.assertEqual([lines for _, lines in loaded[2:]], [firewall.undo([])] * 2)
 
+    def test_finds_every_way_to_sign_in_with_a_password(self):
+        def accepts(password="no", keyboard="no", methods="any"):
+            return firewall.accepts_passwords(f"port 22\npasswordauthentication {password}\n"
+                                              f"kbdinteractiveauthentication {keyboard}\nauthenticationmethods {methods}\n")
+        self.assertFalse(accepts())
+        self.assertTrue(accepts(password="yes"))
+        self.assertTrue(accepts(keyboard="yes"))
+        self.assertTrue(accepts(password="yes", methods="publickey,password password"))
+        self.assertTrue(accepts(keyboard="yes", methods="keyboard-interactive:pam"))
+        self.assertFalse(accepts(password="yes", keyboard="yes", methods="publickey,password"))
+        self.assertFalse(accepts(keyboard="yes", methods="password"))
+
     def test_puts_its_jumps_first_once(self):
         ours = ["-A INPUT -j FACILITU_INPUT", "-A OUTPUT -j FACILITU_OUTPUT"]
         self.assertEqual(firewall.jump_changes(ours), [])
