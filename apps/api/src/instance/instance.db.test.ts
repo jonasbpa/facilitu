@@ -193,7 +193,10 @@ describe.skipIf(!hasServices)('instance administration', () => {
       (await owner.request('PUT', '/api/instance/schedule', { autoUpdate: false, time: '02:30' }))
         .status,
     ).toBe(204);
-    expect((await owner.request('POST', '/api/instance/update')).status).toBe(204);
+    const updates = await Promise.all(
+      Array.from({ length: 8 }, () => owner.request('POST', '/api/instance/update')),
+    );
+    expect(updates.map((update) => update.status)).toEqual(Array(8).fill(204));
     expect((await owner.request('POST', '/api/instance/update')).status).toBe(204);
     expect(await test.prisma.instanceEvent.count({ where: { code: 'update_request' } })).toBe(1);
     expect(instanceStatusSchema.parse((await owner.get('/api/instance')).body)).toMatchObject({
