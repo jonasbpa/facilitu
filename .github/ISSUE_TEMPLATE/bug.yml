@@ -14,7 +14,7 @@ body:
     id: version
     attributes:
       label: Facilitu version / Versão do Facilitu
-      placeholder: v0.1.1
+      placeholder: v0.3.0
     validations:
       required: true
   - type: input

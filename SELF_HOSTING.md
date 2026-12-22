@@ -4,9 +4,9 @@ Run your own instance on a Linux host (amd64 or arm64) with Docker Engine and Co
 
 ## Ubuntu installer and instance settings
 
-For a dedicated Ubuntu 24.04 server, follow the [step-by-step guide](docs/friend-setup.md) (in Portuguese, for people who have never run a server). Helpers have a [checklist](docs/friend-installer.md). The primary option is an OCI Pay As You Go tenancy with a Brazilian home region. Use an eligible A1 Flex VM with 2 OCPUs, 12 GB RAM and a 50 GB boot volume when the tenancy has room in its allowance. A plain Ubuntu amd64 or arm64 VPS uses the same stack. Set an OCI budget alert and review actual usage. If you use `x.jonasbpa.dev`, whoever controls its DNS can redirect the hostname, remove it, or use control of that name to obtain a certificate.
+For a dedicated Ubuntu 24.04 server (amd64 or arm64), follow the [step-by-step guide](docs/ubuntu-server-setup.md) (in Portuguese) and the [checklist](docs/ubuntu-server-checklist.md). The guide uses an OCI Pay As You Go tenancy with a Brazilian home region as its example: an A1 Flex VM with 2 OCPUs, 12 GB RAM and a 50 GB boot volume. OCI bills usage above the free allowance. Any other Ubuntu VPS runs the same stack. The installer has not been tested on a real OCI ARM64 server yet.
 
-Run the installer from a trusted published release that includes `deploy/self-host/install.sh`. It installs Docker, Caddy and GitHub CLI from their package sources, configures the [host firewall](#host-firewall), and generates secrets on the server, including the Web Push key pair and passwords for PostgreSQL and Redis. Until the first install finishes, a rerun uses the arguments you give it and keeps the secrets. Allow SSH in the provider firewall from the same administration address. Keep the TLS endpoint and server login under your control.
+Run the installer from a published release that includes `deploy/self-host/install.sh`. It installs Docker, Caddy and GitHub CLI from their package sources, configures the [host firewall](#host-firewall), and generates secrets on the server, including the Web Push key pair and passwords for PostgreSQL and Redis. Until the first install finishes, a rerun uses the arguments you give it and keeps the secrets. Allow SSH in the provider firewall from the same administration address.
 
 ```sh
 sudo bash deploy/self-host/install.sh app.example.com X.Y.Z ADMIN_IPV4_CIDR America/Sao_Paulo
@@ -89,11 +89,11 @@ The host accepts HTTP and HTTPS from anywhere and SSH only from the administrati
 
 ### Support access
 
-There are two ways to let someone help, with very different exposure.
+`sudo facilitu-host grant-support <public-key-file> <source-ipv4-cidr>` opens the `facilitu-support` account for one hour. Open SSH for the same address in the provider firewall. The account has no `sudo`, cannot read the secrets, and cannot start any network connection, including to Redis, PostgreSQL, the app ports and the container networks. It can look at the system as any local user can, so it helps with diagnosis and not with repairs.
 
-**Limited access.** `sudo facilitu-host grant-support <public-key-file> <source-ipv4-cidr>` opens the `facilitu-support` account for one hour, with the corresponding temporary cloud security rule. It has no `sudo`, cannot read the secrets, and cannot start any network connection, including to Redis, PostgreSQL, the app ports and the container networks. It can look at the system as any local user can, so it helps with diagnosis and not with repairs. Access ends after one hour or at the next reboot. To end it sooner, run `sudo facilitu-host revoke-support`. Revoking ends every process, removes the key, scheduled jobs, account and home, and reports anything it could not remove. Remove the provider rule yourself.
+Access ends after one hour or at the next reboot. To end it sooner, run `sudo facilitu-host revoke-support`. Revoking ends every process, removes the key, scheduled jobs, account and home, and reports anything it could not remove. Remove the provider rule yourself.
 
-**Full administrator help.** Anyone with `sudo`, Docker access or an administrator's SSH key can read and change everything: financial data, provider credentials, backup credentials and the server itself. No setting limits that, and nothing can prove afterwards what was done or left behind. Prefer sharing your screen while you type the commands. If you stop trusting someone who had this access, rotate the provider and storage credentials and move to a new server.
+The time limit covers only this account. A key you add to an administrator account stays valid until you remove it.
 
 ## Configure
 
@@ -108,16 +108,16 @@ Set `APP_ORIGIN` to your HTTPS origin. Generate separate `POSTGRES_PASSWORD`, `A
 
 ### Run a released version
 
-Each [release](https://github.com/jonasbpa/facilitu/releases) publishes the `api`, `worker`, `migrate` and `web` images for `linux/amd64` and `linux/arm64`. The packages are public. Use their version tags (for example `0.1.1`), which match the Git tag without the leading `v`. After image publishing finishes, the **Container images** section of the release notes lists pull commands, digests, platforms and build provenance. [API](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-api) · [Worker](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-worker) · [Migrate](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-migrate) · [Web](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-web)
+Each [release](https://github.com/jonasbpa/facilitu/releases) publishes the `api`, `worker`, `migrate` and `web` images for `linux/amd64` and `linux/arm64`. The packages are public. Use their version tags (for example `0.3.0`), which match the Git tag without the leading `v`. After image publishing finishes, the **Container images** section of the release notes lists pull commands, digests, platforms and build provenance. [API](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-api) · [Worker](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-worker) · [Migrate](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-migrate) · [Web](https://github.com/jonasbpa/facilitu/pkgs/container/facilitu-web)
 
-For v0.1.1, set `FACILITU_VERSION=0.1.1` in `.env`. Use the v0.1.1 source archive or matching Git tag, then pull and start:
+For v0.3.0, set `FACILITU_VERSION=0.3.0` in `.env`. Use the v0.3.0 source archive or matching Git tag, then pull and start:
 
 ```sh
 docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml pull
 docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.yml up -d --wait api worker web
 ```
 
-You can verify image provenance with `gh attestation verify oci://ghcr.io/jonasbpa/facilitu-api:0.1.1 --repo jonasbpa/facilitu`. If GHCR returns `denied` on public packages, try again with a clean Docker CLI config or fix stale credentials for `ghcr.io`.
+You can verify image provenance with `gh attestation verify oci://ghcr.io/jonasbpa/facilitu-api:0.3.0 --repo jonasbpa/facilitu`. If GHCR returns `denied` on public packages, try again with a clean Docker CLI config or fix stale credentials for `ghcr.io`.
 
 ### Build from your checkout
 
@@ -129,7 +129,7 @@ docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.self-host
 
 ### What Compose runs
 
-Compose starts PostgreSQL and Redis, runs migrations, and waits for the API, worker and web services. The API and web ports bind to loopback, and the data services live on an internal network. Redis has no password by default, because only the app containers reach that network. Any user who can open connections from the host can reach it too, so do not give shell access to people you do not trust with the data. The Ubuntu installer sets a password on new servers through `deploy/self-host/compose.host.yml`.
+Compose starts PostgreSQL and Redis, runs migrations, and waits for the API, worker and web services. The API and web ports bind to loopback, and the data services live on an internal network. Redis has no password by default, because that network is not exposed outside the host. Any local user on the host can still connect to it. The Ubuntu installer sets a password on new servers through `deploy/self-host/compose.host.yml`.
 
 ## Serve HTTPS
 
@@ -151,7 +151,7 @@ app.example.com {
 }
 ```
 
-The web container sends its own Content Security Policy and other security headers. Preserve the public `Host` header, including any non-default port, so the container can allow same-host WebSockets. If your host nginx already adds the security-headers snippet, remove its include from the web location after the new image is live. Keep the includes for `/api/` and `/socket.io/`. Restore the web include before rolling back to an image that relies on host headers. Test and reload nginx after each change.
+The web container sends its own Content Security Policy and other security headers. Preserve the public `Host` header, including any non-default port, so the container can allow same-host WebSockets. If your host nginx already adds the security-headers snippet, remove its include from the web location after the new image is live. Keep the includes for `/api/` and `/socket.io/`. Restore the web include before rolling back to an image that relies on host headers.
 
 A CDN in front of the proxy needs a trusted client-IP configuration. Disable CDN features that inject scripts because the CSP permits only the app's scripts.
 
@@ -192,7 +192,7 @@ Generate `AI_KEY_SECRET` with `openssl rand -hex 32` and rerun Compose to enable
 
 ### Web Push
 
-Generate a VAPID key pair with `node scripts/generate-vapid-keys.mjs`. Run the helper wherever Node.js is available. Keep the private output local. Set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `.env`, rerun Compose, and enable alerts in the app on each browser. On iOS, open the installed web app from the Home Screen. Browsers sometimes replace a subscription. Those that announce it to the app register the new one right away. In the others, alerts return the next time the app is opened. [Web Push design notes](docs/adr/0016-installable-web-and-web-push.md)
+Generate a VAPID key pair with `node scripts/generate-vapid-keys.mjs`. Run the helper wherever Node.js is available. Set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `.env`, rerun Compose, and enable alerts in the app on each browser. On iOS, open the installed web app from the Home Screen. Browsers sometimes replace a subscription. Those that announce it to the app register the new one right away. In the others, alerts return the next time the app is opened. [Web Push design notes](docs/adr/0016-installable-web-and-web-push.md)
 
 If you rotate the key pair, update both values and rerun Compose to recreate the API and worker. In each previously subscribed browser, reload Facilitu and open **Configurações**. The old subscription can leave **Receber avisos neste aparelho** switched on. Turn it off if it is on, then turn it on to subscribe with the new key.
 
@@ -202,7 +202,7 @@ Use the [mobile build guide](apps/mobile/README.md) to build and install an APK 
 
 ## Data and privacy
 
-Financial data, imported transactions and assistant conversations live in your instance's PostgreSQL database. Household member permissions apply to shared and private accounts. The server operator controls the database and backups.
+Financial data, imported transactions and assistant conversations live in your instance's PostgreSQL database. Household member permissions apply to shared and private accounts.
 
 - **Bank sync** contacts Pluggy. Pluggy handles bank authorization and credentials. Facilitu stores the connection's item ID and the data it retrieves.
 - **Assistant and optional categorization** contact the configured LLM provider. Assistant requests include prompts and selected financial context. Tool results omit some identifiers and notes and mask some transaction text. Automatic categorization can send masked descriptions and other categorization input. Review your provider's data terms before enabling these features.
@@ -222,7 +222,7 @@ docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.release.y
   sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > facilitu.dump
 ```
 
-Check that the command succeeded before copying the dump to encrypted storage. For scheduled, encrypted off-host copies, use the optional [backup service](#backups). A transaction CSV or XLSX export is useful for portability. Use the database dump for a full restore.
+For scheduled, encrypted off-host copies, use the optional [backup service](#backups). A transaction CSV or XLSX export is useful for portability. Use the database dump for a full restore.
 
 ### Test a restore
 
@@ -283,7 +283,7 @@ The service is off until you configure it. Compose sets the archive name (`facil
      exec backup db-backup list daily
    ```
 
-Plaintext dumps stay in the service's 1 GB in-memory `/tmp` while a run lasts. If your dump grows past that, replace the `tmpfs` entry in a Compose override (`tmpfs: !override [/tmp:size=2g,mode=1777]`). Keep host swap off or encrypted, because tmpfs pages can be swapped out. To store archives in a host directory, mount it at `/backups` in an override, make it writable by uid `10001`, and set `BACKUP_TARGET=/backups`. A copy on the same disk does not survive the loss of the host.
+Plaintext dumps stay in the service's 1 GB in-memory `/tmp` while a run lasts. If your dump grows past that, replace the `tmpfs` entry in a Compose override (`tmpfs: !override [/tmp:size=2g,mode=1777]`). Keep host swap off or encrypted, because tmpfs pages can be swapped out. To store archives in a host directory, mount it at `/backups` in an override, make it writable by uid `10001`, and set `BACKUP_TARGET=/backups`.
 
 The archives do not contain `.env` or `deploy/backup.env`. Keep `POSTGRES_PASSWORD`, `AUTH_SECRET`, `AI_KEY_SECRET`, the VAPID pair and your provider keys in a password manager. A restore without the original `AUTH_SECRET` signs everyone out and stops authenticator codes from working. Without the original `AI_KEY_SECRET`, households must enter their LLM keys again.
 
