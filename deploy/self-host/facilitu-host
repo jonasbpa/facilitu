@@ -1,0 +1,4 @@
+#!/bin/bash
+# Starts the active release's own host commands. Keep it free of logic: updates cannot replace it.
+export FACILITU_HOST_FILES=1
+exec /bin/bash /var/lib/facilitu/current/self-host/host.sh "$@"

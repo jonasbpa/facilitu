@@ -137,8 +137,13 @@ def stage_release(destination, version):
         if commit != revision:
             raise ValueError("changed_release_ref")
         bundle = stage / "bundle"
-        for name in ("compose.yml", "compose.release.yml", "self-host/updater.py", "self-host/release.py",
-                     "self-host/support.sh"):
+        # The whole folder, so a later release can add a file that this version does not know.
+        listed = command(["git", "-C", str(tree), "ls-tree", "--name-only", commit, "deploy/self-host/"],
+                         env=git_env, capture_output=True, text=True).stdout.split()
+        names = {name.removeprefix("deploy/") for name in listed if re.fullmatch(r"deploy/self-host/[a-z][a-z0-9._-]*", name)}
+        if not names >= {"self-host/updater.py", "self-host/release.py", "self-host/host.sh"}:
+            raise ValueError("missing_release_file")
+        for name in ("compose.yml", "compose.release.yml", *sorted(names)):
             target = bundle / name
             target.parent.mkdir(parents=True, exist_ok=True)
             data = command(["git", "-C", str(tree), "show", f"{commit}:deploy/{name}"],

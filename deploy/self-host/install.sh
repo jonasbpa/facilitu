@@ -18,32 +18,32 @@ fi
 host=$1 version=$2 admin_network=$3 zone=${4:-America/Sao_Paulo}
 root=/var/lib/facilitu
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-python3 - "$host" "$version" "$admin_network" "$zone" <<'PY'
-import ipaddress, re, sys, zoneinfo
-host, version, cidr, zone = sys.argv[1:]
+python3 - "$host" "$version" "$zone" <<'PY'
+import re, sys, zoneinfo
+host, version, zone = sys.argv[1:]
 if len(host) > 253 or not re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}', host):
     sys.exit('Use a lowercase public DNS hostname.')
 if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version):
     sys.exit('Use a published stable version without v.')
 try:
-    network = ipaddress.IPv4Network(cidr, strict=True)
-except ValueError:
-    sys.exit('Use an IPv4 address or network for ADMIN_IPV4_CIDR, such as 203.0.113.7/32.')
-if network.prefixlen == 0:
-    sys.exit('Restrict SSH to an administrator address or trusted network.')
-try:
     zoneinfo.ZoneInfo(zone)
 except (ValueError, OSError, zoneinfo.ZoneInfoNotFoundError):
     sys.exit('Use a time zone name such as America/Sao_Paulo.')
 PY
+# One canonical value for the check below, the saved configuration and the firewall.
+admin_network=$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$source_dir python3 -c \
+  'import sys, firewall; print(firewall.network(sys.argv[1]))' "$admin_network")
 
+# After the first install these values are in use, so a different one needs its own command.
 if [[ -f $root/state.json ]]; then
   python3 - "$root" "$host" "$admin_network" "$zone" <<'PY'
 import json, pathlib, sys
 root, host, cidr, zone = sys.argv[1:]
 config = json.loads((pathlib.Path(root) / 'config.json').read_text())
-if (config['host'], config['adminNetwork'], config['timezone']) != (host, cidr, zone):
-    sys.exit('Existing server configuration differs. Edit the host configuration deliberately.')
+if config['adminNetwork'] != cidr:
+    sys.exit(f"This server allows SSH from {config['adminNetwork']}. To change it: sudo facilitu-host set-admin-network {cidr}")
+if (config['host'], config['timezone']) != (host, zone):
+    sys.exit(f"This server is installed as {config['host']} in {config['timezone']}. Run again with those values.")
 PY
 fi
 
@@ -52,19 +52,8 @@ apt-get install -y ca-certificates curl python3 git openssl caddy iptables iprou
 install -d -m 0755 /etc/apt/keyrings
 
 # The firewall admits new SSH connections only from the administration network. Stop before
-# locking out the person who is connected right now.
-python3 - "$admin_network" <<'PY'
-import ipaddress, subprocess, sys
-network = ipaddress.IPv4Network(sys.argv[1])
-peers = subprocess.run(['ss', '-Htn', 'state', 'established', '( sport = :22 )'],
-                       check=True, capture_output=True, text=True).stdout.split('\n')
-addresses = []
-for line in filter(None, peers):
-    address = ipaddress.ip_address(line.split()[-1].rsplit(':', 1)[0].strip('[]').split('%')[0])
-    addresses.append(getattr(address, 'ipv4_mapped', None) or address)
-if addresses and not any(address in network for address in addresses):
-    sys.exit('No current SSH connection comes from the administration network. Check ADMIN_IPV4_CIDR.')
-PY
+# locking out the person who is connected right now, on whatever port SSH uses.
+PYTHONDONTWRITEBYTECODE=1 python3 "$source_dir/firewall.py" check "$admin_network"
 
 # Keep official package repositories scoped to their own signing keys.
 install_source() {
@@ -87,22 +76,23 @@ systemctl enable --now docker
 install -d -m 0755 "$root" "$root/public"
 install -d -m 0700 "$root/releases"
 [[ -e $root/backup.env ]] || install -m 0600 /dev/null "$root/backup.env"
-install -d -m 0755 /usr/local/lib/facilitu
-install -m 0755 "$source_dir/run.sh" /usr/local/sbin/facilitu-host
-install -m 0755 "$source_dir/firewall.sh" /usr/local/lib/facilitu/firewall
-install -m 0644 "$source_dir/facilitu-firewall.service" /etc/systemd/system/
-install -m 0644 "$source_dir/facilitu-updater.service" "$source_dir/facilitu-updater.timer" /etc/systemd/system/
-install -m 0644 "$source_dir/facilitu-support-expire.service" /etc/systemd/system/
+bash "$source_dir/install-files.sh"
 
-if [[ ! -e $root/config.json ]]; then
+# Until the first install finishes, the arguments of the last run win, so a corrected rerun works.
+if [[ ! -e $root/state.json ]]; then
   python3 - "$root" "$host" "$admin_network" "$zone" <<'PY'
-import json, pathlib, sys
+import json, os, pathlib, sys
 root, host, cidr, zone = sys.argv[1:]
-pathlib.Path(root, 'config.json').write_text(json.dumps(dict(host=host, project='facilitu',
+temporary = pathlib.Path(root, 'config.json.new')
+temporary.write_text(json.dumps(dict(host=host, project='facilitu',
     adminNetwork=cidr, timezone=zone, backupEnabled=False)))
+os.replace(temporary, pathlib.Path(root, 'config.json'))
 PY
 fi
 
+add_secret() {
+  grep -q "^$1=." "$root/instance.env" || printf '\n%s=%s\n' "$1" "$(openssl rand -hex 32)" >> "$root/instance.env"
+}
 if [[ ! -e $root/state.json ]]; then
   if [[ ! -e $root/instance.env ]]; then
     private_key=$(openssl rand -hex 32)
@@ -127,6 +117,10 @@ if [[ ! -e $root/state.json ]]; then
     rm -f -- "$vapid_file"
     trap - EXIT
   fi
+  # Generated secrets stay. The address follows the arguments, also in a file saved from another server.
+  sed "s|^APP_ORIGIN=.*|APP_ORIGIN=https://$host|" "$root/instance.env" > "$root/instance.env.new"
+  mv -- "$root/instance.env.new" "$root/instance.env"
+  add_secret REDIS_PASSWORD
   if [[ ! -e $root/releases/$version ]]; then
     PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=$source_dir python3 - "$root" "$version" <<'PY'
 import pathlib, subprocess, sys
@@ -151,6 +145,12 @@ atomic_json(pathlib.Path(root, 'state.json'), {
 })
 PY
 fi
+# Seals each household's assistant keys. Servers installed before this setting get it once.
+add_secret AI_KEY_SECRET
+if [[ ! -L $root/current ]]; then
+  active=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["active"]["version"])' "$root/state.json")
+  ln -s "$root/releases/$active" "$root/current"
+fi
 
 # Preserve the existing reverse proxy configuration and validate the added virtual host.
 install -d -m 0755 /etc/caddy
@@ -166,6 +166,10 @@ $host {
     root $root/public
     try_files maintenance
   }
+  @stopped file {
+    root $root/public
+    try_files stopped
+  }
   @api path /api /api/* /socket.io /socket.io/*
   route {
     handle @live {
@@ -174,6 +178,7 @@ $host {
       root * $root/public
       file_server
     }
+    respond @stopped "O Facilitu está fora do ar e precisa de atenção. Avise a pessoa que cuida deste servidor." 503
     respond @maintenance "Atualização em andamento. Tente novamente em instantes." 503
     reverse_proxy @api 127.0.0.1:3100 {
       header_up X-Forwarded-For {remote_host}

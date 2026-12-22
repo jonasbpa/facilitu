@@ -1,0 +1,247 @@
+#!/usr/bin/env bash
+# Runs the host scripts for real in one disposable privileged container: firewall, SSH, support
+# access and installer reruns. Nothing touches the machine that runs it. Needs Docker.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+if [[ ${1:-} != inside ]]; then
+  exec docker run --rm --privileged --tmpfs /run --hostname fixture \
+    --mount "type=bind,src=$here/../..,dst=/src,readonly" ubuntu:24.04 bash /src/deploy/self-host/test-host.sh inside
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+{ apt-get update -qq && apt-get install -yqq openssh-server iptables iproute2 cron at procps python3 openssl sudo \
+  fuse3 tzdata; } >/tmp/apt.log 2>&1 || { tail -20 /tmp/apt.log; exit 1; }
+failures=0
+check() { # description command...
+  local name=$1
+  shift
+  if "$@" >/tmp/out 2>&1; then echo "ok    $name"; else
+    echo "FAIL  $name"
+    sed 's/^/        /' /tmp/out | tail -8
+    failures=$((failures + 1))
+  fi
+}
+refuse() { ! "$@"; }
+says() { local text=$1; shift; "$@" >/tmp/said 2>&1 || true; grep -qF -- "$text" /tmp/said || { cat /tmp/said; return 1; }; }
+
+# systemd does not run here, so its commands are stand-ins that record what they were asked.
+mkdir -p /stub
+cat >/stub/systemctl <<'STUB'
+#!/bin/bash
+echo "systemctl $*" >>/tmp/systemd.log
+case "$1" in
+  show) echo "Listen=0.0.0.0:$(cat /tmp/socket-port 2>/dev/null || echo 22) (Stream)"; echo UnitFileState=enabled ;;
+  is-active) [[ $* == *ssh.service ]] ;;
+  is-enabled) exit 1 ;;
+  reload) pkill -HUP -xo sshd; sleep 0.5 ;;
+  restart) [[ $2 != facilitu-firewall.service ]] || exec python3 /var/lib/facilitu/current/self-host/firewall.py apply ;;
+esac
+STUB
+cat >/stub/systemd-run <<'STUB'
+#!/bin/bash
+echo "systemd-run $*" >>/tmp/systemd.log
+STUB
+for name in docker caddy apt-get; do printf '#!/bin/bash\nexit 0\n' >"/stub/$name"; done
+printf '#!/bin/bash\necho fixture >"${@: -1}"\n' >/stub/curl
+chmod +x /stub/*
+export PATH=/stub:$PATH
+
+# The administrator, support and a stranger connect from another network namespace.
+sysctl -qw net.ipv6.conf.all.disable_ipv6=0
+ip netns add outside
+ip link add lan type veth peer name far netns outside
+ip addr add 10.9.0.1/16 dev lan
+ip -6 addr add fd09::1/64 dev lan nodad
+ip link set lan up
+for address in 10.9.1.5/16 10.9.2.5/16 10.9.3.5/16; do ip -n outside addr add "$address" dev far; done
+ip -n outside -6 addr add fd09::5/64 dev far nodad
+ip -n outside link set far up
+admin=10.9.1.5 helper=10.9.2.5 stranger=10.9.3.5
+reach() { # source port [destination]
+  ip netns exec outside python3 -c 'import socket, sys
+source, port, target = sys.argv[1:]
+socket.create_connection((target, int(port)), 2, (source, 0)).close()' "$1" "$2" "${3:-10.9.0.1}"
+}
+
+mkdir -p /run/sshd /root/.ssh
+ssh-keygen -q -t ed25519 -N '' -f /root/key
+cp /root/key.pub /root/.ssh/authorized_keys
+server() { # ports...
+  pkill -xo sshd || true
+  printf 'Port %s\n' "$@" >/etc/ssh/sshd_config.d/10-port.conf
+  echo "$1" >/tmp/socket-port
+  sleep 0.3
+  /usr/sbin/sshd
+}
+login() { # source port user command
+  ip netns exec outside ssh -b "$1" -p "$2" -i /root/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+    -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=3 "$3@10.9.0.1" "$4"
+}
+root=/var/lib/facilitu
+release() { mkdir -p "$root/releases/$1/self-host" && cp /src/deploy/self-host/* "$root/releases/$1/self-host/"; }
+activate() { ln -sfn "$root/releases/$1" "$root/current"; }
+mkdir -p "$root/public"
+release 1.0.0
+activate 1.0.0
+echo '{"adminNetwork": "10.9.1.0/24", "timezone": "America/Sao_Paulo"}' >"$root/config.json"
+bash "$root/current/self-host/install-files.sh" >/dev/null
+for port in 3000 8443; do python3 -m http.server --bind :: "$port" >/dev/null 2>&1 & done
+sleep 1
+
+echo '--- SSH on another port, both address families'
+server 2222
+check 'the firewall applies' facilitu-host firewall
+check 'the administrator reaches SSH on its real port' reach $admin 2222
+check 'a stranger does not' refuse reach $stranger 2222
+check 'port 22 is closed' refuse reach $admin 22
+check 'other ports are closed over IPv4' refuse reach $admin 3000
+check 'other ports are closed over IPv6' refuse reach fd09::5 3000 fd09::1
+check 'SSH is closed over IPv6' refuse reach fd09::5 2222 fd09::1
+check 'an installer run from this session is allowed' login $admin 2222 root \
+  'PATH=/stub:$PATH python3 /src/deploy/self-host/firewall.py check 10.9.1.0/24'
+check 'sudo does not hide a session outside the new network' login $admin 2222 root \
+  '! sudo env -u SSH_CONNECTION PATH=/stub:$PATH python3 /src/deploy/self-host/firewall.py check 10.9.3.0/24'
+rm /tmp/socket-port
+printf 'Port 2200\n' >/etc/ssh/sshd_config.d/10-port.conf
+check 'a session on a port the configuration lost is refused' login $admin 2222 root \
+  '! PATH=/stub:$PATH facilitu-host firewall'
+check 'and the rules in use stay' reach $admin 2222
+server 2222
+
+echo '--- Changed administrator address'
+check 'a session outside the new address is refused' login $admin 2222 root \
+  '! PATH=/stub:$PATH facilitu-host set-admin-network 10.9.3.5/32'
+check 'every address at once is refused' refuse facilitu-host set-admin-network 0.0.0.0/0
+check 'the console, without an SSH session, can change it' facilitu-host set-admin-network 10.9.3.5/32
+check 'the new address connects' login $stranger 2222 root true
+check 'the old one does not' refuse reach $admin 2222
+facilitu-host set-admin-network 10.9.1.0/24 >/dev/null
+
+echo '--- Atomic changes and rollback'
+login $admin 2222 root 'sleep 12; echo survived' >/tmp/session &
+session=$!
+sleep 1
+iptables-save -t filter | grep -v '^#' | sed 's/\[.*//' >/tmp/before4
+ip6tables-save -t filter | grep -v '^#' | sed 's/\[.*//' >/tmp/before6
+cat >/stub/ip6tables-restore <<'STUB'
+#!/bin/bash
+[[ " $* " == *" --test "* ]] && exit 0
+exit 1
+STUB
+chmod +x /stub/ip6tables-restore
+sed -i 's/10.9.1.0/10.9.0.0/; s#/24#/16#' "$root/config.json"
+check 'a failure in one family is reported' refuse facilitu-host firewall
+rm /stub/ip6tables-restore
+sed -i 's/10.9.0.0/10.9.1.0/; s#/16#/24#' "$root/config.json"
+check 'and leaves IPv4 as it was' diff /tmp/before4 <(iptables-save -t filter | grep -v '^#' | sed 's/\[.*//')
+check 'and IPv6 as it was' diff /tmp/before6 <(ip6tables-save -t filter | grep -v '^#' | sed 's/\[.*//')
+release 1.1.0
+sed -i 's/f"-A {INPUT} -p icmp -j RETURN",/f"-A {INPUT} -p tcp --dport 8443 -j ACCEPT",/' "$root/releases/1.1.0/self-host/firewall.py"
+activate 1.1.0
+systemctl restart facilitu-firewall.service
+check 'a newer release brings its own rules' reach $admin 8443
+activate 1.0.0
+systemctl restart facilitu-firewall.service
+check 'a rollback removes them' refuse reach $admin 8443
+check 'and keeps the rules of the previous release' diff /tmp/before4 <(iptables-save -t filter | grep -v '^#' | sed 's/\[.*//')
+check 'and SSH open to the administrator' login $admin 2222 root true
+iptables -I INPUT 1 -p tcp --dport 3000 -j ACCEPT
+facilitu-host firewall
+check 'our rules come first again after another tool adds one' refuse reach $stranger 3000
+check 'an open session survived all of it' wait $session
+iptables -D INPUT -p tcp --dport 3000 -j ACCEPT
+
+echo '--- Hostile support user'
+user=facilitu-support
+/usr/sbin/cron
+atd 2>/dev/null || true
+redis_like() { python3 -c 'import socket, sys; socket.create_connection((sys.argv[1], 3000), 2)' "$1"; }
+support() { login $helper 2222 $user "$1"; }
+check 'a wide source is refused' refuse facilitu-host grant-support /root/key.pub 10.0.0.0/8
+check 'support opens for one address' facilitu-host grant-support /root/key.pub $helper/32
+check 'support signs in' support true
+check 'only from that address' refuse login $stranger 2222 $user true
+check 'root itself can reach the service the next checks use' redis_like 10.9.0.1
+check 'support cannot connect to a container address' support \
+  "! python3 -c 'import socket; socket.create_connection((\"10.9.0.1\", 3000), 2)'"
+check 'nor to a loopback port' support "! python3 -c 'import socket; socket.create_connection((\"127.0.0.1\", 3000), 2)'"
+check 'nor over IPv6' support "! python3 -c 'import socket; socket.create_connection((\"::1\", 3000), 2)'"
+send() { echo "import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b'x', ('10.9.3.5', 53))"; }
+check 'root can send to the network' python3 -c "$(send)"
+check 'support cannot' support "! python3 -c \"$(send)\""
+check 'nor forward a port through SSH' refuse ip netns exec outside ssh -b $helper -p 2222 -i /root/key \
+  -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -W 127.0.0.1:3000 $user@10.9.0.1 </dev/null
+check 'nor read the secrets' support "! cat $root/config.json"
+check 'nor use cron or at' support '! (echo "* * * * * true" | crontab -) && ! (echo true | at now)'
+check 'nor get subordinate ids' refuse grep -q $user /etc/subuid /etc/subgid
+support 'mv .ssh old 2>/dev/null; mkdir -p .ssh/authorized_keys; cp /dev/null .ssh/authorized_keys2
+  touch /tmp/left /var/tmp/left /dev/shm/left; mkdir -p "/tmp/a dir
+with a line"; chmod 000 .ssh
+  for i in 1 2 3; do (trap "" TERM HUP INT; setsid bash -c "while :; do sleep 1 & sleep 0.05; done") >/dev/null 2>&1 </dev/null & done' || true
+install -o $user -g $user -m 600 /root/key.pub /home/$user/.ssh/authorized_keys2 2>/dev/null || true
+printf '* * * * * touch /tmp/cron-ran\n' >/var/spool/cron/crontabs/$user
+chown $user:crontab /var/spool/cron/crontabs/$user
+mkdir -p /var/lib/systemd/linger && touch /var/lib/systemd/linger/$user
+check 'their second key file does not count' refuse support 'exit 1'
+runuser -u $user -- sleep 300 &
+check 'they still have processes' pgrep -U 50000
+check 'revoking succeeds' facilitu-host revoke-support
+check 'no account' refuse getent passwd $user
+check 'no process' refuse pgrep -U 50000
+check 'no home' refuse ls -d /home/$user
+check 'no file anywhere' bash -c '[[ -z $(find / -xdev -uid 50000 2>/dev/null; find /run /dev/shm -uid 50000) ]]'
+check 'no scheduled job' refuse ls /var/spool/cron/crontabs/$user
+check 'no key' refuse ls /etc/ssh/facilitu-support-keys
+check 'no way in' refuse reach $helper 2222
+check 'the administrator still gets in' login $admin 2222 root true
+check 'a new grant starts clean' facilitu-host grant-support /root/key.pub $helper/32
+check 'with an empty home' support '[[ $(ls -A | grep -cv "^\.\(bash\|profile\|cache\)") == 0 ]]'
+check 'support survives a firewall refresh' bash -c 'facilitu-host firewall && iptables -S FACILITU_SUPPORT | grep -q 10.9.2.5'
+rm /run/facilitu-firewall.lock
+check 'and never a boot' bash -c 'facilitu-host firewall && ! iptables -S FACILITU_SUPPORT | grep -q 10.9.2.5'
+printf '#!/bin/bash\nexit 1\n' >/stub/userdel
+chmod +x /stub/userdel
+check 'a step that fails is reported' says 'not fully removed: account' facilitu-host revoke-support
+check 'while every other step still ran' bash -c "! pgrep -U 50000 && [[ ! -e /home/$user && ! -e /etc/ssh/facilitu-support-keys ]]"
+rm /stub/userdel
+check 'and a second run finishes' facilitu-host revoke-support
+
+echo '--- Installer reruns'
+rm -rf "$root"
+install=(bash /src/deploy/self-host/install.sh)
+cat >/stub/docker <<'STUB'
+#!/bin/bash
+[[ $1 != run ]] || printf 'VAPID_PUBLIC_KEY=public\nVAPID_PRIVATE_KEY=private\n'
+STUB
+check 'an unpublished release stops the first run' says 'is not published' \
+  "${install[@]}" typo.example.com 0.0.1 10.9.3.5/32
+secrets() { grep -E '^(POSTGRES_PASSWORD|AUTH_SECRET|INSTANCE_CONFIG_KEY)=' "$root/instance.env"; }
+secrets >/tmp/secrets
+mkdir -p "$root/releases/1.0.0"
+release 1.0.0
+"${install[@]}" right.example.com 1.0.0 10.9.1.0/24 >/tmp/install 2>&1 || true
+check 'the corrected run saves the corrected values' python3 -c 'import json; c = json.load(open("/var/lib/facilitu/config.json"))
+assert (c["host"], c["adminNetwork"]) == ("right.example.com", "10.9.1.0/24"), c'
+check 'also as the address of the app' grep -Fxq 'APP_ORIGIN=https://right.example.com' "$root/instance.env"
+check 'and in the web server' grep -q '^right.example.com {' /etc/caddy/facilitu.caddy
+check 'and in the firewall' reach $admin 2222
+check 'and keeps the generated secrets' diff /tmp/secrets <(secrets)
+check 'the assistant and Redis secrets exist once' bash -c \
+  "[[ \$(grep -cE '^(AI_KEY_SECRET|REDIS_PASSWORD)=[a-f0-9]{64}\$' $root/instance.env) == 2 ]]"
+cp "$root/instance.env" /tmp/env
+check 'a later run with another address names the command' says 'set-admin-network 10.9.3.5/32' \
+  "${install[@]}" right.example.com 1.0.0 10.9.3.5/32
+sed -i '/^AI_KEY_SECRET/d' "$root/instance.env"
+"${install[@]}" right.example.com 1.0.0 10.9.1.0/24 >/tmp/install 2>&1 || true
+check 'an older server gets the assistant secret' grep -q '^AI_KEY_SECRET=' "$root/instance.env"
+
+echo '--- Host files'
+sed -i 's/HOST_FILES=1$/HOST_FILES=2/' "$root/releases/1.0.0/self-host/facilitu-host"
+ln -s "$root/releases/1.0.0/self-host" "$root/host-files"
+check 'the command installs the files of a waiting release' says 'version 2 installed' facilitu-host install-files
+check 'once' refuse ls "$root/host-files"
+check 'and an older installer does not go back' says 'Newer host files' bash /src/deploy/self-host/install-files.sh
+
+echo
+if ((failures)); then echo "$failures checks failed"; exit 1; fi
+echo 'All host checks passed'
