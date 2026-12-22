@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.1](https://github.com/jonasbpa/facilitu/compare/v0.3.0...v0.3.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* resolve the minor points from the self-host review ([#39](https://github.com/jonasbpa/facilitu/issues/39)) ([354246e](https://github.com/jonasbpa/facilitu/commit/354246e1d00075b02b3a21d0c1b915d6756973c6))
+
+
+### Documentation
+
+* **readme:** update for v0.3.0 ([#37](https://github.com/jonasbpa/facilitu/issues/37)) ([044b88c](https://github.com/jonasbpa/facilitu/commit/044b88cc813cb94f143333d7b302494f667b633a))
+
 ## [0.3.0](https://github.com/jonasbpa/facilitu/compare/v0.2.1...v0.3.0) (2026-12-22)
 
 
