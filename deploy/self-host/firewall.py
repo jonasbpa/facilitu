@@ -72,7 +72,7 @@ def accepts_passwords(settings):
     return any(all(ways.get(step.split(":")[0]) for step in way.split(",")) for way in methods.split())
 
 
-def password_warning(allowed):
+def sign_in_warning(allowed):
     """What to say when the person who installs could sign in with a password, or nothing."""
     # The settings can differ by user and address.
     source = f"user={os.environ.get('SUDO_USER') or 'root'},host=admin,addr={allowed.network_address}"
@@ -285,7 +285,7 @@ def main():
     parser.add_argument("--root", type=Path, default=Path("/var/lib/facilitu"))
     options = parser.parse_args()
     if options.action == "passwords":
-        if warning := password_warning(network(options.network or "")):
+        if warning := sign_in_warning(network(options.network or "")):
             print(warning, file=sys.stderr)
         return
     if options.action == "check":
