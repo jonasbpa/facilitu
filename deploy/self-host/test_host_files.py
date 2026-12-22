@@ -2,7 +2,9 @@ import ipaddress
 import json
 from pathlib import Path
 import re
+import tempfile
 import unittest
+from unittest.mock import patch
 
 import firewall
 
@@ -47,6 +49,19 @@ class FirewallTest(unittest.TestCase):
         for lines in firewall.rules(ADMIN, [22]).values():
             self.assertEqual([line for line in lines if "FACILITU_INPUT" in line][-1], "-A FACILITU_INPUT -j REJECT")
             self.assertTrue(any(f"--uid-owner {firewall.SUPPORT_UID}" in line for line in lines))
+
+    def test_takes_the_rules_back_when_the_address_cannot_be_saved(self):
+        loaded = []
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(firewall, "saved_rules", return_value=[]), \
+                patch.object(firewall, "has_ipv6", return_value=True), \
+                patch.object(firewall, "run", lambda args, stdin=None: "--test" in args or loaded.append((args[0], stdin))), \
+                patch.object(firewall.os, "replace", side_effect=OSError):
+            with self.assertRaises(OSError):
+                firewall.apply(Path(folder), ADMIN, [22], False, {"adminNetwork": str(ADMIN)})
+            self.assertEqual(list(Path(folder).iterdir()), [])
+        self.assertEqual([tool for tool, _ in loaded], ["iptables-restore", "ip6tables-restore"] * 2)
+        self.assertEqual([lines for _, lines in loaded[2:]], [firewall.undo([])] * 2)
 
     def test_puts_its_jumps_first_once(self):
         ours = ["-A INPUT -j FACILITU_INPUT", "-A OUTPUT -j FACILITU_OUTPUT"]

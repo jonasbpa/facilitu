@@ -164,6 +164,25 @@ python3 -m http.server --bind :: 443 >/dev/null 2>&1 &
 web=$!
 sleep 1
 check 'the website is open again on that port' reach $stranger 443
+
+echo '--- Full disk'
+# The saved files live on a file system without a free block.
+live() { iptables -S FACILITU_INPUT | grep -q -- "-s $1 "; }
+mkdir /small
+mount -t tmpfs -o size=64k tmpfs /small
+cp -a "$root/config.json" "$root/ssh-ports.json" /small/
+small() { python3 "$root/current/self-host/firewall.py" "$@" --root /small; }
+head -c 1M /dev/zero >/small/full 2>/dev/null || true
+check 'changing the address fails' refuse small set-admin 10.9.3.5/32
+check 'and the rules match the saved address' live 10.9.1.0/24
+check 'which is still the old one' grep -q '"10.9.1.0/24"' /small/config.json
+check 'loading the rules does not need free space' small apply
+rm /small/full
+check 'with space the address changes' small set-admin 10.9.3.5/32
+check 'in the rules' live 10.9.3.5/32
+check 'and in the saved value' grep -q '"10.9.3.5/32"' /small/config.json
+facilitu-host firewall
+umount /small
 kill $web
 
 echo '--- Hostile support user'

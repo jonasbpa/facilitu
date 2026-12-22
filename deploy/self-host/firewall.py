@@ -170,36 +170,57 @@ def has_ipv6():
     return Path("/proc/net/if_inet6").exists()
 
 
-def apply(root, allowed, ports, booted):
-    planned = []
-    for tool, lines in rules(allowed, ports).items():
-        if tool == "ip6tables" and not has_ipv6():
-            continue
-        current = saved_rules(tool)
-        chains = [f":{INPUT} - [0:0]", f":{OUTPUT} - [0:0]"]
-        # Declaring a chain empties it: support access survives a refresh, never a boot.
-        if tool == "iptables" and (booted or not any(line.startswith(f":{SUPPORT} ") for line in current)):
-            chains.append(f":{SUPPORT} - [0:0]")
-        planned.append((tool, transaction([*chains, *lines, *jump_changes(current)]), undo(current)))
+def families(allowed, ports):
+    return [(tool, lines) for tool, lines in rules(allowed, ports).items() if tool == "iptables" or has_ipv6()]
+
+
+def plan(tool, lines, booted):
+    """The transaction that loads one family's rules, and the one that takes it back."""
+    current = saved_rules(tool)
+    chains = [f":{INPUT} - [0:0]", f":{OUTPUT} - [0:0]"]
+    # Declaring a chain empties it: support access survives a refresh, never a boot.
+    if tool == "iptables" and (booted or not any(line.startswith(f":{SUPPORT} ") for line in current)):
+        chains.append(f":{SUPPORT} - [0:0]")
+    return transaction([*chains, *lines, *jump_changes(current)]), undo(current)
+
+
+def apply(root, allowed, ports, booted, config=None):
+    """Loads the rules, and saves the configuration that asked for them, or changes neither."""
+    planned = [(tool, *plan(tool, lines, booted)) for tool, lines in families(allowed, ports)]
     for tool, wanted, _ in planned:
         run([f"{tool}-restore", "-w", "10", "--noflush", "--test"], wanted)
+    # A full disk stops here, before any rule changes.
+    staged = stage_json(root / "config.json", config) if config else None
     done = []
     try:
         for tool, wanted, before in planned:
             run([f"{tool}-restore", "-w", "10", "--noflush"], wanted)
             done.append((tool, before))
-    except (OSError, subprocess.SubprocessError):
+        if staged:
+            os.replace(staged, root / "config.json")
+    except BaseException:
+        if staged:
+            staged.unlink(missing_ok=True)
         for tool, before in done:
             run([f"{tool}-restore", "-w", "10", "--noflush"], before)
         raise
-    write_json(root / "ssh-ports.json", ports)
+    try:
+        os.replace(stage_json(root / "ssh-ports.json", ports), root / "ssh-ports.json")
+    except OSError as error:
+        # Only a later boot that cannot ask sshd reads them.
+        print(f"The SSH port was not saved ({type(error).__name__}). Check the free disk space.", file=sys.stderr)
 
 
-def write_json(path, data):
+def stage_json(path, data):
+    """Writes the new content beside the file, ready to take its place."""
     temporary = path.with_suffix(".new")
-    temporary.write_text(json.dumps(data))
-    temporary.chmod(0o600)
-    os.replace(temporary, path)
+    try:
+        temporary.write_text(json.dumps(data))
+        temporary.chmod(0o600)
+    except OSError:
+        temporary.unlink(missing_ok=True)
+        raise
+    return temporary
 
 
 def main():
@@ -225,7 +246,9 @@ def main():
             ports = ssh_ports(options.root)
             # From the provider's console there is no SSH session, which is the way back in.
             guard(allowed if options.action == "set-admin" else None, ports, current_session())
-            apply(options.root, allowed, ports, booted)
+            if options.action == "set-admin":
+                config["adminNetwork"] = str(allowed)
+            apply(options.root, allowed, ports, booted, config if options.action == "set-admin" else None)
         except BaseException:
             if booted:
                 applied.unlink()
@@ -233,8 +256,6 @@ def main():
         if conflict := web_conflict(ports):
             print(f"{conflict} Until then only the administration address reaches it.", file=sys.stderr)
         if options.action == "set-admin":
-            config["adminNetwork"] = str(allowed)
-            write_json(config_path, config)
             print(f"SSH now accepts connections from {allowed}. Change the provider's firewall to match, "
                   "and test a second connection before closing this one.")
 
