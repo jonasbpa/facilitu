@@ -245,8 +245,8 @@ Faça isto no seu computador, nunca no servidor.
 2. No servidor, restaure e apague o arquivo:
 
    ```sh
-   sudo facilitu-host restore facilitu.dump
-   rm facilitu.dump
+   sudo facilitu-host restore "$HOME/facilitu.dump"
+   rm "$HOME/facilitu.dump"
    ```
 
 O Facilitu volta como estava no dia do backup. **Os dados que estavam em uso não são apagados.** Eles ficam guardados no servidor, e as atualizações automáticas param até você decidir o que fazer com eles.

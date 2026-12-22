@@ -16,10 +16,10 @@ Read the setup code privately on the server from `/var/lib/facilitu/bootstrap-to
 
 In **Configurações → Instância**, enter Pluggy and optionally Resend credentials. The complete saved credentials override the corresponding environment settings. Selecting **Usar configuração do servidor** removes the saved override. Secrets are write-only and use the dedicated `INSTANCE_CONFIG_KEY` shared by the API and worker. Lose this key and you must re-enter Pluggy and Resend credentials. Financial data remains intact. The household's assistant settings are separate and use `AI_KEY_SECRET`, which the installer also generates. Preserve the instance configuration securely along with backup recovery material.
 
-An existing installation has no instance owner until its operator assigns one, once, after deploying a version with the panel. On the server, in the directory with `compose.yml` and `.env`, replace the email and pass the release's `deploy/self-host/assign-owner.sql`:
+An existing installation has no instance owner until its operator assigns one, once, after deploying a version with the panel. On the server, in the directory with `compose.yml` and `.env`, replace the email and `RELEASE_DIR`, the folder that holds the release's source:
 
 ```sh
-docker compose exec -T postgres sh -c 'exec psql -X -v owner_email="$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh 'person@example.com' < assign-owner.sql
+docker compose exec -T postgres sh -c 'exec psql -X -v owner_email="$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh 'person@example.com' < RELEASE_DIR/deploy/self-host/assign-owner.sql
 ```
 
 It refuses an unknown email and an instance that already has an owner. Saving credentials in the panel also needs `INSTANCE_CONFIG_KEY` in `.env` (`openssl rand -hex 32`). Without it, the environment values keep working and the panel is read-only for credentials. Deployments without the host updater show no update controls.
