@@ -14,6 +14,7 @@ import subprocess
 import sys
 
 
+WEB_PORTS = (80, 443)
 INPUT, OUTPUT, SUPPORT = "FACILITU_INPUT", "FACILITU_OUTPUT", "FACILITU_SUPPORT"
 JUMPS = (("INPUT", INPUT), ("OUTPUT", OUTPUT))
 # support.sh creates the support account with this id. Services inside containers use low ids.
@@ -59,6 +60,12 @@ def ssh_ports(root):
     return sorted(ports)
 
 
+def web_conflict(ports):
+    """What to say when SSH uses a port of the website, or nothing."""
+    shared = " and ".join(str(port) for port in ports if port in WEB_PORTS)
+    return shared and f"SSH uses port {shared}, which the website needs. Move SSH to another port."
+
+
 def current_session():
     """Address and port of the SSH connection this command runs in. sudo hides it from the environment."""
     pid = os.getppid()
@@ -102,22 +109,29 @@ def connected_peers(ports):
 
 
 def rules(allowed, ports):
-    """The family's rules. SSH is IPv4 only, because the administration network is."""
+    """The family's rules. SSH is IPv4 only, because the administration network is.
+
+    Without a network or a port, nobody reaches SSH.
+    """
     listed = ",".join(map(str, ports))
+    # A port that SSH uses is never open to everyone, not even one of the website.
+    public = ",".join(str(port) for port in WEB_PORTS if port not in ports)
     established = f"-A {INPUT} -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
-    web = f"-A {INPUT} -p tcp -m multiport --dports 80,443 -j ACCEPT"
+    web = [f"-A {INPUT} -p tcp -m multiport --dports {public} -j ACCEPT"] if public else []
+    ssh = [
+        f"-A {INPUT} -s {allowed} -p tcp -m multiport --dports {listed} -j ACCEPT",
+        f"-A {INPUT} -p tcp -m multiport --dports {listed} -j {SUPPORT}",
+    ] if allowed and ports else []
     support = f"-A {OUTPUT} -m owner --uid-owner {SUPPORT_UID} -m conntrack ! --ctstate ESTABLISHED,RELATED -j REJECT"
     return {
         "iptables": [
-            f"-A {INPUT} -i lo -j RETURN", established, web,
-            f"-A {INPUT} -s {allowed} -p tcp -m multiport --dports {listed} -j ACCEPT",
-            f"-A {INPUT} -p tcp -m multiport --dports {listed} -j {SUPPORT}",
+            f"-A {INPUT} -i lo -j RETURN", established, *web, *ssh,
             f"-A {INPUT} -p icmp -j RETURN",
             f"-A {INPUT} -p udp --sport 67 --dport 68 -j RETURN",
             f"-A {INPUT} -j REJECT", support,
         ],
         "ip6tables": [
-            f"-A {INPUT} -i lo -j RETURN", established, web,
+            f"-A {INPUT} -i lo -j RETURN", established, *web,
             f"-A {INPUT} -p ipv6-icmp -j RETURN",
             f"-A {INPUT} -p udp --dport 546 -j RETURN",
             f"-A {INPUT} -j REJECT", support,
@@ -197,6 +211,8 @@ def main():
     if options.action == "check":
         allowed, ports = network(options.network or ""), ssh_ports(options.root)
         guard(allowed, ports, current_session(), connected_peers(ports))
+        if conflict := web_conflict(ports):
+            sys.exit(conflict)
         return
     config_path = options.root / "config.json"
     applied = Path("/run/facilitu-firewall.lock")
@@ -214,6 +230,8 @@ def main():
             if booted:
                 applied.unlink()
             raise
+        if conflict := web_conflict(ports):
+            print(f"{conflict} Until then only the administration address reaches it.", file=sys.stderr)
         if options.action == "set-admin":
             config["adminNetwork"] = str(allowed)
             write_json(config_path, config)

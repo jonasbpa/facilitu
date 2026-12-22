@@ -28,6 +28,21 @@ class FirewallTest(unittest.TestCase):
             "-A FACILITU_INPUT -p tcp -m multiport --dports 22,2222 -j FACILITU_SUPPORT",
         ])
 
+    def test_ssh_on_a_web_port_stays_with_the_administrator(self):
+        lines = firewall.rules(ADMIN, [22, 443])["iptables"]
+        self.assertIn("-A FACILITU_INPUT -p tcp -m multiport --dports 80 -j ACCEPT", lines)
+        self.assertEqual([line for line in lines if "443" in line and "ACCEPT" in line], [
+            "-A FACILITU_INPUT -s 203.0.113.0/24 -p tcp -m multiport --dports 22,443 -j ACCEPT",
+        ])
+        self.assertFalse(any("443" in line for line in firewall.rules(ADMIN, [443])["ip6tables"]))
+        self.assertFalse(any("multiport" in line for line in firewall.rules(ADMIN, [80, 443])["ip6tables"]))
+
+    def test_without_an_address_or_a_port_ssh_is_closed_to_everyone(self):
+        for allowed, ports in ((None, [2222]), (ADMIN, []), (None, [])):
+            lines = firewall.rules(allowed, ports)["iptables"]
+            accepting = [line for line in lines if line.endswith("ACCEPT")]
+            self.assertEqual(accepting, ["-A FACILITU_INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT"])
+
     def test_both_families_close_what_they_do_not_name(self):
         for lines in firewall.rules(ADMIN, [22]).values():
             self.assertEqual([line for line in lines if "FACILITU_INPUT" in line][-1], "-A FACILITU_INPUT -j REJECT")

@@ -84,6 +84,8 @@ After losing the whole server, install on the new one with your saved `instance.
 
 The host accepts HTTP and HTTPS from anywhere and SSH only from the administration address, on every port the running `sshd` configuration names. The rules cover IPv4 and IPv6, load at boot before the network and Docker, and change together or not at all. When they cannot be applied, the previous ones stay and the history records it. Connections already open are kept. The installer never edits your SSH settings, and other firewall rules stay in place after its own.
 
+SSH cannot share ports 80 and 443 with the website. The installer refuses such a server. If SSH moves to one of them later, the firewall keeps that port for the administration address and closes it to everyone else.
+
 - After changing the SSH port, run `sudo facilitu-host firewall` before closing your session.
 - `sudo facilitu-host set-admin-network CIDR` changes the administration address. It refuses an address that would lock out the SSH session it runs in. If your address already changed, run it from the provider's console, where there is no SSH session, and update the provider's firewall too.
 

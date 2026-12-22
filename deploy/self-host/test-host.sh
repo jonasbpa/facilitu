@@ -151,6 +151,21 @@ check 'our rules come first again after another tool adds one' refuse reach $str
 check 'an open session survived all of it' wait $session
 iptables -D INPUT -p tcp --dport 3000 -j ACCEPT
 
+echo '--- SSH on a web port'
+server 2222 443
+check 'the installer refuses it' says 'SSH uses port 443' python3 /src/deploy/self-host/firewall.py check 10.9.1.0/24
+check 'the firewall limits it' says 'SSH uses port 443' facilitu-host firewall
+check 'a stranger does not reach SSH there' refuse reach $stranger 443
+check 'nor over IPv6' refuse reach fd09::5 443 fd09::1
+check 'the administrator does' login $admin 443 root true
+server 2222
+facilitu-host firewall
+python3 -m http.server --bind :: 443 >/dev/null 2>&1 &
+web=$!
+sleep 1
+check 'the website is open again on that port' reach $stranger 443
+kill $web
+
 echo '--- Hostile support user'
 user=facilitu-support
 /usr/sbin/cron
