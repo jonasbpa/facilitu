@@ -46,7 +46,13 @@ export const insightsJobs = {
   monthlyReports: 'monthly-reports',
   /** Uncategorized transactions of one workspace go to its LLM, when the household opted in. */
   categorizeWithLlm: 'categorize-with-llm',
+  testWebPush: 'test-web-push',
 } as const;
+
+export interface TestWebPushJob {
+  deviceId: string;
+  sessionId: string;
+}
 
 export interface EvaluateAlertsJob {
   workspaceId: string;

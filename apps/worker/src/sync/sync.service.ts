@@ -761,12 +761,14 @@ export class SyncService {
   }
 
   /** Connections that have not synced for 20 hours: the daily safety net for missed webhooks. */
-  async staleConnectionIds(now = new Date()): Promise<string[]> {
+  async staleConnectionIds(afterMaintenance = false, now = new Date()): Promise<string[]> {
     const threshold = new Date(now.getTime() - 20 * 3_600_000);
     const rows = await this.db.connection.findMany({
       where: {
         status: { not: 'DELETED' },
-        OR: [{ lastSyncAt: null }, { lastSyncAt: { lt: threshold } }],
+        ...(afterMaintenance
+          ? {}
+          : { OR: [{ lastSyncAt: null }, { lastSyncAt: { lt: threshold } }] }),
       },
       select: { id: true },
     });

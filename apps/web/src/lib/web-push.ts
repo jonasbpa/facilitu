@@ -3,6 +3,8 @@ import { useEffect } from 'react';
 
 import { apiClient } from '../api';
 
+const OPTED_IN = 'facilitu.web-push';
+
 /** iOS only exposes these to a site opened from the Home Screen. */
 export function webPushSupported(): boolean {
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -42,23 +44,45 @@ export async function enableWebPush(publicKey: string): Promise<void> {
   const { pushManager } = await navigator.serviceWorker.ready;
   const key = base64UrlToBytes(publicKey);
   const existing = await pushManager.getSubscription();
-  if (existing && !sameKey(existing, key)) await existing.unsubscribe();
+  const usable =
+    existing &&
+    sameKey(existing, key) &&
+    (existing.expirationTime === null || existing.expirationTime > Date.now());
+  if (existing && !usable) {
+    await existing.unsubscribe();
+    await apiClient.removeWebPush(existing.endpoint);
+  }
   const subscription =
-    existing && sameKey(existing, key)
+    existing && usable
       ? existing
       : await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   await register(subscription);
+  localStorage.setItem(OPTED_IN, '1');
 }
 
 export async function disableWebPush(): Promise<void> {
+  localStorage.removeItem(OPTED_IN);
   const subscription = await currentSubscription();
   if (!subscription) return;
   await apiClient.removeWebPush(subscription.endpoint);
   await subscription.unsubscribe();
 }
 
-export async function webPushEnabled(): Promise<boolean> {
-  return (await currentSubscription()) !== null;
+export async function webPushEnabled(publicKey: string): Promise<boolean> {
+  const subscription = await currentSubscription();
+  if (
+    Notification.permission !== 'granted' ||
+    !subscription ||
+    !sameKey(subscription, base64UrlToBytes(publicKey)) ||
+    (subscription.expirationTime !== null && subscription.expirationTime <= Date.now())
+  )
+    return false;
+  return (await apiClient.webPushStatus(subscription.endpoint)).active;
+}
+
+export async function testWebPush(): Promise<boolean> {
+  const subscription = await currentSubscription();
+  return subscription !== null && (await apiClient.testWebPush(subscription.endpoint)).accepted;
 }
 
 /**
@@ -67,9 +91,20 @@ export async function webPushEnabled(): Promise<boolean> {
  */
 export function useWebPushSession(wanted: boolean): void {
   useEffect(() => {
-    if (!wanted || !webPushSupported() || Notification.permission !== 'granted') return;
-    void currentSubscription()
-      .then((subscription) => (subscription ? register(subscription) : undefined))
-      .catch(() => undefined);
+    if (!wanted || !webPushSupported()) return;
+    const refresh = async () => {
+      if (Notification.permission !== 'granted' || document.visibilityState === 'hidden') return;
+      const subscription = await currentSubscription();
+      if (subscription || localStorage.getItem(OPTED_IN) === '1') {
+        const publicKey = await apiClient.getWebPushKey();
+        if (publicKey) await enableWebPush(publicKey);
+      }
+    };
+    const refreshWhenActive = () => {
+      void refresh().catch(() => undefined);
+    };
+    refreshWhenActive();
+    document.addEventListener('visibilitychange', refreshWhenActive);
+    return () => document.removeEventListener('visibilitychange', refreshWhenActive);
   }, [wanted]);
 }

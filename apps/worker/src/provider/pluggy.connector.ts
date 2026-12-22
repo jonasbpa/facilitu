@@ -90,6 +90,11 @@ const HOUSEHOLD_TIME_ZONE = 'America/Sao_Paulo';
 export interface PluggyConnectorOptions {
   clientId: string | undefined;
   clientSecret: string | undefined;
+  credentials?: () => Promise<{
+    clientId: string | undefined;
+    clientSecret: string | undefined;
+    cacheKey: string;
+  }>;
   baseUrl: string;
   redis: Redis;
   fetch?: typeof fetch;
@@ -402,10 +407,17 @@ export class PluggyConnector implements BankConnector {
   ): Promise<T> {
     const url = new URL(path, this.options.baseUrl);
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+    const credentials = this.options.credentials
+      ? await this.options.credentials()
+      : {
+          clientId: this.options.clientId,
+          clientSecret: this.options.clientSecret,
+          cacheKey: API_KEY_CACHE,
+        };
     let response: Response;
     try {
       response = await this.fetch(url, {
-        headers: { 'X-API-KEY': await this.apiKey(), accept: 'application/json' },
+        headers: { 'X-API-KEY': await this.apiKey(credentials), accept: 'application/json' },
         signal: AbortSignal.timeout(30_000),
       });
     } catch (error) {
@@ -413,7 +425,7 @@ export class PluggyConnector implements BankConnector {
       throw new ProviderError('PROVIDER_UNAVAILABLE', true, String(error));
     }
     if (response.status === 401 && !retried) {
-      await this.options.redis.del(API_KEY_CACHE);
+      await this.options.redis.del(credentials.cacheKey);
       return this.get(path, query, true);
     }
     if (response.status === 404) throw new ProviderError('PROVIDER_NOT_FOUND', false);
@@ -428,10 +440,18 @@ export class PluggyConnector implements BankConnector {
     return (await response.json()) as T;
   }
 
-  private async apiKey(): Promise<string> {
-    const { clientId, clientSecret, baseUrl, redis } = this.options;
+  private async apiKey({
+    clientId,
+    clientSecret,
+    cacheKey,
+  }: {
+    clientId: string | undefined;
+    clientSecret: string | undefined;
+    cacheKey: string;
+  }): Promise<string> {
+    const { baseUrl, redis } = this.options;
     if (!clientId || !clientSecret) throw new ProviderError('PROVIDER_NOT_CONFIGURED', false);
-    const cached = await redis.get(API_KEY_CACHE);
+    const cached = await redis.get(cacheKey);
     if (cached) return cached;
 
     const response = await this.fetch(new URL('/auth', baseUrl), {
@@ -448,7 +468,7 @@ export class PluggyConnector implements BankConnector {
     if (!response.ok) throw new ProviderError('PROVIDER_UNAVAILABLE', true);
     const { apiKey } = (await response.json()) as { apiKey?: string };
     if (!apiKey) throw new ProviderError('PROVIDER_AUTH_FAILED', false);
-    await redis.set(API_KEY_CACHE, apiKey, 'EX', API_KEY_TTL_SECONDS);
+    await redis.set(cacheKey, apiKey, 'EX', API_KEY_TTL_SECONDS);
     return apiKey;
   }
 }

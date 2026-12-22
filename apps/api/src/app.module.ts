@@ -13,6 +13,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { WorkspaceModule } from './workspace/workspace.module.js';
+import { InstanceModule } from './instance/instance.module.js';
 
 @Module({})
 export class AppModule {
@@ -32,6 +33,7 @@ export class AppModule {
         HealthModule,
         RealtimeModule,
         WorkspaceModule,
+        InstanceModule,
       ],
     };
   }

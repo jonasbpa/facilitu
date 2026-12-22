@@ -44,6 +44,7 @@ RUN pnpm turbo run build --filter=@facilitu/api --filter=@facilitu/worker --filt
 RUN --mount=type=cache,id=facilitu-pnpm-store,target=/pnpm/store \
     pnpm --filter=@facilitu/api deploy --prod --legacy /out/api \
  && pnpm --filter=@facilitu/worker deploy --prod --legacy /out/worker
+RUN node -e 'const fs = require("node:fs"); fs.writeFileSync("/out/api/release-version", JSON.parse(fs.readFileSync(".release-please-manifest.json", "utf8"))["."])'
 # Only PostgreSQL is used: drop the other databases' query compilers and the source maps from the
 # Prisma runtime (about half of the api's and the worker's node_modules).
 RUN find /out/api/node_modules/.pnpm /out/worker/node_modules/.pnpm -path '*/@prisma/client/runtime/*' -type f \

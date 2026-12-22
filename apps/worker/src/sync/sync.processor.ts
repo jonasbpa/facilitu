@@ -12,11 +12,13 @@ import {
   syncJobs,
 } from '@facilitu/contracts';
 import { InjectQueue, OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger } from '@nestjs/common';
+import type { PrismaClient } from '@facilitu/db';
+import { Inject, Logger } from '@nestjs/common';
 import type { Job, Queue } from 'bullmq';
 
 import { throttledErrorLog } from '../system/throttled-error-log.js';
 import { type SyncOutcome, SyncService } from './sync.service.js';
+import { DB } from '../db/db.module.js';
 
 /** Options for every sync job: retried with backoff, short history. Same values as the api. */
 export const syncJobOptions = {
@@ -35,6 +37,7 @@ export class SyncProcessor extends WorkerHost {
     private readonly sync: SyncService,
     @InjectQueue(SYNC_QUEUE) private readonly queue: Queue,
     @InjectQueue(INSIGHTS_QUEUE) private readonly insights: Queue,
+    @Inject(DB) private readonly db: PrismaClient,
   ) {
     super();
   }
@@ -44,6 +47,17 @@ export class SyncProcessor extends WorkerHost {
       case syncJobs.connection: {
         const data = job.data as SyncConnectionJob;
         const outcome = await this.sync.syncConnection(data.connectionId, data.trigger);
+        if (outcome.status !== 'SKIPPED') {
+          await this.db.instanceEvent
+            .create({
+              data: {
+                type: 'sync',
+                result: outcome.status === 'SUCCEEDED' ? 'succeeded' : 'failed',
+                code: 'pluggy_sync',
+              },
+            })
+            .catch(() => undefined);
+        }
         if (outcome.workspaceId) {
           await this.queueAlerts(outcome.workspaceId);
           await this.queueCategorization(outcome.workspaceId);
@@ -55,7 +69,8 @@ export class SyncProcessor extends WorkerHost {
         return this.sync.deleteTransactions(data.connectionId, data.transactionIds);
       }
       case syncJobs.reconcile: {
-        const ids = await this.sync.staleConnectionIds();
+        const data = job.data as { afterMaintenance?: boolean } | undefined;
+        const ids = await this.sync.staleConnectionIds(data?.afterMaintenance === true);
         for (const connectionId of ids) {
           const payload: SyncConnectionJob = { connectionId, trigger: 'SCHEDULED' };
           await this.queue.add(syncJobs.connection, payload, {

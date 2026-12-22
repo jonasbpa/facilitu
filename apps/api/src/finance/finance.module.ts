@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { InstanceModule } from '../instance/instance.module.js';
 
 import { AccountsController, ConnectionsController } from './accounts.controller.js';
 import { AccountsService } from './accounts.service.js';
@@ -13,9 +14,11 @@ import { SyncQueue } from './sync-queue.service.js';
 import { TransactionsController } from './transactions.controller.js';
 import { TransactionsService } from './transactions.service.js';
 import { WebhooksController } from './webhooks.controller.js';
+import { WebPushTestController } from './web-push-test.controller.js';
 
 /** Connections, accounts, categories, transactions, imports and provider webhooks. */
 @Module({
+  imports: [InstanceModule],
   controllers: [
     ConnectionsController,
     AccountsController,
@@ -25,6 +28,7 @@ import { WebhooksController } from './webhooks.controller.js';
     TransactionsController,
     ImportsController,
     WebhooksController,
+    WebPushTestController,
   ],
   providers: [
     AccountsService,

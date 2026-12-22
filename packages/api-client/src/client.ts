@@ -725,10 +725,37 @@ export function createApiClient({
       return request('/auth/push-devices', { method: 'DELETE', body: { token }, schema: empty });
     },
 
+    getInstanceStatus(signal?: AbortSignal) {
+      return get('/instance', instanceStatusSchema, signal);
+    },
+    getInstanceEvents(filters: OperationFilters, signal?: AbortSignal) {
+      const query = new URLSearchParams();
+      if (filters.type) query.set('type', filters.type);
+      if (filters.result) query.set('result', filters.result);
+      return get(`/instance/events?${query}`, operationalEventsSchema, signal);
+    },
+    saveInstanceSettings(body: InstanceSettingsRequest) {
+      return request('/instance/settings', { method: 'PUT', body, schema: empty });
+    },
+    testInstancePluggy() {
+      return post('/instance/pluggy/test', {}, z.object({ ok: z.boolean() }));
+    },
+    requestInstanceUpdate() {
+      return request('/instance/update', { method: 'POST', schema: empty });
+    },
+    saveInstanceSchedule(body: UpdateSchedule) {
+      return request('/instance/schedule', { method: 'PUT', body, schema: empty });
+    },
     getWebPushKey(signal?: AbortSignal): Promise<string | null> {
       return get('/auth/push-devices/web-key', webPushKeyResponseSchema, signal).then(
         (body) => body.publicKey,
       );
+    },
+    webPushStatus(endpoint: string) {
+      return post('/auth/push-devices/web/status', { endpoint }, z.object({ active: z.boolean() }));
+    },
+    testWebPush(endpoint: string) {
+      return post('/auth/push-devices/web/test', { endpoint }, z.object({ accepted: z.boolean() }));
     },
     registerWebPush(body: WebPushSubscriptionRequest): Promise<void> {
       return post('/auth/push-devices/web', body, empty);
@@ -907,3 +934,10 @@ export function createApiClient({
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;
+import {
+  instanceStatusSchema,
+  type InstanceSettingsRequest,
+  operationalEventsSchema,
+  type OperationFilters,
+  type UpdateSchedule,
+} from '@facilitu/contracts';

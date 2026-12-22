@@ -80,6 +80,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-log}
       LOG_FORMAT: json
       AUTH_SECRET: ${AUTH_SECRET:?}
+      INSTANCE_CONFIG_KEY: ${INSTANCE_CONFIG_KEY:-}
+      FACILITU_VERSION: ${FACILITU_VERSION:-}
       # Require invitations after setup unless open signup is explicitly enabled.
       SIGNUP_MODE: ${SIGNUP_MODE:-invite}
       BOOTSTRAP_TOKEN: ${BOOTSTRAP_TOKEN:-}
@@ -89,6 +91,7 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       PLUGGY_WEBHOOK_SECRET: ${PLUGGY_WEBHOOK_SECRET:-}
       PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
+      PLUGGY_CLIENT_SECRET: ${PLUGGY_CLIENT_SECRET:-}
       # Seals the households' LLM keys; the assistant is unavailable without it.
       AI_KEY_SECRET: ${AI_KEY_SECRET:-}
       # Sign-in with Google and GitHub; each button appears only when both of its values are set.
@@ -123,6 +126,7 @@ services:
       # Optional until the MeuPluggy application exists; syncs fail with a code without them.
       PLUGGY_CLIENT_ID: ${PLUGGY_CLIENT_ID:-}
       PLUGGY_CLIENT_SECRET: ${PLUGGY_CLIENT_SECRET:-}
+      INSTANCE_CONFIG_KEY: ${INSTANCE_CONFIG_KEY:-}
       PLUGGY_API_URL: ${PLUGGY_API_URL:-https://api.pluggy.ai}
       LOG_LEVEL: ${LOG_LEVEL:-log}
       LOG_FORMAT: json

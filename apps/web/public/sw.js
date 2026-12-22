@@ -11,7 +11,13 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('push', (event) => {
-  const { title = 'Facilitu', body, url = '/' } = event.data?.json() ?? {};
+  let payload = {};
+  try {
+    payload = event.data?.json() ?? {};
+  } catch {
+    /* Display the app name for malformed payloads. */
+  }
+  const { title = 'Facilitu', body, url = '/' } = payload;
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
@@ -39,6 +45,15 @@ async function openScreen(url) {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = event.notification.data?.url;
-  const internal = typeof url === 'string' && url.startsWith('/') && !url.startsWith('//');
-  event.waitUntil(openScreen(internal ? url : '/'));
+  let screen = '/';
+  if (typeof url === 'string' && url.startsWith('/')) {
+    try {
+      const target = new URL(url, self.location.origin);
+      if (target.origin === self.location.origin)
+        screen = target.pathname + target.search + target.hash;
+    } catch {
+      /* Open the home screen for an invalid target. */
+    }
+  }
+  event.waitUntil(openScreen(screen));
 });

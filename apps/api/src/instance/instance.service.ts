@@ -1,0 +1,209 @@
+import type {
+  InstanceSettingsRequest,
+  OperationFilters,
+  UpdateSchedule,
+} from '@facilitu/contracts';
+import { updaterStatusSchema } from '@facilitu/contracts';
+import type { Prisma } from '@facilitu/db';
+import { resolveInstanceConfig, sealInstanceConfig } from '@facilitu/llm';
+import { Inject, Injectable } from '@nestjs/common';
+
+import type { AuthContext } from '../auth/auth.context.js';
+import { RateLimiterService } from '../auth/rate-limiter.service.js';
+import { APP_CONFIG } from '../config/config.module.js';
+import type { Env } from '../config/env.js';
+import { ApiException } from '../errors/api.exception.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+const fresh = (seen: Date | null) => seen !== null && Date.now() - seen.getTime() < 180_000;
+const releaseVersion = readFile(new URL('../../release-version', import.meta.url), 'utf8')
+  .then((value) => value.trim())
+  .catch(() => null);
+
+@Injectable()
+export class InstanceService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly limiter: RateLimiterService,
+    @Inject(APP_CONFIG) private readonly env: Env,
+  ) {}
+
+  async owner(auth: AuthContext) {
+    const settings = await this.prisma.instanceSettings.findFirst({
+      where: { id: 1, ownerUserId: auth.userId },
+    });
+    if (!settings) throw new ApiException('FORBIDDEN');
+    return settings;
+  }
+
+  private resend(sealed: string | null) {
+    return resolveInstanceConfig(
+      'resend',
+      sealed,
+      this.env.INSTANCE_CONFIG_KEY,
+      this.env.MAIL_TRANSPORT === 'resend' && this.env.RESEND_API_KEY
+        ? { apiKey: this.env.RESEND_API_KEY, from: this.env.MAIL_FROM }
+        : undefined,
+    );
+  }
+
+  async pluggy(sealed?: string | null) {
+    const value =
+      sealed === undefined
+        ? (
+            await this.prisma.instanceSettings.findUnique({
+              where: { id: 1 },
+              select: { pluggy: true },
+            })
+          )?.pluggy
+        : sealed;
+    const {
+      PLUGGY_CLIENT_ID: clientId,
+      PLUGGY_CLIENT_SECRET: clientSecret,
+      PLUGGY_WEBHOOK_SECRET: webhookSecret,
+    } = this.env;
+    return resolveInstanceConfig(
+      'pluggy',
+      value,
+      this.env.INSTANCE_CONFIG_KEY,
+      clientId && clientSecret
+        ? { clientId, clientSecret, ...(webhookSecret ? { webhookSecret } : {}) }
+        : undefined,
+    );
+  }
+
+  async status(auth: AuthContext) {
+    const settings = await this.owner(auth);
+    const pluggy = await this.pluggy(settings.pluggy);
+    const resend = this.resend(settings.resend);
+    const sync = await this.prisma.connection.aggregate({ _max: { lastSyncAt: true } });
+    const updater = updaterStatusSchema.safeParse(settings.updaterStatus);
+    const disk = await statfs('/').catch(() => null);
+    return {
+      version: updater.data?.version ?? this.env.FACILITU_VERSION ?? (await releaseVersion),
+      diskFreeBytes: updater.data?.diskFreeBytes ?? (disk ? disk.bavail * disk.bsize : null),
+      lastSync: sync._max.lastSyncAt?.toISOString() ?? null,
+      canSaveSecrets: Boolean(this.env.INSTANCE_CONFIG_KEY),
+      pluggy:
+        pluggy.source === 'unset' && this.env.PLUGGY_CLIENT_ID ? 'environment' : pluggy.source,
+      resend: resend.source,
+      webhookUrl: `${this.env.APP_ORIGIN}/api/webhooks/pluggy`,
+      webhookConfigured: Boolean(
+        pluggy.source === 'unset' ? this.env.PLUGGY_WEBHOOK_SECRET : pluggy.value?.webhookSecret,
+      ),
+      schedule:
+        fresh(settings.updaterSeenAt) || settings.updateRequest !== null
+          ? { autoUpdate: settings.autoUpdate, time: settings.updateTime }
+          : null,
+      updateRequested: settings.updateRequest !== null,
+      updater: updater.data ?? null,
+    };
+  }
+
+  private async change(
+    auth: AuthContext,
+    code: string,
+    data: Prisma.InstanceSettingsUpdateManyMutationInput,
+    needsUpdater = false,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const after = new Date(Date.now() - 180_000);
+      const result = await tx.instanceSettings.updateMany({
+        where: {
+          id: 1,
+          ownerUserId: auth.userId,
+          ...(needsUpdater ? { updaterSeenAt: { gt: after } } : {}),
+          ...(code === 'update_request' ? { updateRequest: null } : {}),
+        },
+        data,
+      });
+      if (result.count !== 1) throw new ApiException('FORBIDDEN');
+      await tx.instanceEvent.create({
+        data: { actorId: auth.userId, type: 'admin', result: 'succeeded', code },
+      });
+    });
+  }
+
+  async save(auth: AuthContext, input: InstanceSettingsRequest) {
+    await this.owner(auth);
+    const key = this.env.INSTANCE_CONFIG_KEY;
+    if (!key) throw new ApiException('FORBIDDEN');
+    await this.change(auth, 'settings_saved', {
+      ...(input.pluggy !== undefined && {
+        pluggy: input.pluggy === null ? null : sealInstanceConfig('pluggy', input.pluggy, key),
+      }),
+      ...(input.resend !== undefined && {
+        resend: input.resend === null ? null : sealInstanceConfig('resend', input.resend, key),
+      }),
+    });
+  }
+
+  async testPluggy(auth: AuthContext) {
+    const settings = await this.owner(auth);
+    await this.limiter.consume(`instance:pluggy:${auth.userId}`, 5, 60);
+    const { value } = await this.pluggy(settings.pluggy);
+    if (!value) throw new ApiException('BAD_REQUEST');
+    let ok = false;
+    try {
+      const response = await fetch('https://api.pluggy.ai/auth', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ clientId: value.clientId, clientSecret: value.clientSecret }),
+        signal: AbortSignal.timeout(10_000),
+        redirect: 'error',
+      });
+      if (response.ok) {
+        const result = (await response.json()) as { apiKey?: unknown };
+        ok = typeof result.apiKey === 'string' && result.apiKey.length > 0;
+      }
+    } catch {
+      // The provider error may contain credentials.
+    }
+    await this.prisma.instanceEvent.create({
+      data: {
+        actorId: auth.userId,
+        type: 'admin',
+        result: ok ? 'succeeded' : 'failed',
+        code: 'pluggy_test',
+      },
+    });
+    return { ok };
+  }
+
+  requestUpdate(auth: AuthContext) {
+    return this.change(auth, 'update_request', { updateRequest: new Date() }, true);
+  }
+
+  schedule(auth: AuthContext, schedule: UpdateSchedule) {
+    return this.change(
+      auth,
+      'update_schedule',
+      { autoUpdate: schedule.autoUpdate, updateTime: schedule.time },
+      true,
+    );
+  }
+
+  async events(auth: AuthContext, filters: OperationFilters) {
+    await this.owner(auth);
+    const rows = await this.prisma.instanceEvent.findMany({
+      where: {
+        ...(filters.type ? { type: filters.type } : {}),
+        ...(filters.result ? { result: filters.result } : {}),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 200,
+      select: {
+        id: true,
+        type: true,
+        result: true,
+        code: true,
+        createdAt: true,
+        fromVersion: true,
+        toVersion: true,
+        trigger: true,
+      },
+    });
+    return rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
+  }
+}
+import { readFile, statfs } from 'node:fs/promises';

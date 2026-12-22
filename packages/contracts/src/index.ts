@@ -14,3 +14,4 @@ export * from './passkeys.js';
 export * from './planning.js';
 export * from './socket.js';
 export * from './workspace.js';
+export * from './instance.js';

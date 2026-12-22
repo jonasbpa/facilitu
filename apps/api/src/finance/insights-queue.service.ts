@@ -5,9 +5,10 @@ import {
   type EvaluateAlertsJob,
   INSIGHTS_QUEUE,
   insightsJobs,
+  type TestWebPushJob,
 } from '@facilitu/contracts';
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
-import { Queue } from 'bullmq';
+import { Queue, QueueEvents } from 'bullmq';
 
 import { APP_CONFIG } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
@@ -89,5 +90,22 @@ export class InsightsQueue implements OnApplicationShutdown {
       this.instance.close().catch(() => undefined),
       new Promise((resolve) => setTimeout(resolve, 2_000).unref()),
     ]);
+  }
+
+  async testWebPush(data: TestWebPushJob): Promise<boolean> {
+    const events = new QueueEvents(INSIGHTS_QUEUE, { connection: { url: this.config.REDIS_URL } });
+    events.on('error', () => undefined);
+    try {
+      const job = await this.queue.add(insightsJobs.testWebPush, data, {
+        timestamp: Date.now(),
+        removeOnComplete: { age: 120, count: 100 },
+        removeOnFail: { age: 120, count: 100 },
+      });
+      return (await job.waitUntilFinished(events, 15_000)) === 1;
+    } catch {
+      return false;
+    } finally {
+      await events.close().catch(() => undefined);
+    }
   }
 }
