@@ -92,6 +92,7 @@ export function InstanceSettings() {
   const data = status.data;
   if (!data) return null;
   const replaced = data.updater?.recovery.find((copy) => copy.kind === 'replaced');
+  const usable = data.updater?.recovery.find((copy) => copy.id)?.id;
   const date = (value: string | null, timeZone?: string) =>
     value
       ? new Intl.DateTimeFormat('pt-BR', {
@@ -288,8 +289,12 @@ export function InstanceSettings() {
                     </li>
                   ))}
                 </ul>
-                <p className="text-sm text-ink-muted">{t('settings.instance.copyHelp')}</p>
-                <HostCommand>{`sudo facilitu-host use-copy ${data.updater.recovery.find((copy) => copy.id)?.id ?? ''}`}</HostCommand>
+                {usable ? (
+                  <>
+                    <p className="text-sm text-ink-muted">{t('settings.instance.copyHelp')}</p>
+                    <HostCommand>{`sudo facilitu-host use-copy ${usable}`}</HostCommand>
+                  </>
+                ) : null}
               </>
             ) : (
               <p className="text-sm text-ink-muted">{t('settings.instance.noCopies')}</p>
