@@ -83,7 +83,9 @@ class FakeHost(Updater):
         if "docker info" in text:
             output = "/"
         elif text.startswith("docker ps -aq"):
-            output = self.containers
+            # Another project's container shares the server.
+            ours = "label=com.docker.compose.project=drill" in args
+            output = self.containers if ours else f"{self.containers} other"
         elif "volume inspect" in text:
             output = "/volumes/" + args[-1]
         elif text.startswith("du -sk "):
@@ -482,6 +484,12 @@ class StateTest(unittest.TestCase):
         self.assertNotIn("failed", self.host.state)
         self.assertNotIn(partial, self.host.volumes())
         self.assert_original_kept()
+
+    def test_a_recovery_touches_only_the_containers_of_its_own_project(self):
+        self.host.fail = lambda text: "exit-code-from migrate" in text
+        self.update_by_hand()
+        self.assertIn("docker rm -f c1 c2", self.host.calls)
+        self.assertFalse([call for call in self.host.calls if "other" in call.split()])
 
     def test_a_backup_service_that_does_not_start_never_keeps_the_site_closed(self):
         self.releases = [published("1.1.0")]
