@@ -7,8 +7,10 @@ import type { PrismaClient } from '@facilitu/db';
 import { WORKER_CONFIG } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { DB } from '../db/db.module.js';
+import { syncJobOptions } from './sync.processor.js';
 
 export const RECONCILE_SCHEDULER_ID = 'sync-reconcile';
+const RETRY_MS = 30_000;
 
 /** Registers the daily reconcile job. Idempotent across workers and restarts. */
 @Injectable()
@@ -24,7 +26,8 @@ export class ReconcileScheduler implements OnApplicationBootstrap {
   onApplicationBootstrap(): void {
     // Not awaited: with Redis down the call waits for it, and boot must not hang on that.
     this.schedule().catch((error: unknown) => {
-      this.logger.error(`Could not schedule the reconcile job: ${String(error)}`);
+      this.logger.error(`Could not schedule the reconcile job, trying again: ${String(error)}`);
+      setTimeout(() => this.onApplicationBootstrap(), RETRY_MS).unref();
     });
   }
 
@@ -39,19 +42,12 @@ export class ReconcileScheduler implements OnApplicationBootstrap {
       select: { reconcileAt: true },
     });
     if (pending?.reconcileAt) {
+      // The processor clears the request once every connection is queued.
       await this.queue.add(
         syncJobs.reconcile,
-        { afterMaintenance: true },
-        {
-          jobId: `reconcile-maintenance-${pending.reconcileAt.getTime()}`,
-          removeOnComplete: 30,
-          removeOnFail: 30,
-        },
+        {},
+        { ...syncJobOptions, deduplication: { id: 'reconcile-maintenance' } },
       );
-      await this.db.instanceSettings.updateMany({
-        where: { id: 1, reconcileAt: pending.reconcileAt },
-        data: { reconcileAt: null },
-      });
     }
   }
 }

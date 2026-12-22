@@ -67,14 +67,26 @@ export class SyncProcessor extends WorkerHost {
         return this.sync.deleteTransactions(data.connectionId, data.transactionIds);
       }
       case syncJobs.reconcile: {
-        const data = job.data as { afterMaintenance?: boolean } | undefined;
-        const ids = await this.sync.staleConnectionIds(data?.afterMaintenance === true);
+        // After an update every connection is read again. Any reconcile run answers the request, and
+        // it stays pending until all of them are queued.
+        const settings = await this.db.instanceSettings.findUnique({
+          where: { id: 1 },
+          select: { reconcileAt: true },
+        });
+        const reconcileAt = settings?.reconcileAt ?? null;
+        const ids = await this.sync.staleConnectionIds(reconcileAt !== null);
         for (const connectionId of ids) {
           const payload: SyncConnectionJob = { connectionId, trigger: 'SCHEDULED' };
           await this.queue.add(syncJobs.connection, payload, {
             ...syncJobOptions,
             // Collapses with a sync already waiting for this connection (webhook, manual).
             deduplication: { id: syncJobId(connectionId) },
+          });
+        }
+        if (reconcileAt) {
+          await this.db.instanceSettings.updateMany({
+            where: { id: 1, reconcileAt },
+            data: { reconcileAt: null },
           });
         }
         return ids.length;
