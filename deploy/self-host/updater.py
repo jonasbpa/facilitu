@@ -27,12 +27,13 @@ LOG_MAX = 1000
 LOG_AGE = timedelta(days=30)
 SERVICES = ("api", "worker", "web")
 COPIES = ("previous", "failed")
-STACK = ("migrate", "api", "worker", "web", "postgres", "redis", "backup")
 RECOVERY_STEPS = """The update failed and the previous version could not be restarted.
 Facilitu stays in maintenance and every data copy is kept. On this server:
   1. Check free disk space and that Docker is running (df -h, systemctl status docker).
   2. Run: sudo facilitu-host recover
-  3. If it fails again, open the latest verified backup on the computer that holds its key,
+  3. If it fails again, run: sudo systemctl restart docker
+     Then run: sudo facilitu-host recover
+  4. If it still fails, open the latest verified backup on the computer that holds its key,
      copy facilitu.dump here and run: sudo facilitu-host restore facilitu.dump
 Do not delete any Docker volume first."""
 COPY_CONTENTS = {
@@ -393,8 +394,22 @@ class Updater:
         """Data that people used until now. No update, restore or sweep may delete it."""
         self.state.setdefault("replaced", []).append({**generation, "replacedAt": iso(now().replace(microsecond=0))})
 
-    def stop_stack(self, generation):
-        self.compose(generation, ["--profile", "backup", "stop", *STACK])
+    def attempt(self, args, timeout=300):
+        try:
+            return self.run(args, timeout=timeout).stdout.decode()
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    def clear_containers(self):
+        """Removes every container of this project. The data is in named volumes.
+
+        Not through Compose, which needs a file written first and trusts the recorded state. After a
+        full disk Docker may list a dead container as running, and Compose then never starts it.
+        """
+        listed = self.attempt(["docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={self.project}"]).split()
+        if listed:
+            self.attempt(["docker", "stop", *listed])
+            self.attempt(["docker", "rm", "-f", *listed])
 
     def recover(self):
         txn = self.state["transaction"]
@@ -402,14 +417,13 @@ class Updater:
         self.stopped.unlink(missing_ok=True)
         self.record("rollback", "started")
         try:
-            self.stop_stack(txn["old"])
+            self.clear_containers()
             self.state["active"] = txn["old"]
             self.save()
             # A loaded dump or half a copy only repeats data that exists elsewhere. Deleting it first
             # frees the space that the old database may need to start.
             if txn.get("copyStarted") and not txn.get("dropped") and (
                     txn.get("kind") == "restore" or not txn.get("cloned") or self.disk_free() < GIB):
-                self.compose(txn["old"], ["--profile", "backup", "rm", "-f", *STACK])
                 self.remove_generation_volumes(txn["candidate"])
                 txn["dropped"] = True
                 self.save()
@@ -560,7 +574,7 @@ class Updater:
             self.stopped.unlink(missing_ok=True)
             self.record("restore", "started")
             try:
-                self.stop_stack(old)
+                self.clear_containers()
                 for field in ("volume", "redisVolume"):
                     self.run(["docker", "volume", "create", candidate[field]])
                 self.database_ready(candidate)
@@ -591,7 +605,7 @@ class Updater:
         self.marker.touch()
         self.record("use_copy", "started")
         try:
-            self.stop_stack(old)
+            self.clear_containers()
             self.readiness(candidate, reconcile=True)
         except (OSError, ValueError, subprocess.SubprocessError):
             self.record("use_copy", "failed")

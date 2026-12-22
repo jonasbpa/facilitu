@@ -68,8 +68,9 @@ The `facilitu-host` launcher and the systemd units are the only parts an update 
 When the previous version cannot start again, the site stays closed with a message that asks for attention, and nothing is deleted. With `HC_PING_URL` in `backup.env`, the host also reports a failure there once. On the server:
 
 1. Check free space and Docker with `df -h` and `systemctl status docker`.
-2. Run `sudo facilitu-host recover`.
-3. If it fails again, download the latest archive on the computer that holds your age identity and open it with [db-backup restore](https://github.com/jonasbpa/db-backup#restore). Copy only `postgres/facilitu.dump` to the server and run:
+2. Run `sudo facilitu-host recover`. It removes and recreates the containers, never the data volumes.
+3. If it fails again, restart Docker with `sudo systemctl restart docker` and run `recover` once more. A disk that was completely full can leave Docker with a wrong record of what is running.
+4. If it still fails, download the latest archive on the computer that holds your age identity and open it with [db-backup restore](https://github.com/jonasbpa/db-backup#restore). Copy only `postgres/facilitu.dump` to the server and run:
 
    ```sh
    sudo facilitu-host restore facilitu.dump

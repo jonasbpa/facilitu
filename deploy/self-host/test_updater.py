@@ -65,8 +65,10 @@ class FakeHost(Updater):
     """The real state machine over a scripted Docker."""
 
     def __init__(self, root, clock):
-        self.calls, self.fail, self.settings, self.clock = [], None, {"auto": True, "time": "03:00", "request": None}, clock
+        self.calls, self.done, self.fail, self.clock = [], [], None, clock
+        self.settings = {"auto": True, "time": "03:00", "request": None}
         self.free = 100 * GIB
+        self.containers = "c1 c2"
         super().__init__(root)
 
     def run(self, args, input=None, stdin=None, timeout=900, env=None):
@@ -74,10 +76,13 @@ class FakeHost(Updater):
         self.calls.append(text)
         if self.fail and (code := self.fail(text)):
             raise subprocess.CalledProcessError(int(code), args)
+        self.done.append(text)
         query = (input or b"").decode()
         output = ""
         if "docker info" in text:
             output = "/"
+        elif text.startswith("docker ps -aq"):
+            output = self.containers
         elif "volume inspect" in text:
             output = "/volumes/" + args[-1]
         elif text.startswith("du -sk "):
@@ -94,7 +99,7 @@ class FakeHost(Updater):
 
     def volumes(self):
         kept = {"drill_pg_initial", "drill_redis_initial"}
-        for call in self.calls:
+        for call in self.done:
             if match := re.search(r"volume create (\S+)", call):
                 kept.add(match[1])
             if match := re.search(r"volume rm (\S+)", call):
@@ -354,6 +359,29 @@ class StateTest(unittest.TestCase):
             with self.assertRaises(subprocess.SubprocessError):
                 self.host.recover()
         ping.assert_called_once_with("https://ping.example.test/id/fail")
+
+    def lose_container_state(self, also=lambda text: False):
+        """Docker lists dead containers as running, and Compose starts only what it creates."""
+        stale = [True]
+
+        def fail(text):
+            if text == "docker rm -f c1 c2":
+                stale.clear()
+            return also(text) or bool(stale and self.host.marker.exists() and " up -d --wait" in text)
+        self.host.fail = fail
+
+    def test_recovers_when_docker_lost_the_state_of_the_containers(self):
+        self.lose_container_state(also=lambda text: "exit-code-from migrate" in text)
+        self.update_by_hand()
+        self.assertEqual(self.host.state["phase"], "recovered")
+        self.assertEqual(self.host.state["active"]["volume"], "drill_pg_initial")
+        self.assertFalse(self.host.marker.exists())
+
+    def test_a_restore_works_when_docker_lost_the_state_of_the_containers(self):
+        self.lose_container_state()
+        self.host.restore(self.dump)
+        self.assertEqual(self.codes()[-1], "restored")
+        self.assert_original_kept()
 
     def test_a_backup_service_that_does_not_start_never_keeps_the_site_closed(self):
         self.releases = [published("1.1.0")]

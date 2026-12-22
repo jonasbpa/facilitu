@@ -225,7 +225,8 @@ Uma atualização falhou e a versão anterior também não abriu. **Nada foi apa
 
 1. Veja se há espaço livre com `df -h /`. O uso precisa estar abaixo de 100%.
 2. Execute `sudo facilitu-host recover`.
-3. Se falhar de novo, siga [Restaurar um backup](#restaurar-um-backup).
+3. Se falhar de novo, reinicie o Docker com `sudo systemctl restart docker` e execute `sudo facilitu-host recover` mais uma vez.
+4. Se ainda falhar, siga [Restaurar um backup](#restaurar-um-backup).
 
 ### Abrir um backup
 
