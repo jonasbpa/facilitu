@@ -514,6 +514,8 @@
         "updated": "Atualização concluída",
         "update_failed": "Falha na atualização",
         "recovered": "Versão anterior recuperada",
+        "restore": "Restaurando backup",
+        "restored": "Backup restaurado",
         "restore_required": "Recuperação manual necessária",
         "verify": "Verificando procedência",
         "no_backup": "Backup verificado indisponível",

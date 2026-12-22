@@ -68,7 +68,7 @@ class FakeHost(Updater):
         self.calls, self.fail, self.settings, self.clock = [], None, {"auto": True, "time": "03:00", "request": None}, clock
         super().__init__(root)
 
-    def run(self, args, input=None, timeout=900, env=None):
+    def run(self, args, input=None, stdin=None, timeout=900, env=None):
         text = " ".join(map(str, args))
         self.calls.append(text)
         if self.fail and self.fail(text):
@@ -214,6 +214,35 @@ class StateTest(unittest.TestCase):
         state = json.loads((self.root / "state.json").read_text())
         self.assertEqual(state["active"], old)
         self.assertNotIn("transaction", state)
+
+    def test_restores_a_dump_after_recovery_failed_and_keeps_the_replaced_data(self):
+        self.releases = [published("1.1.0")]
+        self.host.fail = lambda text: "exit-code-from migrate" in text or "health/ready" in text
+        with self.assertRaises(subprocess.SubprocessError):
+            self.at_night()
+        self.host.fail = None
+        dump = self.root / "facilitu.dump"
+        dump.write_bytes(b"not a dump")
+        with self.assertRaises(ValueError):
+            self.host.restore(dump)
+        self.assertTrue(self.host.state["restoreRequired"], "a wrong file changes nothing")
+        dump.write_bytes(b"PGDMP fixture")
+        self.host.restore(dump)
+        self.assertEqual(self.version, "1.0.0")
+        self.assertNotEqual(self.host.state["active"]["volume"], "drill_pg_initial")
+        self.assertEqual(self.host.state["failed"]["volume"], "drill_pg_initial")
+        self.assertIn("drill_pg_initial", self.host.volumes())
+        self.assertFalse(self.host.marker.exists())
+
+    def test_a_failed_restore_returns_to_the_data_in_use(self):
+        dump = self.root / "facilitu.dump"
+        dump.write_bytes(b"PGDMP fixture")
+        self.host.fail = lambda text: "pg_restore" in text
+        with self.assertRaises(ValueError):
+            self.host.restore(dump)
+        self.assertEqual(self.host.state["active"]["volume"], "drill_pg_initial")
+        self.assertEqual(self.host.state["phase"], "recovered")
+        self.assertFalse(self.host.marker.exists())
 
     def test_no_recent_backup_blocks_with_a_warning(self):
         self.releases = [published("1.1.0")]

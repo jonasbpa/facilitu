@@ -29,8 +29,9 @@ RECOVERY_STEPS = """The update failed and the previous version could not be rest
 Facilitu stays in maintenance and every data copy is kept. On this server:
   1. Check free disk space and that Docker is running (df -h, systemctl status docker).
   2. Run: sudo facilitu-host recover
-  3. If it fails again, restore the latest verified backup into a new database
-     (SELF_HOSTING.md, "If recovery fails"). Do not delete any Docker volume first."""
+  3. If it fails again, open the latest verified backup on the computer that holds its key,
+     copy facilitu.dump here and run: sudo facilitu-host restore facilitu.dump
+Do not delete any Docker volume first."""
 GIB = 1024 ** 3
 TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 
@@ -149,8 +150,9 @@ class Updater:
         return self.run(args + list(arguments), env={**os.environ, "FACILITU_VERSION": generation["version"]}, **kwargs)
 
     @staticmethod
-    def run(args, input=None, timeout=900, env=None):
-        return subprocess.run(args, input=input, check=True, capture_output=True, timeout=timeout, env=env)
+    def run(args, input=None, stdin=None, timeout=900, env=None):
+        source = {"stdin": stdin} if stdin else {"input": input}
+        return subprocess.run(args, check=True, capture_output=True, timeout=timeout, env=env, **source)
 
     def pg(self, query, generation=None):
         return self.compose(
@@ -382,6 +384,55 @@ class Updater:
                 self.record("release_wait", "blocked", version=item["version"])
         return None
 
+    def new_generation(self, version):
+        suffix = uuid.uuid4().hex[:16]
+        return {"version": version, "volume": f"{self.project}_pg_{suffix}",
+                "redisVolume": f"{self.project}_redis_{suffix}"}
+
+    def migrate(self, generation):
+        self.compose(generation, ["up", "--no-deps", "--force-recreate", "--exit-code-from", "migrate", "migrate"])
+
+    def restore(self, dump):
+        """Loads a decrypted database dump into new volumes. The replaced data is kept as a copy."""
+        # Unbuffered: pg_restore inherits the file position, which a buffered seek may not move.
+        with dump.open("rb", buffering=0) as stream:
+            if stream.read(5) != b"PGDMP":
+                raise ValueError("invalid_dump")
+            stream.seek(0)
+            interrupted = self.state.pop("transaction", None)
+            old = interrupted["old"] if interrupted else self.state["active"]
+            if interrupted and interrupted.get("copyStarted"):
+                self.retire(self.state.get("failed"))
+                self.state["failed"] = interrupted["candidate"]
+            candidate = self.new_generation(old["version"])
+            txn = self.state["transaction"] = {"old": old, "candidate": candidate, "trigger": "manual",
+                                               "maintenance": True, "copyStarted": True, "cloned": True}
+            self.state.pop("restoreRequired", None)
+            self.save()
+            self.marker.touch()
+            self.record("restore", "started")
+            try:
+                self.compose(old, ["--profile", "backup", "stop", "migrate", "api", "worker", "web", "postgres", "redis", "backup"])
+                for field in ("volume", "redisVolume"):
+                    self.run(["docker", "volume", "create", candidate[field]])
+                self.database_ready(candidate)
+                self.pg("CREATE ROLE facilitu_app NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;"
+                        " GRANT facilitu_app TO CURRENT_USER;", candidate)
+                self.compose(candidate, ["exec", "-T", "postgres", "sh", "-c",
+                             'exec pg_restore --exit-on-error -U "$POSTGRES_USER" -d "$POSTGRES_DB"'],
+                             stdin=stream, timeout=3600)
+                self.migrate(candidate)
+                self.readiness(candidate, reconcile=True)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                self.record("restore", "failed")
+                self.recover()
+                raise ValueError("restore_failed") from None
+            self.record("restored", "succeeded")
+            self.retire(self.state.get("failed"))
+            self.state["failed"] = txn["old"]
+            self.state["active"] = candidate
+            self.finish()
+
     def update(self, candidate_release, trigger):
         old = self.state["active"]
         version = candidate_release["version"]
@@ -389,9 +440,7 @@ class Updater:
             raise ValueError("invalid_version")
         if self.stage(version) is None:
             return
-        suffix = uuid.uuid4().hex[:16]
-        candidate = {"version": version, "volume": f"{self.project}_pg_{suffix}",
-                     "redisVolume": f"{self.project}_redis_{suffix}"}
+        candidate = self.new_generation(version)
         txn = self.state["transaction"] = {"old": old, "candidate": candidate, "trigger": trigger}
         try:
             allocated = 1024 * sum(
@@ -436,8 +485,7 @@ class Updater:
             self.record("migrate", "started")
             self.database_ready(candidate)
             self.publish(current=candidate_release)
-            self.compose(candidate, ["up", "--no-deps", "--force-recreate",
-                                     "--exit-code-from", "migrate", "migrate"])
+            self.migrate(candidate)
             self.record("migrate", "succeeded")
             self.record("health", "started")
             self.readiness(candidate, reconcile=True)
@@ -538,7 +586,8 @@ def acquire(lock, wait):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("tick", "recover", "backup", "start", "finish-setup", "discard-failed"))
+    parser.add_argument("action", choices=("tick", "recover", "backup", "start", "finish-setup", "discard-failed", "restore"))
+    parser.add_argument("dump", type=Path, nargs="?")
     parser.add_argument("--root", type=Path, default=Path("/var/lib/facilitu"))
     options = parser.parse_args()
     os.umask(0o077)
@@ -554,6 +603,10 @@ def main():
             host.config["backupEnabled"] = True
             atomic_json(host.root / "config.json", host.config)
             host.publish()
+        elif options.action == "restore":
+            if not options.dump:
+                parser.error("restore needs the path of a decrypted facilitu.dump")
+            host.restore(options.dump)
         elif options.action == "start":
             if host.state.get("transaction"):
                 raise ValueError("update_in_progress")

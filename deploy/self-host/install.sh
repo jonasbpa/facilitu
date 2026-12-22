@@ -76,6 +76,7 @@ install_source github-cli /etc/apt/keyrings/github-cli.gpg https://cli.github.co
   "deb [arch=$arch signed-by=/etc/apt/keyrings/github-cli.gpg] https://cli.github.com/packages stable main"
 apt-get update -qq
 apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin gh
+systemctl enable --now docker
 
 install -d -m 0755 "$root" "$root/public"
 install -d -m 0700 "$root/releases"
@@ -181,7 +182,7 @@ systemctl daemon-reload
 systemctl enable facilitu-firewall.service
 systemctl restart facilitu-firewall.service
 systemctl enable --now facilitu-support-expire.service
-systemctl enable --now docker caddy
+systemctl enable --now caddy
 systemctl reload caddy
 facilitu-host start
 systemctl enable --now facilitu-updater.timer
