@@ -4,9 +4,9 @@ Run your own instance on a Linux host (amd64 or arm64) with Docker Engine and Co
 
 ## Ubuntu installer and instance settings
 
-Use the [installer checklist](docs/friend-installer.md) and [server owner checklist](docs/friend-setup.md) for a dedicated Ubuntu 24.04 server. The primary option is an OCI Pay As You Go tenancy with a Brazilian home region. Use an eligible A1 Flex VM with 2 OCPUs, 12 GB RAM and a 50 GB boot volume when the tenancy has room in its allowance. A plain Ubuntu amd64 or arm64 VPS uses the same stack. Set an OCI budget alert and review actual usage. If you use `x.jonasbpa.dev`, whoever controls its DNS can redirect the hostname, remove it, or use control of that name to obtain a certificate.
+For a dedicated Ubuntu 24.04 server, follow the [step-by-step guide](docs/friend-setup.md) (in Portuguese, for people who have never run a server). Helpers have a [checklist](docs/friend-installer.md). The primary option is an OCI Pay As You Go tenancy with a Brazilian home region. Use an eligible A1 Flex VM with 2 OCPUs, 12 GB RAM and a 50 GB boot volume when the tenancy has room in its allowance. A plain Ubuntu amd64 or arm64 VPS uses the same stack. Set an OCI budget alert and review actual usage. If you use `x.jonasbpa.dev`, whoever controls its DNS can redirect the hostname, remove it, or use control of that name to obtain a certificate.
 
-Run the installer from a trusted published release that includes `deploy/self-host/install.sh`. It installs Docker, Caddy and GitHub CLI from their package sources, configures an IPv4 host firewall, and generates secrets on the server, including the Web Push key pair. It keeps those secrets and the selected release when rerun. Use SSH and the provider firewall from the administration address you supplied. Keep the TLS endpoint and server login under your control.
+Run the installer from a trusted published release that includes `deploy/self-host/install.sh`. It installs Docker, Caddy and GitHub CLI from their package sources, configures the [host firewall](#host-firewall), and generates secrets on the server, including the Web Push key pair and passwords for PostgreSQL and Redis. Until the first install finishes, a rerun uses the arguments you give it and keeps the secrets. Allow SSH in the provider firewall from the same administration address. Keep the TLS endpoint and server login under your control.
 
 ```sh
 sudo bash deploy/self-host/install.sh app.example.com X.Y.Z ADMIN_IPV4_CIDR America/Sao_Paulo
@@ -14,7 +14,7 @@ sudo bash deploy/self-host/install.sh app.example.com X.Y.Z ADMIN_IPV4_CIDR Amer
 
 Read the setup code privately on the server from `/var/lib/facilitu/bootstrap-token` and use **Criar conta**. The first account established with the setup code becomes the **instance owner**, separate from roles in any household. After signing in, run `sudo facilitu-host finish-setup`. The installer installs no native mobile app. Use the installable web app on desktop, Android or iPhone. On iPhone add the app to the Home Screen before enabling Web Push. Use **Configurações → Notificações** to enable and test each browser separately. A push provider accepting the test confirms submission. Check the device's system notification center for delivery.
 
-In **Configurações → Instância**, enter Pluggy and optionally Resend credentials. The complete saved credentials override the corresponding environment settings. Selecting **Usar configuração do servidor** removes the saved override. Secrets are write-only and use the dedicated `INSTANCE_CONFIG_KEY` shared by the API and worker. Lose this key and you must re-enter Pluggy and Resend credentials. Financial data remains intact. The household's assistant settings and `AI_KEY_SECRET` are separate. Preserve the instance configuration securely along with backup recovery material.
+In **Configurações → Instância**, enter Pluggy and optionally Resend credentials. The complete saved credentials override the corresponding environment settings. Selecting **Usar configuração do servidor** removes the saved override. Secrets are write-only and use the dedicated `INSTANCE_CONFIG_KEY` shared by the API and worker. Lose this key and you must re-enter Pluggy and Resend credentials. Financial data remains intact. The household's assistant settings are separate and use `AI_KEY_SECRET`, which the installer also generates. Preserve the instance configuration securely along with backup recovery material.
 
 An existing installation has no instance owner until its operator assigns one, once, after deploying a version with the panel. On the server, in the directory with `compose.yml` and `.env`, replace the email and pass the release's `deploy/self-host/assign-owner.sql`:
 
@@ -24,11 +24,11 @@ docker compose exec -T postgres sh -c 'exec psql -X -v owner_email="$1" -U "$POS
 
 It refuses an unknown email and an instance that already has an owner. Saving credentials in the panel also needs `INSTANCE_CONFIG_KEY` in `.env` (`openssl rand -hex 32`). Without it, the environment values keep working and the panel is read-only for credentials. Deployments without the host updater show no update controls.
 
-### Updates and support access
+### Updates
 
-The Ubuntu installer creates a host-only updater. The web panel requests an update and shows its status when the host agent is present. Instances deployed by another method use their existing deployment workflow. The updater uses the official release, verifies the four image attestations anonymously using GitHub CLI and pulls by verified digest. It stages the updater and Compose files from the same attested release commit. Automatic updates are on by default at 03:00 in the chosen timezone, three days after a release. Choose a different time or turn them off in the panel. To mark an urgent release, maintainers can include `deploy/self-host/urgent-security-release` containing that release's exact version in the attested source commit.
+The Ubuntu installer creates a host-only updater. The web panel requests an update and shows its status when the host agent is present. Instances deployed by another method use their existing deployment workflow. The updater uses the official release, verifies the four image attestations anonymously using GitHub CLI and pulls by verified digest. It stages its own next version, the host commands, the firewall script and the Compose files from the same attested release commit. Automatic updates are on by default at 03:00 in the chosen timezone, three days after a release. Choose a different time or turn them off in the panel. To mark an urgent release, maintainers can include `deploy/self-host/urgent-security-release` containing that release's exact version in the attested source commit.
 
-To enable scheduled encrypted database backups on an installed host, fill `/var/lib/facilitu/backup.env` following [Backups](#backups), using a private store and an age recipient you control. Keep your age identity offline. Run `sudo facilitu-host backup` to start the backup service and verify the first backup. Securely keep `/var/lib/facilitu/instance.env` and the backup configuration, and test [restore](#restore) on an isolated host. The backup decryption identity stays with the person. Sender credentials, secrets and Web Push keys in the host configuration survive updates and need to be recovered separately after server loss.
+To enable scheduled encrypted database backups on an installed host, fill `/var/lib/facilitu/backup.env` following [Backups](#backups), using a private store and an age recipient you control. Keep your age identity offline. Run `sudo facilitu-host backup` to start the backup service and verify the first backup. The service begins with a run of its own, and the command waits for it. Securely keep `/var/lib/facilitu/instance.env` and the backup configuration, and test [restore](#restore) on an isolated host.
 
 Changing the update time or switching automatic updates back on takes effect at the next local time, never right away. If the server was off at that time, the update runs when it comes back. Automatic updates install the newest release that is at least three days old. When a release turns out to be bad, maintainers should mark it as a pre-release so hosts skip it.
 
@@ -40,15 +40,32 @@ What an update does:
 4. Copies the PostgreSQL and Redis volumes, then migrates and starts **the copy**. The volumes in use are only read.
 5. Checks health and reopens the site. The worker then reads every bank connection again, because webhooks sent during the update were refused. Check Pluggy's delivery history for deletion events from that window.
 
-If any step fails, the previous version starts again on its untouched volumes, and the failed copy is kept until an update succeeds. The host keeps the active version, the previous one and at most one failed copy, and removes older volumes and images. The panel lists them. A release that failed is never retried automatically; a newer one is. **Atualizar agora** can retry it. To delete the failed copy sooner, run `sudo facilitu-host discard-failed`, which requires a verified backup.
+If any step fails, the previous version starts again on its untouched volumes. A release that failed is never retried automatically; a newer one is. **Atualizar agora** can retry it.
 
 The update history lives on the host as well, so it survives a restored database. It holds steps, versions and results, never credentials or financial data.
 
-Updates replace the app, its Compose files, the updater and the support command. The firewall script, the systemd units and the `facilitu-host` launcher change only when you run a newer installer.
+#### Data copies on the host
+
+`sudo facilitu-host copies` and the panel list what the host keeps besides the data in use:
+
+| Copy       | Holds                                           | Deleted                                             |
+| ---------- | ----------------------------------------------- | --------------------------------------------------- |
+| `previous` | the data as it was before the last update       | by the next successful update                       |
+| `failed`   | the copy a failed update was working on         | by the next successful update or a later failed one |
+| `replaced` | data that a restore or `use-copy` took out of use | **only by `discard-copy`**                          |
+
+Replaced data can hold entries that exist nowhere else, so automatic updates pause while any is kept, and the panel says so. **Atualizar agora** still works and keeps it.
+
+- `sudo facilitu-host use-copy ID` puts a copy back in use. The data in use becomes a `replaced` copy, so you can go back.
+- `sudo facilitu-host discard-copy ID` says what the copy holds. Adding `--confirm` deletes it for good.
+
+#### Host files
+
+The `facilitu-host` launcher and the systemd units are the only parts an update cannot change, so the updater has no write access outside its own directory. They only start the active release's code and carry a version. When a release brings newer ones, the panel shows one command, `sudo facilitu-host install-files`, which installs them from the release the updater has already verified. An update that cannot work without them does not start until you run it.
 
 #### If recovery fails
 
-When the previous version cannot start again, the site stays closed and nothing is deleted. On the server:
+When the previous version cannot start again, the site stays closed with a message that asks for attention, and nothing is deleted. With `HC_PING_URL` in `backup.env`, the host also reports a failure there once. On the server:
 
 1. Check free space and Docker with `df -h` and `systemctl status docker`.
 2. Run `sudo facilitu-host recover`.
@@ -58,11 +75,24 @@ When the previous version cannot start again, the site stays closed and nothing 
    sudo facilitu-host restore facilitu.dump
    ```
 
-`restore` loads the dump into new volumes, migrates them and reopens the site. The replaced data stays on the host as the failed copy, so anything written after the backup is still there. If the dump does not load, the data in use comes back. Delete `facilitu.dump` from the server afterwards.
+`restore` checks the free space first, loads the dump into new volumes, migrates them and reopens the site. The data it replaces stays as a `replaced` copy, so anything written after the backup is still there. If the dump does not load, the data in use comes back. Delete `facilitu.dump` from the server afterwards.
 
 After losing the whole server, install on the new one with your saved `instance.env` placed in `/var/lib/facilitu/` first (owned by root, mode `0600`), then run the same `restore`. Losing `INSTANCE_CONFIG_KEY` only means entering the Pluggy and Resend credentials again. Losing the VAPID pair means enabling alerts again on each device. Losing `AUTH_SECRET` signs everyone out and disables authenticator codes.
 
-Grant temporary SSH access with `sudo facilitu-host grant-support <public-key-file> <source-ipv4-cidr>` and the corresponding temporary cloud security rule. The account has no `sudo`, so run privileged steps yourself. Access ends after one hour or at the next reboot. To end it sooner, run `sudo facilitu-host revoke-support` and remove the provider rule. Keep backup identities and provider credentials private.
+### Host firewall
+
+The host accepts HTTP and HTTPS from anywhere and SSH only from the administration address, on every port the running `sshd` configuration names. The rules cover IPv4 and IPv6, load at boot before the network and Docker, and change together or not at all. When they cannot be applied, the previous ones stay and the history records it. Connections already open are kept. The installer never edits your SSH settings, and other firewall rules stay in place after its own.
+
+- After changing the SSH port, run `sudo facilitu-host firewall` before closing your session.
+- `sudo facilitu-host set-admin-network CIDR` changes the administration address. It refuses an address that would lock out the SSH session it runs in. If your address already changed, run it from the provider's console, where there is no SSH session, and update the provider's firewall too.
+
+### Support access
+
+There are two ways to let someone help, with very different exposure.
+
+**Limited access.** `sudo facilitu-host grant-support <public-key-file> <source-ipv4-cidr>` opens the `facilitu-support` account for one hour, with the corresponding temporary cloud security rule. It has no `sudo`, cannot read the secrets, and cannot start any network connection, including to Redis, PostgreSQL, the app ports and the container networks. It can look at the system as any local user can, so it helps with diagnosis and not with repairs. Access ends after one hour or at the next reboot. To end it sooner, run `sudo facilitu-host revoke-support`. Revoking ends every process, removes the key, scheduled jobs, account and home, and reports anything it could not remove. Remove the provider rule yourself.
+
+**Full administrator help.** Anyone with `sudo`, Docker access or an administrator's SSH key can read and change everything: financial data, provider credentials, backup credentials and the server itself. No setting limits that, and nothing can prove afterwards what was done or left behind. Prefer sharing your screen while you type the commands. If you stop trusting someone who had this access, rotate the provider and storage credentials and move to a new server.
 
 ## Configure
 
@@ -98,7 +128,7 @@ docker compose --env-file .env -f deploy/compose.yml -f deploy/compose.self-host
 
 ### What Compose runs
 
-Compose starts PostgreSQL and Redis, runs migrations, and waits for the API, worker and web services. The API and web ports bind to loopback, and the data services live on an internal network.
+Compose starts PostgreSQL and Redis, runs migrations, and waits for the API, worker and web services. The API and web ports bind to loopback, and the data services live on an internal network. Redis has no password by default, because only the app containers reach that network. Any user who can open connections from the host can reach it too, so do not give shell access to people you do not trust with the data. The Ubuntu installer sets a password on new servers through `deploy/self-host/compose.host.yml`.
 
 ## Serve HTTPS
 
@@ -161,7 +191,7 @@ Generate `AI_KEY_SECRET` with `openssl rand -hex 32` and rerun Compose to enable
 
 ### Web Push
 
-Generate a VAPID key pair with `node scripts/generate-vapid-keys.mjs`. Run the helper wherever Node.js is available. Keep the private output local. Set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `.env`, rerun Compose, and enable alerts in the app on each browser. On iOS, open the installed web app from the Home Screen. [Web Push design notes](docs/adr/0016-installable-web-and-web-push.md)
+Generate a VAPID key pair with `node scripts/generate-vapid-keys.mjs`. Run the helper wherever Node.js is available. Keep the private output local. Set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `.env`, rerun Compose, and enable alerts in the app on each browser. On iOS, open the installed web app from the Home Screen. Browsers sometimes replace a subscription. Those that announce it to the app register the new one right away. In the others, alerts return the next time the app is opened. [Web Push design notes](docs/adr/0016-installable-web-and-web-push.md)
 
 If you rotate the key pair, update both values and rerun Compose to recreate the API and worker. In each previously subscribed browser, reload Facilitu and open **Configurações**. The old subscription can leave **Receber avisos neste aparelho** switched on. Turn it off if it is on, then turn it on to subscribe with the new key.
 
