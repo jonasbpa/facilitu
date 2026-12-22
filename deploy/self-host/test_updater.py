@@ -355,6 +355,17 @@ class StateTest(unittest.TestCase):
                 self.host.recover()
         ping.assert_called_once_with("https://ping.example.test/id/fail")
 
+    def test_a_backup_service_that_does_not_start_never_keeps_the_site_closed(self):
+        self.releases = [published("1.1.0")]
+        self.host.fail = lambda text: "exit-code-from migrate" in text or (
+            "--wait backup" in text and self.host.marker.exists())
+        self.at_night()
+        self.assertEqual(self.version, "1.0.0")
+        self.assertEqual(self.host.state["phase"], "recovered")
+        self.assertFalse(self.host.marker.exists())
+        self.assertIn("no_backup", self.codes())
+        self.assertFalse(self.host.backup_ready())
+
     def test_an_update_that_needs_newer_host_files_does_not_start(self):
         self.required["1.1.0"] = 2
         self.host.host_files = 1

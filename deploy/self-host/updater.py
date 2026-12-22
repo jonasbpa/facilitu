@@ -320,7 +320,12 @@ class Updater:
             self.pg('UPDATE "InstanceSettings" SET "reconcileAt"=now(), "updateRequest"=NULL WHERE id=1;', generation)
         self.compose(generation, ["up", "-d", "--wait", "--wait-timeout", "180", "worker"])
         if self.config.get("backupEnabled"):
-            self.compose(generation, ["--profile", "backup", "up", "-d", "--wait", "backup"])
+            try:
+                self.compose(generation, ["--profile", "backup", "up", "-d", "--wait", "backup"])
+            except subprocess.SubprocessError:
+                # Not a reason to keep the site closed. Updates wait until a backup works again.
+                self.state.pop("lastBackup", None)
+                self.record("no_backup", "blocked", "backup")
 
     def remove_generation_volumes(self, generation):
         for field, kind in (("volume", "pg"), ("redisVolume", "redis")):
@@ -839,4 +844,7 @@ if __name__ == "__main__":
     except (OSError, KeyError, ValueError, subprocess.SubprocessError) as error:
         # Only our own codes are printed: other messages may quote commands or configuration.
         code = str(error) if re.fullmatch(r"[a-z_]{1,40}", str(error)) else type(error).__name__
+        # The last word of our own command names the service, and nothing in it is private.
+        step = str(error.cmd[-1]) if isinstance(error, (subprocess.CalledProcessError, subprocess.TimeoutExpired)) else ""
+        code += f" at {step}" if re.fullmatch(r"[a-z-]{1,20}", step) else ""
         sys.exit(f"Facilitu updater stopped ({code}). Check the history in the instance panel.")
