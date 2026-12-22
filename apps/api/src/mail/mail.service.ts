@@ -6,6 +6,9 @@ import { APP_CONFIG } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
+/** Waits between reads of the saved settings when the database fails for a moment. */
+const READ_AGAIN_MS = [250, 1_000, 2_000];
+
 export type MailMessage = AccountMailMessage;
 export { renderAccountMail as renderMail };
 
@@ -23,16 +26,29 @@ export class MailService {
     private readonly prisma: PrismaService,
   ) {}
 
+  /** Only the read is repeated: once the provider was contacted, trying again could send twice. */
+  private async savedResend(): Promise<string | null | undefined> {
+    for (const wait of [...READ_AGAIN_MS, null]) {
+      try {
+        const row = await this.prisma.instanceSettings.findUnique({
+          where: { id: 1 },
+          select: { resend: true },
+        });
+        return row?.resend;
+      } catch {
+        if (wait !== null) await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+    }
+    this.logger.warn('Saved email settings unavailable; using the server configuration');
+    return undefined;
+  }
+
   async send(message: MailMessage): Promise<void> {
     try {
       const config = this.config;
-      const row = await this.prisma.instanceSettings.findUnique({
-        where: { id: 1 },
-        select: { resend: true },
-      });
       const { source, value } = resolveInstanceConfig(
         'resend',
-        row?.resend,
+        await this.savedResend(),
         config.INSTANCE_CONFIG_KEY,
       );
       const transport =
