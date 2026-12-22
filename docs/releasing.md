@@ -30,14 +30,22 @@ The workflow mints a short-lived installation token scoped to this repository wi
 
 ## Without the app
 
-Forks and repositories without the variable or the secret fall back to `GITHUB_TOKEN`, and the run logs a "Release app not configured" warning. Releases still work, with two differences:
+Forks and repositories without the variable or the secret fall back to `GITHUB_TOKEN`, and the run logs a "Release app not configured" warning. Releases still work, with these differences:
 
 - CI does not run on the release pull request. Close and reopen it, or push an empty commit to its branch, to start the checks.
 - `release.yml` calls `images.yml` directly after a release, since the release event does not start it.
 
+Images built by that direct call name `main` in their provenance. [Rebuild them from the tag](#rebuilding-images) before self-hosted servers can update to that release.
+
 ## Rebuilding images
 
-Run the Images workflow by hand (Actions → Images → Run workflow) with an existing tag to rebuild its images.
+Run the Images workflow from an existing tag to rebuild its images:
+
+```sh
+gh workflow run images.yml --repo jonasbpa/facilitu --ref v0.1.0 -f tag=v0.1.0
+```
+
+`--ref` has to be the same tag. Self-hosted servers with the automatic updater accept only images whose provenance names the release tag, so images built from `main` leave them on their current version.
 
 ## Container images in the release notes
 
