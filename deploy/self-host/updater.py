@@ -448,7 +448,7 @@ class Updater:
         """Files what an unfinished transaction leaves behind: a usable copy, or one to delete."""
         if not txn.get("copyStarted") or txn.get("dropped"):
             return
-        if txn.get("unwanted") or txn.get("kind") == "restore":
+        if txn.get("unwanted") or not txn.get("cloned") or txn.get("kind") == "restore":
             self.retire(txn["candidate"])
         else:
             self.retire(self.state.get("failed"))

@@ -485,6 +485,16 @@ class StateTest(unittest.TestCase):
         self.assertNotIn(partial, self.host.volumes())
         self.assert_original_kept()
 
+    def test_a_restore_before_the_recovery_never_offers_half_a_copy(self):
+        candidate = self.host.new_generation("1.0.0")
+        self.host.run(["docker", "volume", "create", candidate["volume"]])
+        self.host.state["transaction"] = {"old": self.host.state["active"], "candidate": candidate,
+                                          "maintenance": True, "copyStarted": True, "trigger": "automatic"}
+        self.host.restore(self.dump)
+        self.assertNotIn("failed", self.host.state)
+        self.assertNotIn(candidate["volume"], self.host.volumes())
+        self.assert_original_kept()
+
     def test_a_recovery_touches_only_the_containers_of_its_own_project(self):
         self.host.fail = lambda text: "exit-code-from migrate" in text
         self.update_by_hand()
