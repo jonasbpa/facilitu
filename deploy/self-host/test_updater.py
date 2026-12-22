@@ -71,6 +71,8 @@ class FakeHost(Updater):
         self.free = 100 * GIB
         self.containers = "c1 c2"
         super().__init__(root)
+        self.firewall_loaded = root / "firewall.lock"
+        self.firewall_loaded.touch()
 
     def run(self, args, input=None, stdin=None, timeout=900, env=None):
         text = " ".join(map(str, args))
@@ -536,6 +538,32 @@ class StateTest(unittest.TestCase):
         self.host.use_copy("initial")
         self.host.tick()
         self.assertEqual(restarts(), 3, "a return to the previous release applies its rules again")
+
+    def test_reports_a_boot_without_firewall_rules_and_loads_them(self):
+        restarts = lambda: self.host.calls.count("systemctl restart facilitu-firewall.service")
+        self.host.tick()
+        self.host.firewall_loaded.unlink()
+        self.host.fail = lambda text: "facilitu-firewall" in text
+        before = restarts()
+        with patch.object(self.host, "alert") as alert:
+            self.host.tick()
+            self.host.tick()
+        self.assertEqual(restarts(), before + 2, "it tries again until the rules load")
+        self.assertEqual(self.codes().count("firewall"), 1, "one failure is one line in the history")
+        alert.assert_called_once()
+        self.host.fail = None
+        self.host.tick()
+        self.host.firewall_loaded.touch()
+        self.host.tick()
+        self.assertEqual(restarts(), before + 3)
+
+    def test_records_missing_rules_that_the_first_retry_loads(self):
+        self.host.tick()
+        self.host.firewall_loaded.unlink()
+        with patch.object(self.host, "alert") as alert:
+            self.host.tick()
+        self.assertEqual(self.codes().count("firewall"), 1)
+        alert.assert_not_called()
 
     def test_redis_asks_for_a_password_only_where_one_was_generated(self):
         overlay = self.root / "releases" / "1.0.0" / "self-host" / "compose.host.yml"

@@ -223,6 +223,30 @@ def stage_json(path, data):
     return temporary
 
 
+def close(root):
+    """After a boot whose rules did not load there is nothing to keep, so whatever can be closed is.
+
+    Each family loads by itself. SSH stays with the saved network, or with nobody when that is unknown.
+    """
+    try:
+        allowed = network(json.loads((root / "config.json").read_text())["adminNetwork"])
+    except (OSError, KeyError, TypeError, ValueError, SystemExit):
+        allowed = None
+    try:
+        ports = ssh_ports(root)
+    except SystemExit:
+        ports = []
+    failed = []
+    for tool, lines in families(allowed, ports):
+        try:
+            run([f"{tool}-restore", "-w", "10", "--noflush"], plan(tool, lines, True)[0])
+        except (OSError, subprocess.SubprocessError):
+            failed.append(tool)
+    if failed:
+        return f"No rules at all: {', '.join(failed)}. Only the provider's firewall protects SSH there."
+    return f"SSH accepts connections from {allowed if allowed and ports else 'no address'}, and the website stays open."
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("apply", "check", "set-admin"))
@@ -249,9 +273,13 @@ def main():
             if options.action == "set-admin":
                 config["adminNetwork"] = str(allowed)
             apply(options.root, allowed, ports, booted, config if options.action == "set-admin" else None)
-        except BaseException:
+        except BaseException as error:
             if booted:
                 applied.unlink()
+                if options.action == "apply" and current_session() is None:
+                    reason = error if isinstance(error, SystemExit) else type(error).__name__
+                    sys.exit(f"The firewall rules did not load ({reason}). {close(options.root)} "
+                             "Fix the cause, then run: sudo facilitu-host firewall")
             raise
         if conflict := web_conflict(ports):
             print(f"{conflict} Until then only the administration address reaches it.", file=sys.stderr)

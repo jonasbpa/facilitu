@@ -101,6 +101,8 @@ class Updater:
         self.events_path = root / "events.json"
         self.marker = root / "public" / "maintenance"
         self.stopped = root / "public" / "stopped"
+        # firewall.py leaves this after loading its rules, and a boot clears it.
+        self.firewall_loaded = Path("/run/facilitu-firewall.lock")
         self.host_files = int(os.environ.get("FACILITU_HOST_FILES", "0"))
         self.state = json.loads(self.state_path.read_text())
         self.config = json.loads((root / "config.json").read_text())
@@ -543,16 +545,26 @@ class Updater:
         return False
 
     def refresh_firewall(self):
-        """Applies the active release's rules once, after an update or a return to a kept copy."""
+        """Applies the active release's rules once: after an update, a return to a kept copy, or a boot
+        that could not load them. That one is recorded even when the first new try works."""
         version = self.state["active"]["version"]
-        if self.state.get("firewall") == version:
+        missing = not self.firewall_loaded.exists()
+        if self.state.get("firewall") == version and not missing:
             return
+        failure = "boot" if missing else version
+        known = self.state.get("firewallFailed") == failure
+        if missing and not known:
+            self.note("firewall", "failed", "admin")
         try:
             self.run(["systemctl", "restart", "facilitu-firewall.service"], timeout=120)
         except (OSError, subprocess.SubprocessError):
-            if self.state.get("firewallFailed") != version:
-                self.state["firewallFailed"] = version
-                self.record("firewall", "failed", "admin")
+            if not known:
+                self.state["firewallFailed"] = failure
+                if missing:
+                    self.save()
+                    self.alert()
+                else:
+                    self.record("firewall", "failed", "admin")
             return
         self.state.pop("firewallFailed", None)
         self.state["firewall"] = version

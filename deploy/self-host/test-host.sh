@@ -183,6 +183,38 @@ check 'in the rules' live 10.9.3.5/32
 check 'and in the saved value' grep -q '"10.9.3.5/32"' /small/config.json
 facilitu-host firewall
 umount /small
+
+echo '--- Failures at boot'
+boot() { # as after a restart: no rules, no marker
+  rm -f /run/facilitu-firewall.lock
+  local tool chain
+  for tool in iptables ip6tables; do
+    for chain in INPUT OUTPUT FACILITU_INPUT FACILITU_OUTPUT FACILITU_SUPPORT; do $tool -F $chain; done
+    for chain in FACILITU_INPUT FACILITU_OUTPUT FACILITU_SUPPORT; do $tool -X $chain; done
+  done 2>/dev/null || true
+}
+boot
+cp "$root/config.json" /tmp/config.json
+echo '{"adminNet' >"$root/config.json"
+check 'a damaged configuration is reported' says 'SSH accepts connections from no address' facilitu-host firewall
+boot
+check 'as a failure' refuse facilitu-host firewall
+check 'SSH is closed to a stranger' refuse reach $stranger 2222
+check 'and to the administrator, who has the console' refuse reach $admin 2222
+check 'other ports are closed' refuse reach $stranger 3000
+check 'the website stays open' reach $stranger 443
+check 'the next run is not told that the rules are in place' refuse ls /run/facilitu-firewall.lock
+cp /tmp/config.json "$root/config.json"
+check 'the console opens SSH again after the repair' facilitu-host firewall
+check 'to the administrator' login $admin 2222 root true
+boot
+printf '#!/bin/bash\nexit 1\n' >/stub/ip6tables-restore
+chmod +x /stub/ip6tables-restore
+check 'one family that cannot load is reported' says 'No rules at all: ip6tables' facilitu-host firewall
+check 'and the other one still protects SSH' refuse reach $stranger 2222
+check 'which the administrator reaches' reach $admin 2222
+rm /stub/ip6tables-restore
+facilitu-host firewall
 kill $web
 
 echo '--- Hostile support user'
