@@ -92,20 +92,30 @@ export class InsightsQueue implements OnApplicationShutdown {
     ]);
   }
 
-  async testWebPush(data: TestWebPushJob): Promise<boolean> {
+  /** Whether the push service took the message. Answers within the limit even with Redis down. */
+  async testWebPush(data: TestWebPushJob, limitMs = 15_000): Promise<boolean> {
     const events = new QueueEvents(INSIGHTS_QUEUE, { connection: { url: this.config.REDIS_URL } });
     events.on('error', () => undefined);
-    try {
+    const send = async () => {
       const job = await this.queue.add(insightsJobs.testWebPush, data, {
         timestamp: Date.now(),
         removeOnComplete: { age: 120, count: 100 },
         removeOnFail: { age: 120, count: 100 },
       });
-      return (await job.waitUntilFinished(events, 15_000)) === 1;
+      return (await job.waitUntilFinished(events, limitMs)) === 1;
+    };
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), limitMs);
+    });
+    try {
+      return await Promise.race([send(), expired]);
     } catch {
       return false;
     } finally {
-      await events.close().catch(() => undefined);
+      clearTimeout(timer);
+      // Not awaited: closing waits for a connection that may never come.
+      void events.close().catch(() => undefined);
     }
   }
 }

@@ -120,13 +120,9 @@ export class WebhooksController {
    * endpoint is public: one entry per 15 minutes keeps strangers from filling that history.
    */
   private async recordRejection(): Promise<void> {
-    try {
-      await this.limiter.consume('webhook-rejected', 1, 900);
-      await this.prisma.instanceEvent.create({
-        data: { type: 'webhook', result: 'failed', code: 'pluggy_rejected' },
-      });
-    } catch {
-      // Already recorded in this window, or the history is unavailable.
-    }
+    if (!(await this.limiter.oncePer('webhook-rejected', 900))) return;
+    await this.prisma.instanceEvent
+      .create({ data: { type: 'webhook', result: 'failed', code: 'pluggy_rejected' } })
+      .catch(() => undefined);
   }
 }
