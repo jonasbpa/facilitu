@@ -26,7 +26,7 @@ All screenshots use a fictional household and fictional amounts.
 
 ## Install on an Ubuntu server
 
-Use this path for a server that will run only Facilitu. The installer needs Ubuntu 24.04 (amd64 or arm64) and a domain name that points to the server. It installs Docker, sets up HTTPS with Caddy, configures the firewall and generates the secrets on the server. If you have never run a server, follow the [step-by-step guide in Portuguese](docs/friend-setup.md), which starts with creating one.
+Use this path for a server that will run only Facilitu. The installer needs Ubuntu 24.04 (amd64 or arm64) and a domain name that points to the server. It installs Docker, sets up HTTPS with Caddy, configures the firewall and generates the secrets on the server. The [step-by-step guide](docs/ubuntu-server-setup.md) (in Portuguese) also covers creating the server, DNS and backups.
 
 ```sh
 curl -fL https://github.com/jonasbpa/facilitu/archive/refs/tags/v0.3.0.tar.gz | tar xz
@@ -69,7 +69,7 @@ Compose pulls the four [GHCR images](SELF_HOSTING.md#run-a-released-version) and
 - **Instance owner.** The account created with the setup code owns the instance, whatever its role in a household. Only this person sees **Configurações → Instância**, which stores the Pluggy and Resend credentials and shows the version, last sync, last verified backup, free space and operation history. An instance created before v0.3.0 [assigns its owner once](SELF_HOSTING.md#ubuntu-installer-and-instance-settings) on the server.
 - **Encrypted backups.** An optional service writes daily [age](https://age-encryption.org)-encrypted database archives to Cloudflare R2, another S3-compatible bucket or a local directory. It is off until you configure it. The server cannot open its own archives, so losing your key makes them unreadable. [Set up backups](SELF_HOSTING.md#backups)
 - **Automatic updates.** Servers set up with the Ubuntu installer install new releases at 03:00, three days after publication. You can change the time, turn this off or update on demand. Each update checks where the release came from, writes a backup and migrates a copy of the data, and the site closes while it runs. If a step fails, the previous version starts again with its data. If that also fails, the site stays closed until you [recover it on the server](SELF_HOSTING.md#if-recovery-fails). Updates do not run without configured backups. Docker Compose installs [upgrade by hand](SELF_HOSTING.md#upgrade). [How updates work](SELF_HOSTING.md#updates)
-- **Support access.** On servers set up with the installer, you can give a helper a one-hour SSH account without administrator rights. It is enough to look at the system, not to repair it. Anyone you give full administrator access can read all your data. [Support access](SELF_HOSTING.md#support-access)
+- **Support access.** On servers set up with the installer, you can give a helper a one-hour SSH account without administrator rights. It is enough to look at the system, not to repair it. [Support access](SELF_HOSTING.md#support-access)
 
 ## Features
 
@@ -94,7 +94,7 @@ There is also a native Android app, which you build yourself. iPhones use the we
 
 **Which banks work, and how often do they update?** Bank coverage depends on Meu Pluggy. Its free personal-use route reads your own data, allows up to five connections and excludes commercial use. Meu Pluggy refreshes every 24 hours. You renew expired authorization through Pluggy. [Pluggy personal-use guide](https://docs.pluggy.ai/en/docs/guides/meu-pluggy-personal-use) · [Setup and renewal](SELF_HOSTING.md#connect-banks-with-pluggy)
 
-**Where is my data?** Your instance stores financial records in PostgreSQL on your server. Whoever administers the server can read them. Optional integrations contact their respective providers. [Data and privacy](SELF_HOSTING.md#data-and-privacy) · [Backup and restore](SELF_HOSTING.md#backup-restore-and-upgrade)
+**Where is my data?** Your instance stores financial records in PostgreSQL on your server. Optional integrations contact their respective providers. [Data and privacy](SELF_HOSTING.md#data-and-privacy) · [Backup and restore](SELF_HOSTING.md#backup-restore-and-upgrade)
 
 **Where can I get help?** Ask in [Discussions Q&A](https://github.com/jonasbpa/facilitu/discussions/categories/q-a). Describe your setup and use fictional data in examples.
 

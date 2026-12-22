@@ -21,7 +21,7 @@ As imagens mostram uma família e valores fictícios.
 
 ## Instalação em um servidor Ubuntu
 
-Use este caminho em um servidor só para o Facilitu. O instalador exige Ubuntu 24.04 (amd64 ou arm64) e um domínio que aponte para o servidor. Ele instala o Docker, configura o HTTPS com Caddy e o firewall e gera as chaves no próprio servidor. Se você nunca cuidou de um servidor, siga o [guia passo a passo](docs/friend-setup.md), que começa pela criação dele.
+Use este caminho em um servidor só para o Facilitu. O instalador exige Ubuntu 24.04 (amd64 ou arm64) e um domínio que aponte para o servidor. Ele instala o Docker, configura o HTTPS com Caddy e o firewall e gera as chaves no próprio servidor. O [guia passo a passo](docs/ubuntu-server-setup.md) também cobre a criação do servidor, o DNS e os backups.
 
 ```sh
 curl -fL https://github.com/jonasbpa/facilitu/archive/refs/tags/v0.3.0.tar.gz | tar xz
@@ -62,9 +62,9 @@ O Compose baixa as quatro [imagens do GHCR](SELF_HOSTING.md#run-a-released-versi
 ## Como cuidar da instância
 
 - **Proprietário da instância.** A conta criada com o código de configuração é a proprietária da instância, seja qual for o papel dela em uma família. Só essa pessoa vê **Configurações → Instância**, onde ficam as credenciais do Pluggy e do Resend, a versão, a última sincronização, o último backup verificado, o espaço livre e o histórico de operações. Uma instância criada antes da v0.3.0 [define o proprietário uma única vez](SELF_HOSTING.md#ubuntu-installer-and-instance-settings), no servidor.
-- **Backups criptografados.** Um serviço opcional grava todos os dias cópias do banco de dados criptografadas com [age](https://age-encryption.org) no Cloudflare R2, em outro bucket compatível com S3 ou em um diretório local. Ele fica desligado até você configurar. O servidor não consegue abrir as próprias cópias. Se você perder a chave, ninguém mais consegue. [Configurar os backups](SELF_HOSTING.md#backups)
+- **Backups criptografados.** Um serviço opcional grava todos os dias cópias do banco de dados criptografadas com [age](https://age-encryption.org) no Cloudflare R2, em outro bucket compatível com S3 ou em um diretório local. Ele fica desligado até você configurar. O servidor não consegue abrir as próprias cópias. Se você perder a chave, não há como abri-las. [Configurar os backups](SELF_HOSTING.md#backups)
 - **Atualizações automáticas.** Servidores criados com o instalador do Ubuntu instalam as novas versões às 3h, três dias depois da publicação. Você pode mudar o horário, desligar ou usar **Atualizar agora**. Cada atualização confere a origem da versão, faz um backup e aplica as migrações em uma cópia dos dados. O site fecha enquanto isso. Se uma etapa falhar, a versão anterior volta com os dados dela. Se ela também não abrir, o site fica fechado até você [recuperá-lo no servidor](SELF_HOSTING.md#if-recovery-fails). Sem backup configurado, nada é atualizado. Instalações com Docker Compose são [atualizadas manualmente](SELF_HOSTING.md#upgrade). [Como funcionam as atualizações](SELF_HOSTING.md#updates)
-- **Acesso de suporte.** Em servidores criados com o instalador, você pode dar a quem ajuda uma conta SSH de uma hora, sem permissão de administrador. Ela serve para olhar o sistema, não para consertá-lo. Quem recebe acesso completo de administrador pode ler todos os seus dados. [Acesso de suporte](docs/friend-setup.md#quando-pedir-ajuda)
+- **Acesso de suporte.** Em servidores criados com o instalador, você pode abrir uma conta SSH de uma hora para suporte, sem permissão de administrador. Ela serve para olhar o sistema, não para consertá-lo. [Acesso de suporte](docs/ubuntu-server-setup.md#suporte)
 
 ## O que dá para fazer
 
@@ -89,7 +89,7 @@ Também há um app nativo para Android, que você mesmo compila. No iPhone, use 
 
 **Quais bancos funcionam e com que frequência os dados são atualizados?** A cobertura depende do Meu Pluggy. O acesso gratuito é pessoal, consulta seus próprios dados, permite até cinco conexões e exclui uso comercial. O Meu Pluggy atualiza os dados a cada 24 horas. Quando a autorização expira, você a renova pelo Pluggy. [Guia de uso pessoal do Pluggy](https://docs.pluggy.ai/en/docs/guides/meu-pluggy-personal-use) · [Configuração e renovação](SELF_HOSTING.md#connect-banks-with-pluggy)
 
-**Onde ficam os meus dados?** Os dados financeiros ficam no PostgreSQL do seu servidor. Quem administra o servidor consegue lê-los. Ao ativar integrações, o app também se comunica com os provedores correspondentes. [Dados e privacidade](SELF_HOSTING.md#data-and-privacy) · [Backup e restauração](SELF_HOSTING.md#backup-restore-and-upgrade)
+**Onde ficam os meus dados?** Os dados financeiros ficam no PostgreSQL do seu servidor. Ao ativar integrações, o app também se comunica com os provedores correspondentes. [Dados e privacidade](SELF_HOSTING.md#data-and-privacy) · [Backup e restauração](SELF_HOSTING.md#backup-restore-and-upgrade)
 
 **Onde posso pedir ajuda?** Use a área de [perguntas e respostas](https://github.com/jonasbpa/facilitu/discussions/categories/q-a). Descreva sua instalação e use dados fictícios nos exemplos.
 
