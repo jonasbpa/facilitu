@@ -78,6 +78,7 @@ Pairs are written under a per-workspace advisory lock (`lockTransferPairs`) take
 
 - Provider API keys only on the backend; Pluggy stores bank credentials, we store item ids.
 - Households' LLM keys sealed with AES-256-GCM, bound to the workspace and provider, never returned; provider error text never logged, since it can quote the key ([ADR 0013](adr/0013-household-llm-keys.md)).
+- Instance credentials (Pluggy, Resend) sealed the same way with their own key, write-only, and managed by the instance owner, a role separate from household roles. App containers have no Docker socket: updates are requests a host service validates ([ADR 0020](adr/0020-instance-owner-and-host-updater.md)).
 - RLS on every finance table; tenant id taken from the session, never from the request body ([ADR 0004](adr/0004-household-workspace-tenancy.md)).
 - Argon2 password hashing, short-lived access tokens, rotating refresh tokens, per-device sessions ([ADR 0006](adr/0006-auth-in-nestjs.md)).
 - Private accounts invisible to other members, including in totals.

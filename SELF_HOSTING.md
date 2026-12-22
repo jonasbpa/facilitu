@@ -16,21 +16,53 @@ Read the setup code privately on the server from `/var/lib/facilitu/bootstrap-to
 
 In **Configurações → Instância**, enter Pluggy and optionally Resend credentials. The complete saved credentials override the corresponding environment settings. Selecting **Usar configuração do servidor** removes the saved override. Secrets are write-only and use the dedicated `INSTANCE_CONFIG_KEY` shared by the API and worker. Lose this key and you must re-enter Pluggy and Resend credentials. Financial data remains intact. The household's assistant settings and `AI_KEY_SECRET` are separate. Preserve the instance configuration securely along with backup recovery material.
 
-For an existing installation with users, the operator must explicitly assign the owner once, after applying the migration. Substitute the existing user's ID locally. From the deployment directory on the server, using the existing Compose invocation:
+An existing installation has no instance owner until its operator assigns one, once, after deploying a version with the panel. On the server, in the directory with `compose.yml` and `.env`, replace the email and pass the release's `deploy/self-host/assign-owner.sql`:
 
 ```sh
-docker compose exec -T postgres sh -c 'exec psql -X -v ON_ERROR_STOP=1 -v owner_id="$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh '<existing-user-uuid>' < /path/to/release/deploy/self-host/assign-owner.sql
+docker compose exec -T postgres sh -c 'exec psql -X -v owner_email="$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh 'person@example.com' < assign-owner.sql
 ```
+
+It refuses an unknown email and an instance that already has an owner. Saving credentials in the panel also needs `INSTANCE_CONFIG_KEY` in `.env` (`openssl rand -hex 32`). Without it, the environment values keep working and the panel is read-only for credentials. Deployments without the host updater show no update controls.
 
 ### Updates and support access
 
-The Ubuntu installer creates a host-only updater. The web panel requests an update and shows its status when the host agent is present. Instances deployed by another method use their existing deployment workflow. The updater uses the official release, verifies the four image attestations anonymously using GitHub CLI and pulls by verified digest. It stages the updater and Compose files from the same attested release commit. Automatic updates are on by default at 03:00 in the chosen timezone, after a release has been available for three days. Choose a different time or disable automatic updates in the panel. The timer checks once per local date and processes a missed time when it next runs. To mark an urgent release, maintainers can include `deploy/self-host/urgent-security-release` containing that release's exact version in the attested source commit.
+The Ubuntu installer creates a host-only updater. The web panel requests an update and shows its status when the host agent is present. Instances deployed by another method use their existing deployment workflow. The updater uses the official release, verifies the four image attestations anonymously using GitHub CLI and pulls by verified digest. It stages the updater and Compose files from the same attested release commit. Automatic updates are on by default at 03:00 in the chosen timezone, three days after a release. Choose a different time or turn them off in the panel. To mark an urgent release, maintainers can include `deploy/self-host/urgent-security-release` containing that release's exact version in the attested source commit.
 
 To enable scheduled encrypted database backups on an installed host, fill `/var/lib/facilitu/backup.env` following [Backups](#backups), using a private store and an age recipient you control. Keep your age identity offline. Run `sudo facilitu-host backup` to start the backup service and verify the first backup. Securely keep `/var/lib/facilitu/instance.env` and the backup configuration, and test [restore](#restore) on an isolated host. The backup decryption identity stays with the person. Sender credentials, secrets and Web Push keys in the host configuration survive updates and need to be recovered separately after server loss.
 
-An update checks disk space, verifies an off-host backup and stops incoming writes while copying PostgreSQL and Redis to private candidate volumes. It migrates the PostgreSQL copy, starts the release and checks health. If the candidate fails, the prior application and unmodified data and queue volumes are restored to service before writes resume. The host retains a bounded, redacted update journal and can import it after database recovery. Automatic updates skip an already failed release. If recovery fails, the site remains in maintenance and the host retains the recovery volumes. After correcting the problem, run `sudo facilitu-host recover` once. If the original volume is unavailable, follow [Restore](#restore) in a fresh isolated PostgreSQL cluster first and have the operator review the host journal and configured volume before reopening the site. Once recovery is verified and there is an independently verified backup, `sudo facilitu-host discard-failed` deletes the failed candidate volumes. The active and prior recoverable generations are protected. When the site returns, the worker reconciles bank connections. Review Pluggy's delivery history for missed deletion events that may require redelivery and confirm any external notifications sent before recovery.
+Changing the update time or switching automatic updates back on takes effect at the next local time, never right away. If the server was off at that time, the update runs when it comes back. Automatic updates install the newest release that is at least three days old. When a release turns out to be bad, maintainers should mark it as a pre-release so hosts skip it.
 
-Grant temporary SSH access with `sudo facilitu-host grant-support <public-key-file> <source-ipv4-cidr>` and the corresponding temporary cloud security rule. To end support, run `sudo facilitu-host revoke-support` and remove the provider rule. Keep backup identities and provider credentials private.
+What an update does:
+
+1. Verifies the origin of the release and starts its updater once as a check.
+2. Checks disk space and writes a fresh backup to your storage, reading it back. Without a recent verified backup nothing is updated, and the panel says so.
+3. Downloads the images, closes the site and stops everything that writes.
+4. Copies the PostgreSQL and Redis volumes, then migrates and starts **the copy**. The volumes in use are only read.
+5. Checks health and reopens the site. The worker then reads every bank connection again, because webhooks sent during the update were refused. Check Pluggy's delivery history for deletion events from that window.
+
+If any step fails, the previous version starts again on its untouched volumes, and the failed copy is kept until an update succeeds. The host keeps the active version, the previous one and at most one failed copy, and removes older volumes and images. The panel lists them. A release that failed is never retried automatically; a newer one is. **Atualizar agora** can retry it. To delete the failed copy sooner, run `sudo facilitu-host discard-failed`, which requires a verified backup.
+
+The update history lives on the host as well, so it survives a restored database. It holds steps, versions and results, never credentials or financial data.
+
+Updates replace the app, its Compose files, the updater and the support command. The firewall script, the systemd units and the `facilitu-host` launcher change only when you run a newer installer.
+
+#### If recovery fails
+
+When the previous version cannot start again, the site stays closed and nothing is deleted. On the server:
+
+1. Check free space and Docker with `df -h` and `systemctl status docker`.
+2. Run `sudo facilitu-host recover`.
+3. If it fails again, download the latest archive on the computer that holds your age identity and open it with [db-backup restore](https://github.com/jonasbpa/db-backup#restore). Copy only `postgres/facilitu.dump` to the server and run:
+
+   ```sh
+   sudo facilitu-host restore facilitu.dump
+   ```
+
+`restore` loads the dump into new volumes, migrates them and reopens the site. The replaced data stays on the host as the failed copy, so anything written after the backup is still there. If the dump does not load, the data in use comes back. Delete `facilitu.dump` from the server afterwards.
+
+After losing the whole server, install on the new one with your saved `instance.env` placed in `/var/lib/facilitu/` first (owned by root, mode `0600`), then run the same `restore`. Losing `INSTANCE_CONFIG_KEY` only means entering the Pluggy and Resend credentials again. Losing the VAPID pair means enabling alerts again on each device. Losing `AUTH_SECRET` signs everyone out and disables authenticator codes.
+
+Grant temporary SSH access with `sudo facilitu-host grant-support <public-key-file> <source-ipv4-cidr>` and the corresponding temporary cloud security rule. The account has no `sudo`, so run privileged steps yourself. Access ends after one hour or at the next reboot. To end it sooner, run `sudo facilitu-host revoke-support` and remove the provider rule. Keep backup identities and provider credentials private.
 
 ## Configure
 
