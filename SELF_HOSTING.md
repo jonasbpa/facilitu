@@ -61,7 +61,7 @@ Replaced data can hold entries that exist nowhere else, so automatic updates pau
 
 #### Host files
 
-The `facilitu-host` launcher and the systemd units are the only parts an update cannot change, so the updater has no write access outside its own directory. They only start the active release's code and carry a version. When a release brings newer ones, the panel shows one command, `sudo facilitu-host install-files`, which installs them from the release the updater has already verified. An update that cannot work without them does not start until you run it.
+The `facilitu-host` launcher and the systemd units are the only parts an update cannot change. The updater writes files only in its own directory, although its access to Docker still makes it as powerful as root. These parts only start the active release's code and carry a version. When a release brings newer ones, the panel shows one command, `sudo facilitu-host install-files`, which installs them from the release the updater has already verified. An update that cannot work without them does not start until you run it.
 
 #### If recovery fails
 
