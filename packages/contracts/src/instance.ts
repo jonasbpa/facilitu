@@ -47,6 +47,14 @@ export const updaterStatusSchema = z.object({
   backupReady: z.boolean().optional(),
   diskFreeBytes: z.number().int().nonnegative(),
   recoveryCopies: z.number().int().nonnegative(),
+  recovery: z
+    .array(
+      z.object({
+        kind: z.enum(['previous', 'failed', 'retained']),
+        version: z.string().max(40),
+      }),
+    )
+    .optional(),
   livePath: z
     .string()
     .regex(/^\/\.facilitu\/live\/[a-f0-9]{48}\/events\.json$/)

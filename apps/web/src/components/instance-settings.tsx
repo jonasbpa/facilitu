@@ -263,7 +263,17 @@ export function InstanceSettings() {
             })}
           </SettingRow>
           <SettingRow label={t('settings.instance.copies')}>
-            {data.updater.recoveryCopies}
+            {data.updater.recovery?.length ? (
+              <ul className="grid shrink-0 gap-1 text-right text-sm">
+                {data.updater.recovery.map((copy) => (
+                  <li key={copy.kind}>
+                    {t(`settings.instance.recovery.${copy.kind}`, { version: copy.version })}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              data.updater.recoveryCopies
+            )}
           </SettingRow>
           {data.updater.releaseNotes ? (
             <details className="min-w-0">

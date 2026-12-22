@@ -141,8 +141,8 @@ class Updater:
         return self.run(args + list(arguments), env={**os.environ, "FACILITU_VERSION": generation["version"]}, **kwargs)
 
     @staticmethod
-    def run(args, input=None, timeout=900):
-        return subprocess.run(args, input=input, check=True, capture_output=True, timeout=timeout)
+    def run(args, input=None, timeout=900, env=None):
+        return subprocess.run(args, input=input, check=True, capture_output=True, timeout=timeout, env=env)
 
     def pg(self, query, generation=None):
         return self.compose(
@@ -184,6 +184,8 @@ class Updater:
             "backupReady": self.backup_ready(),
             "diskFreeBytes": self.disk_free(),
             "recoveryCopies": sum(self.state.get(key) is not None for key in ("previous", "failed", "retained")),
+            "recovery": [{"kind": key, "version": self.state[key]["version"]}
+                         for key in ("previous", "failed", "retained") if self.state.get(key)],
             "livePath": f'/.facilitu/live/{self.state["liveToken"]}/events.json',
         }
         if current:
@@ -270,7 +272,7 @@ class Updater:
             self.state["active"] = txn["old"]
             self.save()
             self.readiness(txn["old"], reconcile=True)
-            self.state["failed"] = txn["candidate"] if txn.get("cloned") else None
+            self.state["failed"] = txn["candidate"] if txn.get("copyStarted") else None
             self.record("recovered", "succeeded")
             self.publish()
             self.state.pop("transaction")
@@ -305,6 +307,7 @@ class Updater:
             self.save()
             return
         release_info = json.loads((bundle / "release.json").read_text())
+        self.record("verify", "succeeded")
         if trigger == "automatic" and not release_info["urgent"] and now() < datetime.fromisoformat(candidate_release["published"]) + WAIT:
             self.state.pop("lastAttempt", None)
             self.record("release_wait", "blocked")
@@ -323,6 +326,7 @@ class Updater:
             self.record("pull", "started")
             self.publish(current=candidate_release)
             self.compose(candidate, ["pull", "api", "migrate", "web", "worker"])
+            self.record("pull", "succeeded")
             if self.disk_free() < allocated * 2 + GIB:
                 self.record("disk_low", "blocked")
                 return
@@ -334,10 +338,10 @@ class Updater:
             if self.config.get("backupEnabled"):
                 self.compose(old, ["--profile", "backup", "stop", "backup"])
             self.compose(old, ["stop", "postgres", "redis"])
+            self.state["transaction"]["copyStarted"] = True
+            self.save()
             self.run(["docker", "volume", "create", candidate["volume"]])
             self.run(["docker", "volume", "create", candidate["redisVolume"]])
-            self.state["transaction"]["cloned"] = True
-            self.save()
             postgres_image = self.compose(old, ["images", "-q", "postgres"]).stdout.decode().strip()
             if not re.fullmatch(r"(?:sha256:)?[a-f0-9]{12,64}", postgres_image):
                 raise ValueError("missing_database_image")
@@ -347,13 +351,17 @@ class Updater:
                           "--mount", f'type=volume,src={candidate[field]},dst=/target',
                           "--entrypoint", "/bin/sh", postgres_image,
                           "-ec", "cp -a /source/. /target/"], timeout=1800)
+            self.state["transaction"]["cloned"] = True
+            self.record("snapshot", "succeeded")
             self.record("migrate", "started")
             self.compose(candidate, ["up", "-d", "--wait", "postgres", "redis"])
             self.publish(current=candidate_release)
             self.compose(candidate, ["up", "--no-deps", "--force-recreate",
                                      "--exit-code-from", "migrate", "migrate"])
+            self.record("migrate", "succeeded")
             self.record("health", "started")
             self.readiness(candidate, reconcile=True)
+            self.record("health", "succeeded")
             self.state["active"] = candidate
             older = self.state.get("previous")
             self.state["previous"] = old
@@ -370,6 +378,8 @@ class Updater:
                     self.state["retained"] = older
                     self.record("copy_retained", "succeeded")
         except (OSError, ValueError, subprocess.SubprocessError):
+            if self.state.get("result") == "started":
+                self.record(self.state["phase"], "failed")
             self.record("update_failed", "failed")
             if self.state.get("transaction", {}).get("maintenance"):
                 self.recover()

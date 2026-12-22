@@ -463,6 +463,11 @@
       "nextRun": "Próxima verificação",
       "result": "Resultado",
       "copies": "Cópias de recuperação mantidas",
+      "recovery": {
+        "previous": "Anterior · {{version}}",
+        "failed": "Com falha · {{version}}",
+        "retained": "Retida · {{version}}"
+      },
       "releaseNotes": "Notas da versão {{version}}",
       "noBackup": "Sem backup verificado. A atualização fica bloqueada.",
       "updateNow": "Atualizar agora",

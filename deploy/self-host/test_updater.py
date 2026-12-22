@@ -1,9 +1,10 @@
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from release import version_tuple
-from updater import latest_due
+from updater import Updater, latest_due
 
 
 class ScheduleTest(unittest.TestCase):
@@ -32,3 +33,8 @@ class ScheduleTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             version_tuple("1.2.3-rc.0")
         self.assertGreater(version_tuple("1.10.0"), version_tuple("1.9.9"))
+
+    @patch("updater.subprocess.run")
+    def test_passes_pinned_version_to_compose(self, run):
+        Updater.run(["docker", "compose", "config"], env={"FACILITU_VERSION": "1.2.3"})
+        self.assertEqual(run.call_args.kwargs["env"], {"FACILITU_VERSION": "1.2.3"})
