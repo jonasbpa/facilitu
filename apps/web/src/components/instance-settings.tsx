@@ -270,9 +270,11 @@ export function InstanceSettings() {
             {date(data.updater.nextRun, data.updater.timezone)}
           </SettingRow>
           <SettingRow label={t('settings.instance.result')}>
-            {t(`settings.instance.phases.${data.updater.phase}`, {
-              defaultValue: data.updater.phase,
-            })}
+            <span className="min-w-0 basis-2/3 text-right">
+              {t(`settings.instance.phases.${data.updater.phase}`, {
+                defaultValue: data.updater.phase,
+              })}
+            </span>
           </SettingRow>
           <div className="grid gap-2 border-t border-line pt-4">
             <p className="text-body-strong">{t('settings.instance.copies')}</p>
