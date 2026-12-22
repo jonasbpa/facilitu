@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { apiClient } from '../api';
 import { errorMessage } from '../lib/errors';
 import { SettingRow, SettingsSection } from './settings-layout';
-import { Button, Loading, Notice, SelectField, SelectItem, Switch, TextField } from './ui';
+import { Button, Dialog, Loading, Notice, SelectField, SelectItem, Switch, TextField } from './ui';
 
 const statusKey = ['instance-status'] as const;
 
@@ -60,7 +60,10 @@ export function InstanceSettings() {
     ]);
   const save = useMutation({
     mutationFn: (body: InstanceSettingsRequest) => apiClient.saveInstanceSettings(body),
-    onSuccess: refresh,
+    onSuccess: (_saved, body) => {
+      if (body.pluggy !== undefined) test.reset();
+      return refresh();
+    },
   });
   const test = useMutation({
     mutationFn: () => apiClient.testInstancePluggy(),
@@ -74,6 +77,7 @@ export function InstanceSettings() {
     mutationFn: (body: UpdateSchedule) => apiClient.saveInstanceSchedule(body),
     onSuccess: refresh,
   });
+  const [removing, setRemoving] = useState<'pluggy' | 'resend'>();
   const [clipboard, setClipboard] = useState<'url' | 'logs' | 'failed'>();
   const copy = (value: string, kind: 'url' | 'logs') => {
     void navigator.clipboard.writeText(value).then(
@@ -87,6 +91,7 @@ export function InstanceSettings() {
     return <Notice tone="danger">{errorMessage(t, status.error)}</Notice>;
   const data = status.data;
   if (!data) return null;
+  const replaced = data.updater?.recovery.find((copy) => copy.kind === 'replaced');
   const date = (value: string | null, timeZone?: string) =>
     value
       ? new Intl.DateTimeFormat('pt-BR', {
@@ -203,7 +208,7 @@ export function InstanceSettings() {
                   type="button"
                   variant="secondary"
                   disabled={save.isPending}
-                  onClick={() => save.mutate({ pluggy: null })}
+                  onClick={() => setRemoving('pluggy')}
                 >
                   {t('settings.instance.environment')}
                 </Button>
@@ -242,7 +247,7 @@ export function InstanceSettings() {
                   type="button"
                   variant="secondary"
                   disabled={save.isPending}
-                  onClick={() => save.mutate({ resend: null })}
+                  onClick={() => setRemoving('resend')}
                 >
                   {t('settings.instance.environment')}
                 </Button>
@@ -268,19 +273,40 @@ export function InstanceSettings() {
               defaultValue: data.updater.phase,
             })}
           </SettingRow>
-          <SettingRow label={t('settings.instance.copies')}>
+          <div className="grid gap-2 border-t border-line pt-4">
+            <p className="text-body-strong">{t('settings.instance.copies')}</p>
             {data.updater.recovery.length ? (
-              <ul className="grid shrink-0 gap-1 text-right text-sm">
-                {data.updater.recovery.map((copy, index) => (
-                  <li key={index}>
-                    {t(`settings.instance.recovery.${copy.kind}`, { version: copy.version })}
-                  </li>
-                ))}
-              </ul>
+              <>
+                <ul className="grid gap-1 text-sm">
+                  {data.updater.recovery.map((copy, index) => (
+                    <li key={copy.id ?? index} className="break-words">
+                      {t(`settings.instance.recovery.${copy.kind}`, {
+                        version: copy.version,
+                        date: date(copy.since ?? null),
+                      })}
+                      {copy.id ? ` · ${t('settings.instance.copyCode', { id: copy.id })}` : ''}
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-sm text-ink-muted">{t('settings.instance.copyHelp')}</p>
+                <HostCommand>{`sudo facilitu-host use-copy ${data.updater.recovery.find((copy) => copy.id)?.id ?? ''}`}</HostCommand>
+              </>
             ) : (
-              t('settings.instance.noCopies')
+              <p className="text-sm text-ink-muted">{t('settings.instance.noCopies')}</p>
             )}
-          </SettingRow>
+          </div>
+          {replaced?.id ? (
+            <Notice tone="warning">
+              {t('settings.instance.paused')}
+              <HostCommand>{`sudo facilitu-host discard-copy ${replaced.id}`}</HostCommand>
+            </Notice>
+          ) : null}
+          {data.updater.hostFilesOutdated ? (
+            <Notice tone="warning">
+              {t('settings.instance.hostFiles')}
+              <HostCommand>sudo facilitu-host install-files</HostCommand>
+            </Notice>
+          ) : null}
           {data.updater.releaseNotes ? (
             <details className="min-w-0">
               <summary className="cursor-pointer">
@@ -399,7 +425,37 @@ export function InstanceSettings() {
           ))}
         </ul>
       </SettingsSection>
+      <Dialog
+        open={removing !== undefined}
+        title={t('settings.instance.removeCredentials')}
+        onClose={() => setRemoving(undefined)}
+      >
+        <p>{t('settings.instance.removeCredentialsBody')}</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" onClick={() => setRemoving(undefined)}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            variant="danger"
+            disabled={save.isPending}
+            onClick={() => {
+              save.mutate(removing === 'pluggy' ? { pluggy: null } : { resend: null });
+              setRemoving(undefined);
+            }}
+          >
+            {t('settings.instance.removeCredentialsConfirm')}
+          </Button>
+        </div>
+      </Dialog>
     </>
+  );
+}
+
+function HostCommand({ children }: { children: string }) {
+  return (
+    <code className="mt-2 block rounded-md bg-surface-sunken px-3 py-2 text-sm break-all text-ink select-all">
+      {children}
+    </code>
   );
 }
 

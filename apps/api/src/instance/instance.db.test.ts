@@ -74,7 +74,9 @@ describe.skipIf(!hasServices)('instance administration', () => {
       expect(status.text).not.toContain(value);
       expect(history.text).not.toContain(value);
     }
-    expect((await owner.request('POST', '/api/instance/update')).status).toBe(403);
+    expect((await owner.request('POST', '/api/instance/update')).body).toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
+    });
   });
 
   it('uses saved Pluggy credentials for webhooks at once and records refusals sparingly', async () => {
@@ -139,12 +141,16 @@ describe.skipIf(!hasServices)('instance administration', () => {
       });
     const schedule = async () =>
       instanceStatusSchema.parse((await owner.get('/api/instance')).body).schedule;
+    const change = () =>
+      owner.request('PUT', '/api/instance/schedule', { autoUpdate: true, time: '04:00' });
     await seen(10, 'started');
     expect(await schedule()).not.toBeNull();
+    expect((await change()).status).toBe(204);
     await seen(10, 'succeeded');
     expect(await schedule()).toBeNull();
     await seen(61, 'started');
     expect(await schedule()).toBeNull();
+    expect((await change()).body).toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
   });
 
   it('sends a test notification only to a browser of the current session', async () => {
@@ -188,7 +194,8 @@ describe.skipIf(!hasServices)('instance administration', () => {
         .status,
     ).toBe(204);
     expect((await owner.request('POST', '/api/instance/update')).status).toBe(204);
-    expect((await owner.request('POST', '/api/instance/update')).status).toBe(403);
+    expect((await owner.request('POST', '/api/instance/update')).status).toBe(204);
+    expect(await test.prisma.instanceEvent.count({ where: { code: 'update_request' } })).toBe(1);
     expect(instanceStatusSchema.parse((await owner.get('/api/instance')).body)).toMatchObject({
       schedule: { autoUpdate: false, time: '02:30' },
       updateRequested: true,

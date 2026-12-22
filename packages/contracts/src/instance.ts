@@ -48,10 +48,14 @@ export const updaterStatusSchema = z.object({
   diskFreeBytes: z.number().int().nonnegative(),
   recovery: z.array(
     z.object({
-      kind: z.enum(['previous', 'failed', 'retained']),
+      kind: z.enum(['previous', 'failed', 'replaced', 'retained']),
       version: z.string().max(40),
+      /** Names the copy in the host commands. Absent once its deletion started. */
+      id: z.string().max(32).optional(),
+      since: z.iso.datetime().optional(),
     }),
   ),
+  hostFilesOutdated: z.boolean().optional(),
   livePath: z
     .string()
     .regex(/^\/\.facilitu\/live\/[a-f0-9]{48}\/events\.json$/)

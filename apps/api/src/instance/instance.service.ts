@@ -6,7 +6,7 @@ import type {
   UpdateSchedule,
 } from '@facilitu/contracts';
 import { updaterStatusSchema } from '@facilitu/contracts';
-import type { Prisma } from '@facilitu/db';
+import type { InstanceSettings, Prisma } from '@facilitu/db';
 import { resolveInstanceConfig, sealInstanceConfig } from '@facilitu/llm';
 import { Inject, Injectable } from '@nestjs/common';
 
@@ -81,16 +81,17 @@ export class InstanceService {
     const settings = await this.owner(auth);
     const pluggy = await this.pluggy(settings.pluggy);
     const resend = this.resend(settings.resend);
-    const sync = await this.prisma.connection.aggregate({ _max: { lastSyncAt: true } });
+    // From the instance's own history: which household synced is not the owner's business here.
+    const sync = await this.prisma.instanceEvent.aggregate({
+      where: { type: 'sync', result: 'succeeded' },
+      _max: { createdAt: true },
+    });
     const updater = updaterStatusSchema.safeParse(settings.updaterStatus);
     const disk = await statfs('/').catch(() => null);
-    const present =
-      within(settings.updaterSeenAt, AGENT_FRESH_MS) ||
-      (updater.data?.result === 'started' && within(settings.updaterSeenAt, UPDATE_STEP_MS));
     return {
       version: updater.data?.version ?? this.env.FACILITU_VERSION ?? (await releaseVersion),
       diskFreeBytes: updater.data?.diskFreeBytes ?? (disk ? disk.bavail * disk.bsize : null),
-      lastSync: sync._max.lastSyncAt?.toISOString() ?? null,
+      lastSync: sync._max.createdAt?.toISOString() ?? null,
       canSaveSecrets: Boolean(this.env.INSTANCE_CONFIG_KEY),
       pluggy:
         pluggy.source === 'unset' && this.env.PLUGGY_CLIENT_ID ? 'environment' : pluggy.source,
@@ -99,27 +100,32 @@ export class InstanceService {
       webhookConfigured: Boolean(
         pluggy.source === 'unset' ? this.env.PLUGGY_WEBHOOK_SECRET : pluggy.value?.webhookSecret,
       ),
-      schedule: present ? { autoUpdate: settings.autoUpdate, time: settings.updateTime } : null,
+      schedule: this.updaterPresent(settings)
+        ? { autoUpdate: settings.autoUpdate, time: settings.updateTime }
+        : null,
       updateRequested: settings.updateRequest !== null,
       updater: updater.data ?? null,
     };
+  }
+
+  /** One rule for showing the update controls and for accepting what they send. */
+  private updaterPresent({ updaterSeenAt, updaterStatus }: InstanceSettings) {
+    const working = updaterStatusSchema.safeParse(updaterStatus).data?.result === 'started';
+    return within(updaterSeenAt, working ? UPDATE_STEP_MS : AGENT_FRESH_MS);
+  }
+
+  private requireUpdater(settings: InstanceSettings) {
+    if (!this.updaterPresent(settings)) throw new ApiException('SERVICE_UNAVAILABLE');
   }
 
   private async change(
     auth: AuthContext,
     code: string,
     data: Prisma.InstanceSettingsUpdateManyMutationInput,
-    needsUpdater = false,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const after = new Date(Date.now() - AGENT_FRESH_MS);
       const result = await tx.instanceSettings.updateMany({
-        where: {
-          id: 1,
-          ownerUserId: auth.userId,
-          ...(needsUpdater ? { updaterSeenAt: { gt: after } } : {}),
-          ...(code === 'update_request' ? { updateRequest: null } : {}),
-        },
+        where: { id: 1, ownerUserId: auth.userId },
         data,
       });
       if (result.count !== 1) throw new ApiException('FORBIDDEN');
@@ -175,17 +181,20 @@ export class InstanceService {
     return { ok };
   }
 
-  requestUpdate(auth: AuthContext) {
-    return this.change(auth, 'update_request', { updateRequest: new Date() }, true);
+  async requestUpdate(auth: AuthContext) {
+    const settings = await this.owner(auth);
+    // A second click asks for what is already queued.
+    if (settings.updateRequest) return;
+    this.requireUpdater(settings);
+    await this.change(auth, 'update_request', { updateRequest: new Date() });
   }
 
-  schedule(auth: AuthContext, schedule: UpdateSchedule) {
-    return this.change(
-      auth,
-      'update_schedule',
-      { autoUpdate: schedule.autoUpdate, updateTime: schedule.time },
-      true,
-    );
+  async schedule(auth: AuthContext, schedule: UpdateSchedule) {
+    this.requireUpdater(await this.owner(auth));
+    await this.change(auth, 'update_schedule', {
+      autoUpdate: schedule.autoUpdate,
+      updateTime: schedule.time,
+    });
   }
 
   async events(auth: AuthContext, filters: OperationFilters) {
