@@ -550,6 +550,9 @@ class Updater:
         version = self.state["active"]["version"]
         missing = not self.firewall_loaded.exists()
         if self.state.get("firewall") == version and not missing:
+            # A person may have repaired the last failure, so the next one is news again.
+            if self.state.pop("firewallFailed", None):
+                self.save()
             return
         failure = "boot" if missing else version
         known = self.state.get("firewallFailed") == failure

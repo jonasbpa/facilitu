@@ -565,6 +565,18 @@ class StateTest(unittest.TestCase):
         self.assertEqual(self.codes().count("firewall"), 1)
         alert.assert_not_called()
 
+    def test_reports_a_boot_failure_after_an_earlier_one_was_repaired_by_hand(self):
+        self.host.tick()
+        with patch.object(self.host, "alert") as alert:
+            for failures in (1, 2):
+                self.host.fail = lambda text: "facilitu-firewall" in text
+                self.host.firewall_loaded.unlink()
+                self.host.tick()
+                self.assertEqual((self.codes().count("firewall"), alert.call_count), (failures, failures))
+                self.host.fail = None
+                self.host.firewall_loaded.touch()  # sudo facilitu-host firewall
+                self.host.tick()
+
     def test_redis_asks_for_a_password_only_where_one_was_generated(self):
         overlay = self.root / "releases" / "1.0.0" / "self-host" / "compose.host.yml"
         overlay.touch()
