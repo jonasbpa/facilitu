@@ -1,9 +1,19 @@
 import { webPushSubscriptionRequestSchema } from '@facilitu/contracts';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 import { apiClient } from '../api';
 
 const OPTED_IN = 'facilitu.web-push';
+export const WEB_PUSH_STATE_KEY = ['web-push-state'];
+
+let turn: Promise<unknown> = Promise.resolve();
+/** One change at a time: a background refresh must not undo a tap that turns the alerts off. */
+function inTurn<T>(change: () => Promise<T>): Promise<T> {
+  const result = turn.then(change);
+  turn = result.catch(() => undefined);
+  return result;
+}
 
 /** iOS only exposes these to a site opened from the Home Screen. */
 export function webPushSupported(): boolean {
@@ -39,7 +49,11 @@ function sameKey(subscription: PushSubscription, key: Uint8Array): boolean {
 }
 
 /** Subscribes this browser, replacing a subscription made with an older server key. */
-export async function enableWebPush(publicKey: string): Promise<void> {
+export function enableWebPush(publicKey: string): Promise<void> {
+  return inTurn(() => subscribe(publicKey));
+}
+
+async function subscribe(publicKey: string): Promise<void> {
   await navigator.serviceWorker.register('/sw.js');
   const { pushManager } = await navigator.serviceWorker.ready;
   const key = base64UrlToBytes(publicKey);
@@ -49,8 +63,9 @@ export async function enableWebPush(publicKey: string): Promise<void> {
     sameKey(existing, key) &&
     (existing.expirationTime === null || existing.expirationTime > Date.now());
   if (existing && !usable) {
+    // Saved first, so an interruption from here on is finished the next time the app opens.
+    localStorage.setItem(OPTED_IN, '1');
     await existing.unsubscribe();
-    await apiClient.removeWebPush(existing.endpoint);
   }
   const subscription =
     existing && usable
@@ -58,9 +73,15 @@ export async function enableWebPush(publicKey: string): Promise<void> {
       : await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   await register(subscription);
   localStorage.setItem(OPTED_IN, '1');
+  // Optional: the push service refuses the old address, and the worker then deletes it.
+  if (existing && !usable) await apiClient.removeWebPush(existing.endpoint).catch(() => undefined);
 }
 
-export async function disableWebPush(): Promise<void> {
+export function disableWebPush(): Promise<void> {
+  return inTurn(unsubscribe);
+}
+
+async function unsubscribe(): Promise<void> {
   localStorage.removeItem(OPTED_IN);
   const subscription = await currentSubscription();
   if (!subscription) return;
@@ -85,26 +106,42 @@ export async function testWebPush(): Promise<boolean> {
   return subscription !== null && (await apiClient.testWebPush(subscription.endpoint)).accepted;
 }
 
+/** Registers this browser again when the person turned alerts on here. Returns whether it did. */
+export function refreshWebPush(): Promise<boolean> {
+  return inTurn(async () => {
+    if (!(await currentSubscription()) && localStorage.getItem(OPTED_IN) !== '1') return false;
+    const publicKey = await apiClient.getWebPushKey();
+    if (!publicKey) return false;
+    await subscribe(publicKey);
+    return true;
+  });
+}
+
 /**
  * While signed in, this browser's subscription follows the session: signing out stops the messages,
  * so each new session has to claim it. Never asks for permission, which needs a tap in Settings.
  */
 export function useWebPushSession(wanted: boolean): void {
+  const queryClient = useQueryClient();
   useEffect(() => {
     if (!wanted || !webPushSupported()) return;
-    const refresh = async () => {
-      if (Notification.permission !== 'granted' || document.visibilityState === 'hidden') return;
-      const subscription = await currentSubscription();
-      if (subscription || localStorage.getItem(OPTED_IN) === '1') {
-        const publicKey = await apiClient.getWebPushKey();
-        if (publicKey) await enableWebPush(publicKey);
-      }
-    };
     const refreshWhenActive = () => {
-      void refresh().catch(() => undefined);
+      if (Notification.permission !== 'granted' || document.visibilityState === 'hidden') return;
+      void refreshWebPush()
+        .then((renewed) =>
+          renewed ? queryClient.invalidateQueries({ queryKey: WEB_PUSH_STATE_KEY }) : undefined,
+        )
+        .catch(() => undefined);
     };
     refreshWhenActive();
+    const refreshWhenReplaced = (event: MessageEvent<{ type?: string } | null>) => {
+      if (event.data?.type === 'push-subscription-change') refreshWhenActive();
+    };
     document.addEventListener('visibilitychange', refreshWhenActive);
-    return () => document.removeEventListener('visibilitychange', refreshWhenActive);
-  }, [wanted]);
+    navigator.serviceWorker.addEventListener('message', refreshWhenReplaced);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshWhenActive);
+      navigator.serviceWorker.removeEventListener('message', refreshWhenReplaced);
+    };
+  }, [wanted, queryClient]);
 }

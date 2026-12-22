@@ -122,7 +122,10 @@ export class InsightsProcessor extends WorkerHost {
       },
     ]);
     if (invalidTokens.length > 0)
-      await this.db.pushDevice.deleteMany({ where: { id: target.id, sessionId } });
+      // Only what was tested: the browser may have registered again with new keys meanwhile.
+      await this.db.pushDevice.deleteMany({
+        where: { id: target.id, sessionId, webP256dh: target.webP256dh, webAuth: target.webAuth },
+      });
     if (!accepted)
       await this.db.instanceEvent.create({
         data: { type: 'notification', result: 'failed', code: 'push_delivery' },

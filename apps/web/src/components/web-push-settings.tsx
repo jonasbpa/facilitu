@@ -10,14 +10,13 @@ import {
   enableWebPush,
   needsInstallForPush,
   testWebPush,
+  WEB_PUSH_STATE_KEY as STATE_KEY,
   webPushEnabled,
   webPushSupported,
 } from '../lib/web-push';
 import { Switch } from './form';
 import { SettingRow, SettingsSection } from './settings-layout';
 import { Button, Notice } from './ui';
-
-const STATE_KEY = ['web-push-state'];
 
 /** This browser's alerts. Hidden when the server has no VAPID keys, since nothing would arrive. */
 export function WebPushSettings() {
