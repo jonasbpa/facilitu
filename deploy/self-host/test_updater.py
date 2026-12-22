@@ -66,18 +66,21 @@ class FakeHost(Updater):
 
     def __init__(self, root, clock):
         self.calls, self.fail, self.settings, self.clock = [], None, {"auto": True, "time": "03:00", "request": None}, clock
+        self.free = 100 * GIB
         super().__init__(root)
 
     def run(self, args, input=None, stdin=None, timeout=900, env=None):
         text = " ".join(map(str, args))
         self.calls.append(text)
-        if self.fail and self.fail(text):
-            raise subprocess.CalledProcessError(1, args)
+        if self.fail and (code := self.fail(text)):
+            raise subprocess.CalledProcessError(int(code), args)
         query = (input or b"").decode()
         output = ""
         if "docker info" in text:
             output = "/"
-        elif " du -sk " in text:
+        elif "volume inspect" in text:
+            output = "/volumes/" + args[-1]
+        elif text.startswith("du -sk "):
             output = "1024 /data"
         elif " images -q postgres" in text:
             output = "a" * 12
@@ -99,7 +102,7 @@ class FakeHost(Updater):
         return kept
 
     def disk_free(self):
-        return 100 * GIB
+        return self.free
 
 
 class StateTest(unittest.TestCase):
@@ -126,11 +129,18 @@ class StateTest(unittest.TestCase):
         patcher = patch.object(updater.time, "sleep")
         patcher.start()
         self.addCleanup(patcher.stop)
+        (self.root / "instance.env").write_text("POSTGRES_USER=facilitu\n")
+        self.required = {}
         self.host = FakeHost(self.root, self.clock)
         self.host.tick()
+        self.dump = self.root / "facilitu.dump"
+        self.dump.write_bytes(b"PGDMP fixture")
 
     def bundle(self, path, version):
-        path.mkdir()
+        (path / "self-host").mkdir(parents=True)
+        required = getattr(self, "required", {}).get(version)
+        if required:
+            updater.atomic_json(path / "self-host" / "host-files.json", {"version": required, "required": required})
         updater.atomic_json(path / "pins.json", {"services": {"api": {"image": f"api@{version}"}}})
         updater.atomic_json(path / "release.json", {"version": version, "urgent": version in self.urgent})
 
@@ -221,25 +231,168 @@ class StateTest(unittest.TestCase):
         with self.assertRaises(subprocess.SubprocessError):
             self.at_night()
         self.host.fail = None
-        dump = self.root / "facilitu.dump"
-        dump.write_bytes(b"not a dump")
+        self.dump.write_bytes(b"not a dump")
         with self.assertRaises(ValueError):
-            self.host.restore(dump)
+            self.host.restore(self.dump)
         self.assertTrue(self.host.state["restoreRequired"], "a wrong file changes nothing")
-        dump.write_bytes(b"PGDMP fixture")
-        self.host.restore(dump)
+        self.dump.write_bytes(b"PGDMP fixture")
+        self.host.restore(self.dump)
         self.assertEqual(self.version, "1.0.0")
         self.assertNotEqual(self.host.state["active"]["volume"], "drill_pg_initial")
-        self.assertEqual(self.host.state["failed"]["volume"], "drill_pg_initial")
-        self.assertIn("drill_pg_initial", self.host.volumes())
+        self.assertEqual(self.host.state["failed"]["version"], "1.1.0")
+        self.assert_original_kept()
         self.assertFalse(self.host.marker.exists())
+        self.assertFalse(self.host.stopped.exists())
 
-    def test_a_failed_restore_returns_to_the_data_in_use(self):
-        dump = self.root / "facilitu.dump"
-        dump.write_bytes(b"PGDMP fixture")
+    def assert_original_kept(self):
+        self.assertIn("drill_pg_initial", [copy["volume"] for copy in self.host.state["replaced"]])
+        self.assertIn("drill_pg_initial", self.host.volumes())
+
+    def update_by_hand(self):
+        self.releases = [published("1.1.0")]
+        self.host.settings["request"] = "2026-07-02T06:02:00"
+        self.host.tick()
+
+    def test_a_second_restore_keeps_the_data_replaced_by_the_first(self):
+        self.host.restore(self.dump)
+        second = self.host.state["active"]["volume"]
+        self.host.restore(self.dump)
+        self.assert_original_kept()
+        self.assertIn(second, self.host.volumes())
+
+    def test_a_failed_second_restore_keeps_the_data_replaced_by_the_first(self):
+        self.host.restore(self.dump)
+        active = self.host.state["active"]
         self.host.fail = lambda text: "pg_restore" in text
         with self.assertRaises(ValueError):
-            self.host.restore(dump)
+            self.host.restore(self.dump)
+        self.assertEqual(self.host.state["active"], active)
+        self.assert_original_kept()
+
+    def test_an_update_keeps_the_data_replaced_by_a_restore(self):
+        self.host.restore(self.dump)
+        self.update_by_hand()
+        self.assertEqual(self.version, "1.1.0")
+        self.assert_original_kept()
+
+    def test_a_failed_update_keeps_the_data_replaced_by_a_restore(self):
+        self.host.restore(self.dump)
+        self.host.fail = lambda text: "exit-code-from migrate" in text
+        self.update_by_hand()
+        self.assertEqual(self.host.state["phase"], "recovered")
+        self.assertEqual(self.host.state["failed"]["version"], "1.1.0")
+        self.assert_original_kept()
+
+    def test_automatic_updates_wait_until_a_person_discards_the_replaced_data(self):
+        self.host.restore(self.dump)
+        self.releases = [published("1.1.0")]
+        self.at_night()
+        self.assertEqual(self.version, "1.0.0")
+        self.assertEqual(self.codes()[-1], "copy_waiting")
+        with patch("builtins.print") as output:
+            self.host.discard_copy("initial", False)
+            self.assertIn("everything recorded until 2026-07-0", output.call_args_list[0][0][0])
+            self.assert_original_kept()
+            self.host.discard_copy("initial", True)
+        self.assertNotIn("drill_pg_initial", self.host.volumes())
+        self.host.state["lastBackup"] = iso(NIGHT + timedelta(hours=20))
+        self.at_night(1)
+        self.assertEqual(self.version, "1.1.0")
+
+    def test_returns_to_a_kept_copy_and_keeps_the_data_it_replaces(self):
+        self.update_by_hand()
+        updated = self.host.state["active"]["volume"]
+        with self.assertRaises(ValueError):
+            self.host.use_copy("unknown")
+        self.host.use_copy("initial")
+        self.assertEqual(self.host.state["active"],
+                         {"version": "1.0.0", "volume": "drill_pg_initial", "redisVolume": "drill_redis_initial"})
+        self.assertNotIn("previous", self.host.state)
+        self.assertEqual(self.host.state["replaced"][0]["volume"], updated)
+        self.assertEqual((self.root / "current").resolve(), (self.root / "releases" / "1.0.0").resolve())
+        self.assertFalse(self.host.marker.exists())
+
+    def test_a_copy_that_does_not_start_changes_nothing(self):
+        self.update_by_hand()
+        active = self.host.state["active"]
+        failing = iter([True])
+        self.host.fail = lambda text: "health/ready" in text and next(failing, False)
+        with self.assertRaises(ValueError):
+            self.host.use_copy("initial")
+        self.assertEqual(self.host.state["active"], active)
+        self.assertEqual(self.host.state["previous"]["volume"], "drill_pg_initial")
+        self.assertFalse([call for call in self.host.calls if "volume rm" in call])
+
+    def test_a_restore_without_space_stops_before_closing_the_site(self):
+        self.host.free = 2 * GIB
+        before = len(self.host.calls)
+        with self.assertRaisesRegex(ValueError, "disk_low"):
+            self.host.restore(self.dump)
+        self.assertFalse([call for call in self.host.calls[before:] if " stop " in call or "volume create" in call])
+        self.assertNotIn("transaction", self.host.state)
+
+    def test_a_failed_restore_frees_its_space_before_the_old_database_starts(self):
+        self.host.fail = lambda text: "pg_restore" in text
+        before = len(self.host.calls)
+        with self.assertRaises(ValueError):
+            self.host.restore(self.dump)
+        calls = self.host.calls[before:]
+        removed = next(i for i, call in enumerate(calls) if "volume rm drill_pg_" in call)
+        started = max(i for i, call in enumerate(calls) if call.endswith("up -d --wait postgres redis"))
+        self.assertLess(removed, started)
+        self.assertEqual(self.host.volumes(), {"drill_pg_initial", "drill_redis_initial"})
+        self.assertNotIn("failed", self.host.state)
+
+    def test_a_failed_recovery_changes_the_public_message_and_alerts_once(self):
+        (self.root / "backup.env").write_text("BACKUP_TARGET=x\nHC_PING_URL=https://ping.example.test/id\n")
+        self.releases = [published("1.1.0")]
+        self.host.fail = lambda text: "exit-code-from migrate" in text or "health/ready" in text
+        with patch.object(updater, "fetch") as ping:
+            with self.assertRaises(subprocess.SubprocessError):
+                self.at_night()
+            self.assertTrue(self.host.stopped.exists())
+            with self.assertRaises(subprocess.SubprocessError):
+                self.host.recover()
+        ping.assert_called_once_with("https://ping.example.test/id/fail")
+
+    def test_an_update_that_needs_newer_host_files_does_not_start(self):
+        self.required["1.1.0"] = 2
+        self.host.host_files = 1
+        self.update_by_hand()
+        self.assertEqual(self.version, "1.0.0")
+        self.assertEqual(self.host.state["phase"], "host_files_required")
+        self.assertFalse(self.host.marker.exists())
+        self.assertFalse([call for call in self.host.calls if "db-backup backup" in call or "volume create" in call])
+        self.assertTrue((self.root / "host-files" / "host-files.json").exists())
+        self.host.host_files = 2
+        self.host.settings["request"] = "2026-07-02T06:12:00"
+        self.host.tick()
+        self.assertEqual(self.version, "1.1.0")
+
+    def test_applies_the_firewall_of_each_new_active_release_once(self):
+        restarts = lambda: self.host.calls.count("systemctl restart facilitu-firewall.service")
+        self.assertEqual(restarts(), 1)
+        self.update_by_hand()
+        self.host.tick()
+        self.host.tick()
+        self.assertEqual(restarts(), 2)
+        self.host.use_copy("initial")
+        self.host.tick()
+        self.assertEqual(restarts(), 3, "a return to the previous release applies its rules again")
+
+    def test_redis_asks_for_a_password_only_where_one_was_generated(self):
+        overlay = self.root / "releases" / "1.0.0" / "self-host" / "compose.host.yml"
+        overlay.touch()
+        self.host.pg("SELECT 1;")
+        self.assertNotIn("compose.host.yml", self.host.calls[-1])
+        (self.root / "instance.env").write_text("REDIS_PASSWORD=fixture\n")
+        self.host.pg("SELECT 1;")
+        self.assertIn("compose.host.yml", self.host.calls[-1])
+
+    def test_a_failed_restore_returns_to_the_data_in_use(self):
+        self.host.fail = lambda text: "pg_restore" in text
+        with self.assertRaises(ValueError):
+            self.host.restore(self.dump)
         self.assertEqual(self.host.state["active"]["volume"], "drill_pg_initial")
         self.assertEqual(self.host.state["phase"], "recovered")
         self.assertFalse(self.host.marker.exists())
@@ -261,6 +414,38 @@ class StateTest(unittest.TestCase):
         self.host.state["lastBackup"] = iso(NIGHT + timedelta(hours=20))
         self.at_night(1)
         self.assertEqual(self.version, "1.1.0")
+
+    def test_waits_for_the_backup_the_container_started_by_itself(self):
+        busy = iter([3, 3])
+        self.host.fail = lambda text: text.endswith("db-backup backup") and next(busy, 0)
+        self.host.backup()
+        self.assertEqual(self.codes()[-1], "backup")
+        self.assertIn("lastBackup", self.host.state)
+        self.host.fail = lambda text: text.endswith("db-backup backup")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.host.backup()
+        self.assertEqual(self.codes()[-1], "no_backup")
+
+    def test_recognizes_a_repaired_archive(self):
+        self.host.state.pop("backupCheckedAt")
+        listing = (b"  90 2026-07-02 05:35:09.000000000 facilitu-20260702T053500Z.r1.tar.zst.age.sha256\n"
+                   b"  90 2026-07-01 05:35:09.000000000 facilitu-20260701T053500Z.tar.zst.age.sha256\n")
+        with patch.object(self.host, "compose", return_value=subprocess.CompletedProcess([], 0, listing, b"")):
+            self.host.refresh_backup_receipt()
+        self.assertEqual(self.host.state["lastBackup"], "2026-07-02T05:35:00Z")
+
+    def test_a_failed_restore_keeps_the_copy_of_the_interrupted_update(self):
+        self.releases = [published("1.1.0")]
+        self.host.fail = lambda text: "exit-code-from migrate" in text or "health/ready" in text
+        with self.assertRaises(subprocess.SubprocessError):
+            self.at_night()
+        interrupted = self.host.state["transaction"]["candidate"]
+        self.host.fail = lambda text: "pg_restore" in text
+        with self.assertRaises(ValueError):
+            self.host.restore(self.dump)
+        self.assertEqual(self.host.state["failed"], interrupted)
+        self.assertIn(interrupted["volume"], self.host.volumes())
+        self.assertEqual(self.host.state["active"]["volume"], "drill_pg_initial")
 
     def test_waits_three_days_unless_urgent(self):
         self.releases = [published("1.1.0", days=1)]

@@ -15,16 +15,19 @@ import time
 import uuid
 from zoneinfo import ZoneInfo
 
-from release import newer_releases, stage_release, version_tuple
+from release import fetch, newer_releases, stage_release, version_tuple
 
 
 UTC = timezone.utc
 WAIT = timedelta(days=3)
 BACKUP_AGE = timedelta(hours=36)
+BACKUP_BUSY = 3  # db-backup's exit code while another run holds its lock.
+BACKUP_TURNS = 400  # Ten seconds each, longer than the hour a run may take.
 LOG_MAX = 1000
 LOG_AGE = timedelta(days=30)
 SERVICES = ("api", "worker", "web")
 COPIES = ("previous", "failed")
+STACK = ("migrate", "api", "worker", "web", "postgres", "redis", "backup")
 RECOVERY_STEPS = """The update failed and the previous version could not be restarted.
 Facilitu stays in maintenance and every data copy is kept. On this server:
   1. Check free disk space and that Docker is running (df -h, systemctl status docker).
@@ -32,6 +35,12 @@ Facilitu stays in maintenance and every data copy is kept. On this server:
   3. If it fails again, open the latest verified backup on the computer that holds its key,
      copy facilitu.dump here and run: sudo facilitu-host restore facilitu.dump
 Do not delete any Docker volume first."""
+COPY_CONTENTS = {
+    "previous": "the data as it was before the last update",
+    "failed": "a copy made for an update that failed. The data it came from is still in use or kept",
+    "replaced": "everything recorded until {since}, when a restore or use-copy replaced it. Whatever is not "
+                "in the data in use now exists only here and in your backups",
+}
 GIB = 1024 ** 3
 TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 
@@ -90,6 +99,8 @@ class Updater:
         self.state_path = root / "state.json"
         self.events_path = root / "events.json"
         self.marker = root / "public" / "maintenance"
+        self.stopped = root / "public" / "stopped"
+        self.host_files = int(os.environ.get("FACILITU_HOST_FILES", "0"))
         self.state = json.loads(self.state_path.read_text())
         self.config = json.loads((root / "config.json").read_text())
         self.zone = ZoneInfo(self.config["timezone"])
@@ -102,6 +113,24 @@ class Updater:
 
     def save(self):
         atomic_json(self.state_path, self.state)
+
+    def bundle(self, version):
+        version_tuple(version)
+        return self.root / "releases" / version
+
+    def link(self, name, target):
+        temporary = self.root / f"{name}.new"
+        temporary.unlink(missing_ok=True)
+        temporary.symlink_to(target)
+        os.replace(temporary, self.root / name)
+
+    def link_current(self):
+        """Points facilitu-host at the active release. Returns whether it pointed elsewhere."""
+        target, current = self.bundle(self.state["active"]["version"]), self.root / "current"
+        if current.is_symlink() and Path(os.readlink(current)) == target:
+            return False
+        self.link("current", target)
+        return True
 
     def live_events(self, events):
         # Caddy serves this one file. Only an authenticated owner gets the capability URL.
@@ -129,8 +158,7 @@ class Updater:
         self.save()
 
     def compose(self, generation, arguments, **kwargs):
-        version_tuple(generation["version"])
-        bundle = self.root / "releases" / generation["version"]
+        bundle = self.bundle(generation["version"])
         backup_config = bundle / "backup.env"
         if not backup_config.is_symlink():
             backup_config.symlink_to(self.root / "backup.env")
@@ -147,6 +175,9 @@ class Updater:
         args = ["docker", "compose", "-p", self.project, "--env-file", str(self.root / "instance.env"),
                 "-f", str(bundle / "compose.yml"), "-f", str(bundle / "compose.release.yml"),
                 "-f", str(bundle / "pins.json"), "-f", str(self.root / "volume.json")]
+        protected = bundle / "self-host" / "compose.host.yml"
+        if protected.exists() and re.search(r"^REDIS_PASSWORD=.", (self.root / "instance.env").read_text(), re.MULTILINE):
+            args += ["-f", str(protected)]
         return self.run(args + list(arguments), env={**os.environ, "FACILITU_VERSION": generation["version"]}, **kwargs)
 
     @staticmethod
@@ -195,8 +226,11 @@ class Updater:
             "lastBackup": self.state.get("lastBackup"),
             "backupReady": self.backup_ready(),
             "diskFreeBytes": self.disk_free(),
-            "recovery": [{"kind": key, "version": self.state[key]["version"]} for key in COPIES if self.state.get(key)]
+            "recovery": [{"kind": kind, "version": copy["version"], "id": self.copy_id(copy),
+                          **({"since": copy["replacedAt"]} if "replacedAt" in copy else {})} for kind, copy in self.copies()]
             + [{"kind": "retained", "version": item["version"]} for item in self.state.get("retired", [])],
+            "hostFilesOutdated": self.host_files < max(
+                self.host_files_of(self.state["active"]["version"])["version"], self.state.get("hostFilesNeeded", 0)),
             "livePath": f'/.facilitu/live/{self.state["liveToken"]}/events.json',
         }
         if current:
@@ -229,7 +263,7 @@ class Updater:
                                    ["--profile", "backup", "exec", "-T", "backup", "db-backup", "list", "daily"],
                                    timeout=35).stdout.decode()
             # db-backup publishes checksum markers only after reading each archive back.
-            stamps = re.findall(r"\bfacilitu-(\d{8}T\d{6}Z)(?:-r[0-9]+)?\.tar\.zst\.age\.sha256\s*$", listing, re.MULTILINE)
+            stamps = re.findall(r"\bfacilitu-(\d{8}T\d{6}Z)(?:\.r[0-9]+)?\.tar\.zst\.age\.sha256\s*$", listing, re.MULTILINE)
             if not stamps:
                 raise ValueError("missing_backup_marker")
             newest = iso(datetime.strptime(max(stamps), "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC))
@@ -241,11 +275,23 @@ class Updater:
                 self.record("no_backup", "blocked", "backup")
         self.save()
 
+    def run_backup(self):
+        """Makes one backup. The container may be busy with its own, such as the one it starts with."""
+        for remaining in range(BACKUP_TURNS, -1, -1):
+            try:
+                self.compose(self.state["active"],
+                             ["--profile", "backup", "exec", "-T", "backup", "db-backup", "backup"], timeout=3600)
+                return
+            except subprocess.CalledProcessError as error:
+                if error.returncode != BACKUP_BUSY or not remaining:
+                    raise
+                time.sleep(10)
+
     def backup(self):
         self.record("backup", "started", "backup")
         try:
             self.compose(self.state["active"], ["--profile", "backup", "up", "-d", "--wait", "backup"])
-            self.compose(self.state["active"], ["--profile", "backup", "exec", "-T", "backup", "db-backup", "backup"], timeout=3600)
+            self.run_backup()
             self.compose(self.state["active"], ["--profile", "backup", "exec", "-T", "backup", "db-backup", "list", "daily"])
         except (OSError, subprocess.SubprocessError):
             self.state.pop("lastBackup", None)
@@ -287,14 +333,14 @@ class Updater:
 
     def release_images(self, version):
         try:
-            pins = json.loads((self.root / "releases" / version / "pins.json").read_text())
+            pins = json.loads((self.bundle(version) / "pins.json").read_text())
         except FileNotFoundError:
             return set()
         return {service["image"] for service in pins["services"].values() if "image" in service}
 
     def sweep(self):
         """Deletes superseded copies. Whatever cannot be deleted yet stays listed and is retried."""
-        protected = [self.state["active"], *(self.state[key] for key in COPIES if self.state.get(key))]
+        protected = [self.state["active"], *(copy for _, copy in self.copies())]
         volumes = {copy["volume"] for copy in protected}
         versions = {copy["version"] for copy in protected}
         images = set().union(*(self.release_images(version) for version in versions))
@@ -310,34 +356,83 @@ class Updater:
                         self.run(["docker", "image", "rm", image])
                     except subprocess.SubprocessError:
                         pass
-                shutil.rmtree(self.root / "releases" / copy["version"], ignore_errors=True)
+                shutil.rmtree(self.bundle(copy["version"]), ignore_errors=True)
             self.state["retired"].remove(copy)
             self.save()
 
     def retire(self, *copies):
         self.state.setdefault("retired", []).extend(copy for copy in copies if copy)
 
+    @staticmethod
+    def copy_id(copy):
+        return copy["volume"].rpartition("_")[2]
+
+    def copies(self):
+        """Every copy a person can go back to. Replaced data goes only through discard-copy."""
+        return [(kind, self.state[kind]) for kind in COPIES if self.state.get(kind)] + [
+            ("replaced", copy) for copy in self.state.get("replaced", [])]
+
+    def find_copy(self, copy_id):
+        for kind, copy in self.copies():
+            if self.copy_id(copy) == copy_id:
+                return kind, copy
+        raise ValueError("unknown_copy")
+
+    def drop_copy(self, kind, copy):
+        if kind == "replaced":
+            self.state["replaced"].remove(copy)
+        else:
+            self.state.pop(kind)
+
+    def keep_replaced(self, generation):
+        """Data that people used until now. No update, restore or sweep may delete it."""
+        self.state.setdefault("replaced", []).append({**generation, "replacedAt": iso(now().replace(microsecond=0))})
+
+    def stop_stack(self, generation):
+        self.compose(generation, ["--profile", "backup", "stop", *STACK])
+
     def recover(self):
         txn = self.state["transaction"]
         self.marker.touch()
+        self.stopped.unlink(missing_ok=True)
         self.record("rollback", "started")
         try:
-            target = txn["candidate"] if txn.get("cloned") else txn["old"]
-            self.compose(target, ["--profile", "backup", "stop", "migrate", "api", "worker", "web", "postgres", "redis", "backup"])
+            self.stop_stack(txn["old"])
             self.state["active"] = txn["old"]
             self.save()
+            # A loaded dump or half a copy only repeats data that exists elsewhere. Deleting it first
+            # frees the space that the old database may need to start.
+            if txn.get("copyStarted") and not txn.get("dropped") and (
+                    txn.get("kind") == "restore" or not txn.get("cloned") or self.disk_free() < GIB):
+                self.compose(txn["old"], ["--profile", "backup", "rm", "-f", *STACK])
+                self.remove_generation_volumes(txn["candidate"])
+                txn["dropped"] = True
+                self.save()
             self.readiness(txn["old"], reconcile=True)
         except (ValueError, OSError, subprocess.SubprocessError):
+            alerted = self.state.get("restoreRequired")
             self.state["restoreRequired"] = True
             self.record("restore_required", "failed")
+            self.stopped.touch()
             print(RECOVERY_STEPS, file=sys.stderr)
+            if not alerted:
+                self.alert()
             self.compose(txn["old"], ["stop", *SERVICES])
             raise
         self.record("recovered", "succeeded")
-        if txn.get("copyStarted"):
+        if txn.get("copyStarted") and not txn.get("dropped"):
             self.retire(self.state.get("failed"))
             self.state["failed"] = txn["candidate"]
         self.finish()
+
+    def alert(self):
+        """Fails the backup's health check, so the person hears about it without opening the site."""
+        try:
+            match = re.search(r"^HC_PING_URL=[\"']?(https://[^\s\"']+)", (self.root / "backup.env").read_text(), re.MULTILINE)
+            if match:
+                fetch(match[1].rstrip("/") + "/fail")
+        except (OSError, ValueError):
+            pass  # The address is a credential, so nothing about it is recorded.
 
     def finish(self):
         """Closes the transaction in one write, then reopens the site."""
@@ -345,6 +440,8 @@ class Updater:
         self.state.pop("restoreRequired", None)
         self.save()
         try:
+            self.link_current()
+            self.stopped.unlink(missing_ok=True)
             self.marker.unlink(missing_ok=True)
             self.retire_live_path()
             self.sweep()
@@ -354,7 +451,7 @@ class Updater:
 
     def stage(self, version):
         """The verified release files, or None when their origin cannot be proven."""
-        bundle = self.root / "releases" / version
+        bundle = self.bundle(version)
         try:
             if not bundle.exists():
                 self.record("verify", "started", version=version)
@@ -368,6 +465,44 @@ class Updater:
             shutil.rmtree(bundle, ignore_errors=True)
             self.record("release_unverified", "blocked", version=version)
             return None
+
+    def host_files_of(self, version):
+        """The launcher and unit version a release brings, and the oldest one it can run with."""
+        try:
+            data = json.loads((self.bundle(version) / "self-host" / "host-files.json").read_text())
+            return {"version": int(data["version"]), "required": int(data["required"])}
+        except (OSError, ValueError, KeyError):
+            return {"version": 0, "required": 0}
+
+    def host_files_ready(self, version):
+        files = self.host_files_of(version)
+        if self.host_files >= files["required"]:
+            return True
+        self.link("host-files", self.bundle(version) / "self-host")
+        self.state["hostFilesNeeded"] = files["version"]
+        self.record("host_files_required", "blocked", version=version)
+        return False
+
+    def refresh_firewall(self):
+        """Applies the active release's rules once, after an update or a return to a kept copy."""
+        version = self.state["active"]["version"]
+        if self.state.get("firewall") == version:
+            return
+        try:
+            self.run(["systemctl", "restart", "facilitu-firewall.service"], timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            if self.state.get("firewallFailed") != version:
+                self.state["firewallFailed"] = version
+                self.record("firewall", "failed", "admin")
+            return
+        self.state.pop("firewallFailed", None)
+        self.state["firewall"] = version
+        self.save()
+
+    def volume_bytes(self, generation, field="volume"):
+        mountpoint = self.run(["docker", "volume", "inspect", "-f", "{{.Mountpoint}}", generation[field]],
+                              timeout=30).stdout.decode().strip()
+        return 1024 * int(self.run(["du", "-sk", mountpoint], timeout=600).stdout.split()[0])
 
     def automatic_release(self, releases):
         """The newest release past the waiting period, or an urgent one before it."""
@@ -399,20 +534,28 @@ class Updater:
             if stream.read(5) != b"PGDMP":
                 raise ValueError("invalid_dump")
             stream.seek(0)
-            interrupted = self.state.pop("transaction", None)
+            interrupted = self.state.get("transaction")
             old = interrupted["old"] if interrupted else self.state["active"]
-            if interrupted and interrupted.get("copyStarted"):
-                self.retire(self.state.get("failed"))
-                self.state["failed"] = interrupted["candidate"]
+            # A dump is compressed, and loading it also writes indexes and the transaction log.
+            if self.disk_free() < max(self.volume_bytes(old), 8 * dump.stat().st_size) + 3 * GIB:
+                self.record("disk_low", "blocked", "backup")
+                raise ValueError("disk_low")
+            if interrupted and interrupted.get("copyStarted") and not interrupted.get("dropped"):
+                if interrupted.get("kind") == "restore":
+                    self.retire(interrupted["candidate"])
+                else:
+                    self.retire(self.state.get("failed"))
+                    self.state["failed"] = interrupted["candidate"]
             candidate = self.new_generation(old["version"])
-            txn = self.state["transaction"] = {"old": old, "candidate": candidate, "trigger": "manual",
-                                               "maintenance": True, "copyStarted": True, "cloned": True}
+            self.state["transaction"] = {"kind": "restore", "old": old, "candidate": candidate, "trigger": "manual",
+                                         "maintenance": True, "copyStarted": True, "cloned": True}
             self.state.pop("restoreRequired", None)
             self.save()
             self.marker.touch()
+            self.stopped.unlink(missing_ok=True)
             self.record("restore", "started")
             try:
-                self.compose(old, ["--profile", "backup", "stop", "migrate", "api", "worker", "web", "postgres", "redis", "backup"])
+                self.stop_stack(old)
                 for field in ("volume", "redisVolume"):
                     self.run(["docker", "volume", "create", candidate[field]])
                 self.database_ready(candidate)
@@ -428,25 +571,64 @@ class Updater:
                 self.recover()
                 raise ValueError("restore_failed") from None
             self.record("restored", "succeeded")
-            self.retire(self.state.get("failed"))
-            self.state["failed"] = txn["old"]
+            self.keep_replaced(old)
             self.state["active"] = candidate
             self.finish()
+
+    def use_copy(self, copy_id):
+        """Makes a kept copy the data in use. The data it replaces is kept the same way."""
+        kind, copy = self.find_copy(copy_id)
+        old = self.state["active"]
+        candidate = {key: value for key, value in copy.items() if key != "replacedAt"}
+        self.state["transaction"] = {"kind": "use-copy", "old": old, "candidate": candidate, "trigger": "manual",
+                                     "maintenance": True}
+        self.save()
+        self.marker.touch()
+        self.record("use_copy", "started")
+        try:
+            self.stop_stack(old)
+            self.readiness(candidate, reconcile=True)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            self.record("use_copy", "failed")
+            self.recover()
+            raise ValueError("use_copy_failed") from None
+        self.record("copy_in_use", "succeeded")
+        self.drop_copy(kind, copy)
+        self.keep_replaced(old)
+        self.state["active"] = candidate
+        self.finish()
+
+    def describe_copy(self, kind, copy):
+        since = copy.get("replacedAt")
+        local = datetime.fromisoformat(since).astimezone(self.zone).strftime("%Y-%m-%d %H:%M") if since else ""
+        contents = COPY_CONTENTS[kind].format(since=local)
+        return f"{self.copy_id(copy)}  {kind}  version {copy['version']}: {contents}."
+
+    def discard_copy(self, copy_id, confirmed):
+        kind, copy = self.find_copy(copy_id)
+        print(self.describe_copy(kind, copy))
+        if not confirmed:
+            print(f"Nothing was deleted. To delete it for good: sudo facilitu-host discard-copy {copy_id} --confirm")
+            return
+        self.pg("SELECT 1;")  # Stops here unless the data in use answers.
+        self.drop_copy(kind, copy)
+        self.retire(copy)
+        self.record("copy_discarded", "succeeded", "admin", copy["version"])
+        self.sweep()
+        self.publish()
+        print("Deleted.")
 
     def update(self, candidate_release, trigger):
         old = self.state["active"]
         version = candidate_release["version"]
         if version_tuple(version) <= version_tuple(old["version"]):
             raise ValueError("invalid_version")
-        if self.stage(version) is None:
+        if self.stage(version) is None or not self.host_files_ready(version):
             return
         candidate = self.new_generation(version)
         txn = self.state["transaction"] = {"old": old, "candidate": candidate, "trigger": trigger}
         try:
-            allocated = 1024 * sum(
-                int(self.compose(old, ["exec", "-T", service, "du", "-sk", directory]).stdout.split()[0])
-                for service, directory in (("postgres", "/var/lib/postgresql"), ("redis", "/data"))
-            )
+            allocated = self.volume_bytes(old) + self.volume_bytes(old, "redisVolume")
             if self.disk_free() < allocated * 2 + 6 * GIB:
                 self.record("disk_low", "blocked")
                 return
@@ -535,6 +717,9 @@ class Updater:
         if self.marker.exists():
             # Crash after committing the healthy generation and before reopening writes.
             self.marker.unlink()
+        self.refresh_firewall()
+        if self.host_files >= self.state.get("hostFilesNeeded", 0):
+            self.state.pop("hostFilesNeeded", None)
         self.refresh_backup_receipt()
         self.sweep()
         data = json.loads(self.pg(
@@ -555,7 +740,8 @@ class Updater:
             self.save()
         releases = [item for item in self.state.get("releases", [])
                     if version_tuple(item["version"]) > version_tuple(self.state["active"]["version"])]
-        self.publish(next_run if data["auto"] else None, releases[0] if releases else None)
+        paused = bool(self.state.get("replaced"))
+        self.publish(next_run if data["auto"] and not paused else None, releases[0] if releases else None)
         if data["request"]:
             self.pg('UPDATE "InstanceSettings" SET "updateRequest"=NULL WHERE id=1;')
         if not data["request"] and not scheduled:
@@ -566,6 +752,9 @@ class Updater:
             self.record("no_backup", "blocked")
         elif data["request"] and releases:
             self.update(releases[0], "manual")
+        elif scheduled and paused:
+            if releases:
+                self.record("copy_waiting", "blocked")
         elif scheduled:
             candidate = self.automatic_release(releases)
             if candidate:
@@ -586,27 +775,43 @@ def acquire(lock, wait):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("tick", "recover", "backup", "start", "finish-setup", "discard-failed", "restore"))
-    parser.add_argument("dump", type=Path, nargs="?")
+    parser.add_argument("action", choices=("tick", "recover", "backup", "start", "finish-setup", "restore",
+                                           "copies", "use-copy", "discard-copy"))
+    parser.add_argument("target", nargs="?", help="dump file or copy id")
+    parser.add_argument("--confirm", action="store_true")
     parser.add_argument("--root", type=Path, default=Path("/var/lib/facilitu"))
     options = parser.parse_args()
     os.umask(0o077)
     with (options.root / "update.lock").open("a") as lock:
         acquire(lock, 0 if options.action == "tick" else 90)
         host = Updater(options.root)
+        if host.link_current():
+            # The last run stopped between saving a new active release and pointing here.
+            lock.close()
+            os.execv("/bin/bash", ["bash", str(host.root / "current" / "self-host" / "host.sh"), *sys.argv[1:]])
         if options.action == "tick":
             host.tick()
         elif options.action == "backup":
             if host.state.get("transaction"):
                 raise ValueError("update_in_progress")
             host.backup()
-            host.config["backupEnabled"] = True
+            # Read again: the administration network may have changed during the backup.
+            host.config = {**json.loads((host.root / "config.json").read_text()), "backupEnabled": True}
             atomic_json(host.root / "config.json", host.config)
             host.publish()
         elif options.action == "restore":
-            if not options.dump:
+            if not options.target:
                 parser.error("restore needs the path of a decrypted facilitu.dump")
-            host.restore(options.dump)
+            host.restore(Path(options.target))
+        elif options.action == "copies":
+            print("\n".join(host.describe_copy(*item) for item in host.copies()) or "No copies are kept.")
+        elif options.action in ("use-copy", "discard-copy"):
+            if host.state.get("transaction"):
+                raise ValueError("update_in_progress")
+            if options.action == "use-copy":
+                host.use_copy(options.target)
+            else:
+                host.discard_copy(options.target, options.confirm)
         elif options.action == "start":
             if host.state.get("transaction"):
                 raise ValueError("update_in_progress")
@@ -624,13 +829,6 @@ def main():
             os.replace(replacement, config)
             host.readiness(host.state["active"])
             token.unlink()
-        elif options.action == "discard-failed":
-            if host.state.get("transaction") or not host.backup_ready() or host.pg("SELECT 1;") != "1":
-                raise ValueError("no_verified_recovery")
-            host.retire(host.state.pop("failed", None))
-            host.save()
-            host.sweep()
-            host.publish()
         elif host.state.get("transaction"):
             host.recover()
 
