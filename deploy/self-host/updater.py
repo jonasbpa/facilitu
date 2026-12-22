@@ -427,19 +427,32 @@ class Updater:
         """Deletes a loaded dump or half a copy, which only repeats data that exists elsewhere.
 
         That frees the space the old database may need, so it comes before any write. A copy that
-        cannot be deleted now is left for the sweep: it must not keep the old version from starting.
+        cannot be deleted now must not keep the old version from starting: the next recovery tries
+        again, and after a successful one the sweep does.
         """
         if not txn.get("copyStarted") or txn.get("dropped"):
             return
         for field in ("volume", "redisVolume"):
             self.attempt(["docker", "rm", "-f", self.copier(txn["candidate"][field])])
-        if txn.get("kind") != "restore" and txn.get("cloned") and self.disk_free() >= GIB:
+        if not txn.get("unwanted") and txn.get("kind") != "restore" and txn.get("cloned") and self.disk_free() >= GIB:
             return
+        # Remembered: a failed deletion may leave half of it, which must never be offered as a copy.
+        txn["unwanted"] = True
         try:
             self.remove_generation_volumes(txn["candidate"])
         except (OSError, subprocess.SubprocessError):
-            self.retire(txn["candidate"])
+            return
         txn["dropped"] = True
+
+    def keep_candidate(self, txn):
+        """Files what an unfinished transaction leaves behind: a usable copy, or one to delete."""
+        if not txn.get("copyStarted") or txn.get("dropped"):
+            return
+        if txn.get("unwanted") or txn.get("kind") == "restore":
+            self.retire(txn["candidate"])
+        else:
+            self.retire(self.state.get("failed"))
+            self.state["failed"] = txn["candidate"]
 
     def recover(self):
         txn = self.state["transaction"]
@@ -468,9 +481,7 @@ class Updater:
             except (OSError, subprocess.SubprocessError):
                 pass  # The first failure is the one worth reporting.
             raise
-        if txn.get("copyStarted") and not txn.get("dropped"):
-            self.retire(self.state.get("failed"))
-            self.state["failed"] = txn["candidate"]
+        self.keep_candidate(txn)
         self.finish()
 
     def alert(self):
@@ -588,12 +599,8 @@ class Updater:
             if self.disk_free() < max(self.volume_bytes(old), 8 * dump.stat().st_size) + 3 * GIB:
                 self.record("disk_low", "blocked", "backup")
                 raise ValueError("disk_low")
-            if interrupted and interrupted.get("copyStarted") and not interrupted.get("dropped"):
-                if interrupted.get("kind") == "restore":
-                    self.retire(interrupted["candidate"])
-                else:
-                    self.retire(self.state.get("failed"))
-                    self.state["failed"] = interrupted["candidate"]
+            if interrupted:
+                self.keep_candidate(interrupted)
             candidate = self.new_generation(old["version"])
             self.state["transaction"] = {"kind": "restore", "old": old, "candidate": candidate, "trigger": "manual",
                                          "maintenance": True, "copyStarted": True, "cloned": True}

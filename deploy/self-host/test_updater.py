@@ -451,6 +451,38 @@ class StateTest(unittest.TestCase):
         self.assertNotIn(partial, self.host.volumes())
         self.assertEqual(self.host.state["retired"], [])
 
+    def test_a_partial_copy_that_was_not_deleted_is_tried_again_by_each_recovery(self):
+        self.releases = [published("1.1.0")]
+        # The copy fills the disk, so the old database starts only once it is gone.
+        stuck = [True]
+        self.host.fail = lambda text: "cp -a" in text or (stuck and "volume rm" in text) or (
+            " up -d --wait postgres" in text and self.host.marker.exists()
+            and any(volume.startswith("drill_pg_") and volume != "drill_pg_initial" for volume in self.host.volumes()))
+        with self.assertRaises(subprocess.SubprocessError):
+            self.at_night()
+        partial = self.host.state["transaction"]["candidate"]["volume"]
+        with self.assertRaises(subprocess.SubprocessError):
+            self.host.recover()
+        self.assertIn(partial, self.host.volumes())
+        stuck.clear()
+        self.restarted().recover()
+        self.assertEqual(self.host.state["phase"], "recovered")
+        self.assertNotIn(partial, self.host.volumes())
+        self.assertNotIn("failed", self.host.state)
+        self.assertFalse(self.host.stopped.exists())
+
+    def test_a_restore_never_offers_a_partial_copy_that_was_not_deleted(self):
+        self.releases = [published("1.1.0")]
+        self.host.fail = lambda text: "cp -a" in text or "volume rm" in text or "health/ready" in text
+        with self.assertRaises(subprocess.SubprocessError):
+            self.at_night()
+        partial = self.host.state["transaction"]["candidate"]["volume"]
+        self.host.fail = None
+        self.host.restore(self.dump)
+        self.assertNotIn("failed", self.host.state)
+        self.assertNotIn(partial, self.host.volumes())
+        self.assert_original_kept()
+
     def test_a_backup_service_that_does_not_start_never_keeps_the_site_closed(self):
         self.releases = [published("1.1.0")]
         self.host.fail = lambda text: "exit-code-from migrate" in text or (
