@@ -46,15 +46,12 @@ export const updaterStatusSchema = z.object({
   lastBackup: z.iso.datetime().nullable(),
   backupReady: z.boolean().optional(),
   diskFreeBytes: z.number().int().nonnegative(),
-  recoveryCopies: z.number().int().nonnegative(),
-  recovery: z
-    .array(
-      z.object({
-        kind: z.enum(['previous', 'failed', 'retained']),
-        version: z.string().max(40),
-      }),
-    )
-    .optional(),
+  recovery: z.array(
+    z.object({
+      kind: z.enum(['previous', 'failed', 'retained']),
+      version: z.string().max(40),
+    }),
+  ),
   livePath: z
     .string()
     .regex(/^\/\.facilitu\/live\/[a-f0-9]{48}\/events\.json$/)
@@ -91,4 +88,5 @@ export const operationalEventsSchema = z.array(
 export type InstanceSettingsRequest = z.infer<typeof instanceSettingsRequestSchema>;
 export type UpdateSchedule = z.infer<typeof updateScheduleSchema>;
 export type InstanceStatus = z.infer<typeof instanceStatusSchema>;
+export type OperationalEvent = z.infer<typeof operationalEventsSchema>[number];
 export type OperationFilters = z.infer<typeof operationFiltersSchema>;

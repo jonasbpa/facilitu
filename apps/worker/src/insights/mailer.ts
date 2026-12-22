@@ -25,14 +25,20 @@ export const mailerProvider: Provider<Mailer> = {
           row?.resend,
           config.INSTANCE_CONFIG_KEY,
         );
-        return await createMailer({
-          transport:
-            source === 'saved' ? 'resend' : source === 'unreadable' ? 'log' : config.MAIL_TRANSPORT,
+        const transport =
+          source === 'saved' ? 'resend' : source === 'unreadable' ? 'log' : config.MAIL_TRANSPORT;
+        const sent = await createMailer({
+          transport,
           from: value?.from ?? config.MAIL_FROM,
           mailpitUrl: config.MAILPIT_URL,
           resendApiKey: value?.apiKey ?? config.RESEND_API_KEY,
           logger: new Logger('Mailer'),
         }).send(mail, tag);
+        if (!sent && transport !== 'log')
+          await db.instanceEvent
+            .create({ data: { type: 'notification', result: 'failed', code: 'mail_delivery' } })
+            .catch(() => undefined);
+        return sent;
       } catch {
         return false;
       }

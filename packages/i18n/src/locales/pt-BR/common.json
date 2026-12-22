@@ -436,7 +436,7 @@
       "diskValue": "{{count}} GiB",
       "unknown": "Indisponível",
       "pluggy": "Pluggy",
-      "precedence": "Credenciais salvas aqui substituem as do servidor. Os valores são exibidos somente durante o preenchimento.",
+      "precedence": "As credenciais salvas aqui valem no lugar das configuradas no servidor e passam a ser usadas na hora. Depois de salvas, ninguém consegue vê-las de novo.",
       "source": "Origem das credenciais",
       "sources": {
         "environment": "Servidor",
@@ -447,6 +447,8 @@
       "webhook": "URL do webhook",
       "webhookSecret": "Segredo do webhook",
       "configured": "Configurado",
+      "webhookSecretOptional": "Segredo do webhook (opcional)",
+      "webhookHint": "Use o mesmo valor no cabeçalho x-facilitu-webhook-secret do Pluggy. Em branco, o webhook fica desligado e a sincronização diária continua.",
       "clientId": "Identificador do cliente",
       "clientSecret": "Segredo do cliente",
       "save": "Salvar credenciais",
@@ -476,6 +478,9 @@
       "type": "Tipo",
       "all": "Todos",
       "copyLogs": "Copiar registros",
+      "downloadLogs": "Baixar registros",
+      "noCopies": "Nenhuma",
+      "unreachable": "O servidor não está respondendo. Se houver uma atualização em andamento, o histórico abaixo continua mostrando cada etapa.",
       "copy": "Copiar URL",
       "copied": "Copiado.",
       "copyFailed": "Não foi possível copiar.",
@@ -513,6 +518,9 @@
         "verify": "Verificando procedência",
         "no_backup": "Backup verificado indisponível",
         "disk_low": "Espaço livre insuficiente",
+        "interrupted": "Atualização interrompida antes de começar",
+        "release_wait": "Aguardando três dias desde a publicação",
+        "release_unavailable": "Não foi possível consultar as versões publicadas",
         "release_unverified": "Versão sem procedência verificada",
         "settings_saved": "Credenciais alteradas",
         "update_request": "Atualização solicitada",
@@ -522,7 +530,9 @@
         "pluggy_test": "Teste do Pluggy",
         "pluggy_delivery": "Entrega do Pluggy",
         "pluggy_sync": "Sincronização com Pluggy",
-        "push_delivery": "Entrega de notificação"
+        "pluggy_rejected": "Webhook recusado: confira o segredo e o identificador do cliente",
+        "push_delivery": "Entrega de notificação",
+        "mail_delivery": "Envio de e-mail"
       }
     },
     "title": "Configurações",

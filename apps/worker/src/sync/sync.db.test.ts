@@ -1755,5 +1755,7 @@ describe.skipIf(!url)('SyncService (PostgreSQL)', () => {
     expect(await sync.staleConnectionIds()).toEqual([connectionId]);
     await sync.syncConnection(connectionId, 'INITIAL');
     expect(await sync.staleConnectionIds()).toEqual([]);
+    // After an update the webhooks of the downtime are gone, so every connection is read again.
+    expect(await sync.staleConnectionIds(true)).toEqual([connectionId]);
   });
 });

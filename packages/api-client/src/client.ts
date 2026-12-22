@@ -55,6 +55,11 @@ import {
   type PushDeviceRequest,
   type WebPushSubscriptionRequest,
   webPushKeyResponseSchema,
+  instanceStatusSchema,
+  type InstanceSettingsRequest,
+  operationalEventsSchema,
+  type OperationFilters,
+  type UpdateSchedule,
   type BudgetOverview,
   budgetOverviewSchema,
   type CreateGoalRequest,
@@ -934,10 +939,3 @@ export function createApiClient({
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;
-import {
-  instanceStatusSchema,
-  type InstanceSettingsRequest,
-  operationalEventsSchema,
-  type OperationFilters,
-  type UpdateSchedule,
-} from '@facilitu/contracts';

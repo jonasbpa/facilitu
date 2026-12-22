@@ -1,6 +1,7 @@
 import {
   type OperationFilters,
   type InstanceSettingsRequest,
+  type OperationalEvent,
   operationalEventsSchema,
   operationResults,
   operationTypes,
@@ -13,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { apiClient } from '../api';
 import { errorMessage } from '../lib/errors';
 import { SettingRow, SettingsSection } from './settings-layout';
-import { Button, Loading, Notice, Switch, TextField } from './ui';
+import { Button, Loading, Notice, SelectField, SelectItem, Switch, TextField } from './ui';
 
 const statusKey = ['instance-status'] as const;
 
@@ -114,12 +115,12 @@ export function InstanceSettings() {
             },
           }
         : { resend: { apiKey: value('apiKey'), from: value('from') } };
-    save.mutate(body);
-    form.reset();
+    save.mutate(body, { onSuccess: () => form.reset() });
   }
 
   return (
     <>
+      {status.isError ? <Notice tone="warning">{t('settings.instance.unreachable')}</Notice> : null}
       <SettingsSection title={t('settings.instance.status')}>
         <SettingRow label={t('settings.instance.version')}>
           {data.version ?? t('settings.instance.unknown')}
@@ -153,7 +154,11 @@ export function InstanceSettings() {
           </Button>
         </div>
         <SettingRow label={t('settings.instance.webhookSecret')}>
-          {t(data.webhookConfigured ? 'settings.instance.configured' : 'settings.instance.unknown')}
+          {t(
+            data.webhookConfigured
+              ? 'settings.instance.configured'
+              : 'settings.instance.sources.unset',
+          )}
         </SettingRow>
         {data.canSaveSecrets ? (
           <form className="grid gap-3" onSubmit={(event) => submit(event, 'pluggy')}>
@@ -174,7 +179,8 @@ export function InstanceSettings() {
               maxLength={1024}
             />
             <TextField
-              label={t('settings.instance.webhookSecret')}
+              label={t('settings.instance.webhookSecretOptional')}
+              hint={t('settings.instance.webhookHint')}
               name="webhookSecret"
               type="password"
               autoComplete="new-password"
@@ -263,16 +269,16 @@ export function InstanceSettings() {
             })}
           </SettingRow>
           <SettingRow label={t('settings.instance.copies')}>
-            {data.updater.recovery?.length ? (
+            {data.updater.recovery.length ? (
               <ul className="grid shrink-0 gap-1 text-right text-sm">
-                {data.updater.recovery.map((copy) => (
-                  <li key={copy.kind}>
+                {data.updater.recovery.map((copy, index) => (
+                  <li key={index}>
                     {t(`settings.instance.recovery.${copy.kind}`, { version: copy.version })}
                   </li>
                 ))}
               </ul>
             ) : (
-              data.updater.recoveryCopies
+              t('settings.instance.noCopies')
             )}
           </SettingRow>
           {data.updater.releaseNotes ? (
@@ -293,6 +299,7 @@ export function InstanceSettings() {
               !data.updater.backupReady ||
               !data.updater.nextVersion ||
               data.updateRequested ||
+              data.updater.result === 'started' ||
               update.isPending
             }
             onClick={() => update.mutate()}
@@ -305,6 +312,7 @@ export function InstanceSettings() {
           </Button>
         </SettingsSection>
       ) : null}
+      {save.isSuccess ? <Notice tone="positive">{t('settings.saved')}</Notice> : null}
       {[save.error, test.error, update.error, schedule.error]
         .filter((error) => error !== null)
         .map((error, index) => (
@@ -313,49 +321,52 @@ export function InstanceSettings() {
           </Notice>
         ))}
       <SettingsSection title={t('settings.instance.history')}>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="grid gap-1 text-sm">
-            {t('settings.instance.type')}
-            <select
-              className="rounded-md border border-line bg-surface px-2 py-1.5"
-              value={filters.type ?? ''}
-              onChange={(event) => {
-                const type = operationTypes.find((value) => value === event.target.value);
-                setFilters((previous) => ({ ...previous, type }));
-              }}
-            >
-              <option value="">{t('settings.instance.all')}</option>
-              {operationTypes.map((value) => (
-                <option value={value} key={value}>
-                  {t(`settings.instance.types.${value}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="grid gap-1 text-sm">
-            {t('settings.instance.result')}
-            <select
-              className="rounded-md border border-line bg-surface px-2 py-1.5"
-              value={filters.result ?? ''}
-              onChange={(event) => {
-                const result = operationResults.find((value) => value === event.target.value);
-                setFilters((previous) => ({ ...previous, result }));
-              }}
-            >
-              <option value="">{t('settings.instance.all')}</option>
-              {operationResults.map((value) => (
-                <option value={value} key={value}>
-                  {t(`settings.instance.results.${value}`)}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <SelectField
+            label={t('settings.instance.type')}
+            value={filters.type ?? ''}
+            onValueChange={(next) => {
+              const type = operationTypes.find((value) => value === next);
+              setFilters((previous) => ({ ...previous, type }));
+            }}
+          >
+            <SelectItem value="">{t('settings.instance.all')}</SelectItem>
+            {operationTypes.map((value) => (
+              <SelectItem value={value} key={value}>
+                {t(`settings.instance.types.${value}`)}
+              </SelectItem>
+            ))}
+          </SelectField>
+          <SelectField
+            label={t('settings.instance.result')}
+            value={filters.result ?? ''}
+            onValueChange={(next) => {
+              const result = operationResults.find((value) => value === next);
+              setFilters((previous) => ({ ...previous, result }));
+            }}
+          >
+            <SelectItem value="">{t('settings.instance.all')}</SelectItem>
+            {operationResults.map((value) => (
+              <SelectItem value={value} key={value}>
+                {t(`settings.instance.results.${value}`)}
+              </SelectItem>
+            ))}
+          </SelectField>
+        </div>
+        <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"
             disabled={!history.data?.length}
             onClick={() => copy(JSON.stringify(history.data, null, 2), 'logs')}
           >
             {t('settings.instance.copyLogs')}
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={!history.data?.length}
+            onClick={() => downloadLogs(history.data ?? [])}
+          >
+            {t('settings.instance.downloadLogs')}
           </Button>
         </div>
         {clipboard ? (
@@ -390,6 +401,17 @@ export function InstanceSettings() {
       </SettingsSection>
     </>
   );
+}
+
+function downloadLogs(events: OperationalEvent[]) {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(events, null, 2)], { type: 'application/json' }),
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'facilitu-historico.json';
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 function ScheduleEditor({

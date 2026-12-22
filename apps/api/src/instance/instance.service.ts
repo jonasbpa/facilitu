@@ -1,3 +1,5 @@
+import { readFile, statfs } from 'node:fs/promises';
+
 import type {
   InstanceSettingsRequest,
   OperationFilters,
@@ -15,7 +17,10 @@ import type { Env } from '../config/env.js';
 import { ApiException } from '../errors/api.exception.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
-const fresh = (seen: Date | null) => seen !== null && Date.now() - seen.getTime() < 180_000;
+const within = (seen: Date | null, ms: number) => seen !== null && Date.now() - seen.getTime() < ms;
+/** The host agent reports every minute, and less often while a step of an update runs. */
+const AGENT_FRESH_MS = 180_000;
+const UPDATE_STEP_MS = 3_600_000;
 const releaseVersion = readFile(new URL('../../release-version', import.meta.url), 'utf8')
   .then((value) => value.trim())
   .catch(() => null);
@@ -79,6 +84,9 @@ export class InstanceService {
     const sync = await this.prisma.connection.aggregate({ _max: { lastSyncAt: true } });
     const updater = updaterStatusSchema.safeParse(settings.updaterStatus);
     const disk = await statfs('/').catch(() => null);
+    const present =
+      within(settings.updaterSeenAt, AGENT_FRESH_MS) ||
+      (updater.data?.result === 'started' && within(settings.updaterSeenAt, UPDATE_STEP_MS));
     return {
       version: updater.data?.version ?? this.env.FACILITU_VERSION ?? (await releaseVersion),
       diskFreeBytes: updater.data?.diskFreeBytes ?? (disk ? disk.bavail * disk.bsize : null),
@@ -91,10 +99,7 @@ export class InstanceService {
       webhookConfigured: Boolean(
         pluggy.source === 'unset' ? this.env.PLUGGY_WEBHOOK_SECRET : pluggy.value?.webhookSecret,
       ),
-      schedule:
-        fresh(settings.updaterSeenAt) || settings.updateRequest !== null
-          ? { autoUpdate: settings.autoUpdate, time: settings.updateTime }
-          : null,
+      schedule: present ? { autoUpdate: settings.autoUpdate, time: settings.updateTime } : null,
       updateRequested: settings.updateRequest !== null,
       updater: updater.data ?? null,
     };
@@ -107,7 +112,7 @@ export class InstanceService {
     needsUpdater = false,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const after = new Date(Date.now() - 180_000);
+      const after = new Date(Date.now() - AGENT_FRESH_MS);
       const result = await tx.instanceSettings.updateMany({
         where: {
           id: 1,
@@ -206,4 +211,3 @@ export class InstanceService {
     return rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
   }
 }
-import { readFile, statfs } from 'node:fs/promises';

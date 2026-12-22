@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { type ApiRequest, Public } from '../auth/auth.context.js';
 import { isUniqueViolation } from '../auth/auth.service.js';
 import { safeEqual, sha256 } from '../auth/crypto.js';
+import { RateLimiterService } from '../auth/rate-limiter.service.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { ApiException } from '../errors/api.exception.js';
@@ -39,6 +40,7 @@ export class WebhooksController {
     private readonly queue: SyncQueue,
     private readonly realtime: RealtimeService,
     private readonly instance: InstanceService,
+    private readonly limiter: RateLimiterService,
     @Inject(APP_CONFIG) private readonly config: Env,
   ) {}
 
@@ -52,6 +54,7 @@ export class WebhooksController {
     if (!secret) throw new ApiException('NOT_FOUND');
     const header = request.headers[WEBHOOK_SECRET_HEADER];
     if (typeof header !== 'string' || !safeEqual(header, secret)) {
+      await this.recordRejection();
       throw new ApiException('UNAUTHORIZED');
     }
     const parsed = pluggyWebhookSchema.safeParse(body);
@@ -59,6 +62,7 @@ export class WebhooksController {
     const payload = parsed.data;
     const clientId = useEnvironment ? this.config.PLUGGY_CLIENT_ID : pluggy.value?.clientId;
     if (clientId && payload.clientId !== clientId) {
+      await this.recordRejection();
       throw new ApiException('UNAUTHORIZED');
     }
 
@@ -109,5 +113,20 @@ export class WebhooksController {
       })
       .catch(() => undefined);
     return { status: 'accepted' };
+  }
+
+  /**
+   * A wrong secret is the usual setup mistake, so the owner sees it in the instance history. The
+   * endpoint is public: one entry per 15 minutes keeps strangers from filling that history.
+   */
+  private async recordRejection(): Promise<void> {
+    try {
+      await this.limiter.consume('webhook-rejected', 1, 900);
+      await this.prisma.instanceEvent.create({
+        data: { type: 'webhook', result: 'failed', code: 'pluggy_rejected' },
+      });
+    } catch {
+      // Already recorded in this window, or the history is unavailable.
+    }
   }
 }

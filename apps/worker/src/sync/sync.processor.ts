@@ -46,17 +46,15 @@ export class SyncProcessor extends WorkerHost {
     switch (job.name) {
       case syncJobs.connection: {
         const data = job.data as SyncConnectionJob;
-        const outcome = await this.sync.syncConnection(data.connectionId, data.trigger);
+        let outcome: SyncOutcome;
+        try {
+          outcome = await this.sync.syncConnection(data.connectionId, data.trigger);
+        } catch (error) {
+          await this.recordSync('failed');
+          throw error;
+        }
         if (outcome.status !== 'SKIPPED') {
-          await this.db.instanceEvent
-            .create({
-              data: {
-                type: 'sync',
-                result: outcome.status === 'SUCCEEDED' ? 'succeeded' : 'failed',
-                code: 'pluggy_sync',
-              },
-            })
-            .catch(() => undefined);
+          await this.recordSync(outcome.status === 'SUCCEEDED' ? 'succeeded' : 'failed');
         }
         if (outcome.workspaceId) {
           await this.queueAlerts(outcome.workspaceId);
@@ -84,6 +82,13 @@ export class SyncProcessor extends WorkerHost {
       default:
         throw new Error(`Unknown ${SYNC_QUEUE} job: ${job.name}`);
     }
+  }
+
+  /** The instance owner's history: the result only, never which bank or household. */
+  private async recordSync(result: 'succeeded' | 'failed'): Promise<void> {
+    await this.db.instanceEvent
+      .create({ data: { type: 'sync', result, code: 'pluggy_sync' } })
+      .catch(() => undefined);
   }
 
   /** New data may cross a budget or bring a duplicate: evaluate once the syncs settle. */

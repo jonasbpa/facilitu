@@ -35,15 +35,20 @@ export class MailService {
         row?.resend,
         config.INSTANCE_CONFIG_KEY,
       );
+      const transport =
+        source === 'saved' ? 'resend' : source === 'unreadable' ? 'log' : config.MAIL_TRANSPORT;
       const mailer = createMailer({
-        transport:
-          source === 'saved' ? 'resend' : source === 'unreadable' ? 'log' : config.MAIL_TRANSPORT,
+        transport,
         from: value?.from ?? config.MAIL_FROM,
         mailpitUrl: config.MAILPIT_URL,
         resendApiKey: value?.apiKey ?? config.RESEND_API_KEY,
         logger: this.logger,
       });
-      await mailer.send(renderAccountMail(message), message.template);
+      const sent = await mailer.send(renderAccountMail(message), message.template);
+      if (!sent && transport !== 'log')
+        await this.prisma.instanceEvent.create({
+          data: { type: 'notification', result: 'failed', code: 'mail_delivery' },
+        });
     } catch {
       this.logger.warn('Account email unavailable');
     }
