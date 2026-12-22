@@ -411,6 +411,29 @@ class Updater:
             self.attempt(["docker", "stop", *listed])
             self.attempt(["docker", "rm", "-f", *listed])
 
+    @staticmethod
+    def copier(volume):
+        """The container that fills this volume. It outlives an updater that stops halfway."""
+        return f"{volume}_copy"
+
+    def drop_partial_copy(self, txn):
+        """Deletes a loaded dump or half a copy, which only repeats data that exists elsewhere.
+
+        That frees the space the old database may need. A copy that cannot be deleted now is left
+        for the sweep: it must not keep the old version from starting.
+        """
+        if not txn.get("copyStarted") or txn.get("dropped"):
+            return
+        for field in ("volume", "redisVolume"):
+            self.attempt(["docker", "rm", "-f", self.copier(txn["candidate"][field])])
+        if txn.get("kind") != "restore" and txn.get("cloned") and self.disk_free() >= GIB:
+            return
+        try:
+            self.remove_generation_volumes(txn["candidate"])
+        except (OSError, subprocess.SubprocessError):
+            self.retire(txn["candidate"])
+        txn["dropped"] = True
+
     def recover(self):
         txn = self.state["transaction"]
         self.marker.touch()
@@ -420,13 +443,8 @@ class Updater:
             self.clear_containers()
             self.state["active"] = txn["old"]
             self.save()
-            # A loaded dump or half a copy only repeats data that exists elsewhere. Deleting it first
-            # frees the space that the old database may need to start.
-            if txn.get("copyStarted") and not txn.get("dropped") and (
-                    txn.get("kind") == "restore" or not txn.get("cloned") or self.disk_free() < GIB):
-                self.remove_generation_volumes(txn["candidate"])
-                txn["dropped"] = True
-                self.save()
+            self.drop_partial_copy(txn)
+            self.save()
             self.readiness(txn["old"], reconcile=True)
         except (ValueError, OSError, subprocess.SubprocessError):
             alerted = self.state.get("restoreRequired")
@@ -676,7 +694,7 @@ class Updater:
             self.save()
             for field in ("volume", "redisVolume"):
                 self.run(["docker", "volume", "create", candidate[field]])
-                self.run(["docker", "run", "--rm", "--network", "none",
+                self.run(["docker", "run", "--rm", "--name", self.copier(candidate[field]), "--network", "none",
                           "--mount", f'type=volume,src={old[field]},dst=/source,readonly',
                           "--mount", f'type=volume,src={candidate[field]},dst=/target',
                           "--entrypoint", "/bin/sh", postgres_image,

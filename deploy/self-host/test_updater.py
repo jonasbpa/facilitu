@@ -383,6 +383,23 @@ class StateTest(unittest.TestCase):
         self.assertEqual(self.codes()[-1], "restored")
         self.assert_original_kept()
 
+    def test_a_partial_copy_in_use_does_not_stop_the_return_to_the_old_version(self):
+        self.releases = [published("1.1.0")]
+        self.host.fail = lambda text: "cp -a" in text or "volume rm" in text
+        self.at_night()
+        self.assertEqual(self.host.state["phase"], "recovered")
+        self.assertFalse(self.host.marker.exists())
+        partial = self.host.state["retired"][0]["volume"]
+        self.assertIn(partial, self.host.volumes())
+        self.assertNotIn("failed", self.host.state)
+        copier = next(re.search(r"--name (\S+)", call)[1] for call in self.host.calls if "cp -a" in call)
+        stopped = self.host.calls.index(f"docker rm -f {copier}")
+        self.assertLess(stopped, next(i for i, call in enumerate(self.host.calls) if f"volume rm {partial}" in call))
+        self.host.fail = None
+        self.host.tick()
+        self.assertNotIn(partial, self.host.volumes())
+        self.assertEqual(self.host.state["retired"], [])
+
     def test_a_backup_service_that_does_not_start_never_keeps_the_site_closed(self):
         self.releases = [published("1.1.0")]
         self.host.fail = lambda text: "exit-code-from migrate" in text or (
